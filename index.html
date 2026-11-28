@@ -19,7 +19,7 @@
   <link rel="shortcut icon" type="image/x-icon" href="/siga_logo.ico">
   
   <!-- Main CSS -->
-  <link rel="stylesheet" href="style.css?v=6.3">
+  <link rel="stylesheet" href="style.css?v=6.5">
 
   <!-- html2canvas CDN (Exportação de cards e capas de jornais em imagem PNG) -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
@@ -1080,8 +1080,20 @@
           </div>
         </div>
 
+        <!-- Sub-Tabs de Fases da Competição (Grupos vs Mata-Mata) -->
+        <div class="standings-stage-tabs" id="standingsStageSubTabs" style="display: none; margin-bottom: 1rem; gap: 0.5rem; flex-wrap: wrap;">
+          <button type="button" class="btn-subtab active" id="btnTabAll" onclick="setStandingsViewMode('all')" style="padding: 6px 14px; border-radius: 6px; font-size: 0.82rem; font-weight: 600; cursor: pointer; background: rgba(56,189,248,0.2); color: #38bdf8; border: 1px solid rgba(56,189,248,0.4);"><i data-lucide="layers" style="width: 14px; height: 14px; vertical-align: middle;"></i> Visão Completa</button>
+          <button type="button" class="btn-subtab" id="btnTabGroup" onclick="setStandingsViewMode('group')" style="padding: 6px 14px; border-radius: 6px; font-size: 0.82rem; font-weight: 600; cursor: pointer; background: rgba(255,255,255,0.05); color: #94a3b8; border: 1px solid rgba(255,255,255,0.1);"><i data-lucide="table" style="width: 14px; height: 14px; vertical-align: middle;"></i> Fase de Grupos</button>
+          <button type="button" class="btn-subtab" id="btnTabKnockout" onclick="setStandingsViewMode('knockout')" style="padding: 6px 14px; border-radius: 6px; font-size: 0.82rem; font-weight: 600; cursor: pointer; background: rgba(255,255,255,0.05); color: #94a3b8; border: 1px solid rgba(255,255,255,0.1);"><i data-lucide="git-merge" style="width: 14px; height: 14px; vertical-align: middle;"></i> Mata-Mata</button>
+        </div>
+
         <!-- Card da Tabela de Pontos Corridos -->
         <div class="glass-card" id="standingsTableCard">
+          <div class="card-header" id="standingsTableHeader" style="padding: 0.9rem 1.25rem; border-bottom: 1px solid rgba(255,255,255,0.06); display: flex; justify-content: space-between; align-items: center;">
+            <div class="ch-title" id="standingsTableTitle" style="font-weight: 600; font-size: 0.95rem; display: flex; align-items: center; gap: 8px;">
+              <i data-lucide="table"></i> Tabela de Classificação
+            </div>
+          </div>
           <div class="table-responsive">
             <table class="vault-table standings-table" id="standingsTableGrid">
               <thead>
@@ -1105,12 +1117,9 @@
             </table>
           </div>
 
-          <!-- Legenda de Cores das Zonas -->
+          <!-- Legenda de Cores das Zonas (Renderizada dinamicamente conforme a competição) -->
           <div class="standings-legend-bar" id="standingsLegendBar">
-            <span class="legend-zone-item"><span class="zone-pill g4"></span> G-4 (Fase de Grupos)</span>
-            <span class="legend-zone-item"><span class="zone-pill g6"></span> G-6 (Qualificatória)</span>
-            <span class="legend-zone-item"><span class="zone-pill sula"></span> Sul-Americana</span>
-            <span class="legend-zone-item"><span class="zone-pill z4"></span> Zona de Rebaixamento</span>
+            <!-- Preenchido dinamicamente via JS -->
           </div>
         </div>
 
@@ -2615,89 +2624,149 @@
         </div>
 
         <!-- ====================================================== -->
-        <!-- ESTÚDIO GERADOR DE POSTS & MATÉRIAS                    -->
+        <!-- REDAÇÃO ESPORTIVA INTELIGENTE (CHAT COM A IA & PREVIEWS)-->
         <!-- ====================================================== -->
-        <div class="glass-card" style="padding: 1.5rem; margin-bottom: 2rem; border-color: rgba(0, 210, 255, 0.2);">
+        <div class="glass-card sports-ai-newsroom-card" style="padding: 1.5rem; margin-bottom: 2rem; border-color: rgba(0, 210, 255, 0.3); background: linear-gradient(180deg, rgba(15, 23, 42, 0.95) 0%, rgba(10, 15, 29, 0.98) 100%);">
           
-          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 0.75rem;">
-            <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
-              <h3 style="font-size: 1.15rem; color: #fff; margin: 0; display: flex; align-items: center; gap: 0.5rem;">
-                <i data-lucide="sparkles" style="color: var(--neon-green); width: 20px; height: 20px;"></i>
-                Estúdio de Repercussão da Rodada
-              </h3>
-              <div style="font-size: 0.78rem; color: var(--text-dim); background: rgba(255,255,255,0.05); padding: 0.25rem 0.65rem; border-radius: 6px; border: 1px solid rgba(255,255,255,0.08); display: flex; align-items: center; gap: 6px;">
+          <!-- Top Bar: Status da Redação, Jornalista Ativo e Badges da Carreira -->
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 0.75rem; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 1rem;">
+            <div style="display: flex; align-items: center; gap: 0.85rem; flex-wrap: wrap;">
+              <div style="width: 44px; height: 44px; border-radius: 12px; background: linear-gradient(135deg, rgba(0, 210, 255, 0.2), rgba(0, 255, 102, 0.2)); border: 1px solid rgba(0, 210, 255, 0.4); display: flex; align-items: center; justify-content: center; box-shadow: 0 0 15px rgba(0, 210, 255, 0.15);">
+                <i data-lucide="bot" style="color: var(--neon-blue); width: 24px; height: 24px;"></i>
+              </div>
+              <div>
+                <h3 style="font-size: 1.2rem; color: #fff; margin: 0; display: flex; align-items: center; gap: 0.5rem; font-weight: 800;">
+                  Redação Esportiva Inteligente
+                  <span class="badge-tag" style="background: rgba(0, 255, 102, 0.15); color: var(--neon-green); border: 1px solid rgba(0, 255, 102, 0.3); font-size: 0.68rem; padding: 0.15rem 0.5rem;">
+                    <i data-lucide="radio" style="width: 10px; height: 10px;"></i> IA CONTEXTUALIZADA
+                  </span>
+                </h3>
+                <p style="margin: 0.2rem 0 0 0; font-size: 0.8rem; color: var(--text-dim);">
+                  Pauta, discuta e solicite matérias com a IA. Todos os resultados, tabelas e estatísticas reais do save estão integrados.
+                </p>
+              </div>
+            </div>
+
+            <div style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
+              <div class="career-meta-pill" style="font-size: 0.78rem; color: var(--text-dim); background: rgba(255,255,255,0.05); padding: 0.35rem 0.75rem; border-radius: 8px; border: 1px solid rgba(255,255,255,0.1); display: flex; align-items: center; gap: 8px;">
                 <span><strong style="color: var(--neon-green);">Clube:</strong> <span id="studioClubNameBadge">Madureira</span></span>
                 <span>•</span>
                 <span><strong style="color: var(--neon-blue);">Técnico:</strong> <span id="studioManagerNameBadge">Beto Junior</span></span>
+                <span>•</span>
+                <span style="color: var(--accent-gold);"><strong id="studioSeasonBadge">2030</strong></span>
               </div>
+              
+              <button type="button" class="btn-xs btn-secondary" onclick="clearSportsChatHistory()" title="Reiniciar conversa" style="display: flex; align-items: center; gap: 0.3rem; border-color: rgba(255,255,255,0.15);">
+                <i data-lucide="trash-2" style="width: 12px; height: 12px;"></i>
+                <span>Limpar Chat</span>
+              </button>
             </div>
-            <button type="button" class="btn-xs btn-secondary" onclick="autoFillLastMatchData()" style="display: flex; align-items: center; gap: 0.35rem; color: var(--accent-gold); border-color: rgba(245, 158, 11, 0.3);">
-              <i data-lucide="zap" style="width: 13px; height: 13px;"></i>
-              <span>Puxar Contexto da Última Partida</span>
+          </div>
+
+          <!-- Seleção de Jornalista / Pauta Principal -->
+          <div style="display: grid; grid-template-columns: 1.4fr 1fr; gap: 1rem; margin-bottom: 1rem; align-items: center;">
+            <div style="display: flex; align-items: center; gap: 0.6rem;">
+              <label for="sportsChatJournalistSelect" style="font-size: 0.82rem; font-weight: 700; color: #cbd5e1; white-space: nowrap; display: flex; align-items: center; gap: 0.35rem; margin: 0;">
+                <i data-lucide="user-check" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
+                Jornalista / Colunista:
+              </label>
+              <select id="sportsChatJournalistSelect" class="vault-select" style="font-size: 0.85rem; padding: 0.4rem 0.75rem; flex: 1;" onchange="handleSportsChatJournalistChange()">
+                <option value="André Rizek" selected>André Rizek (SporTV / Seleção - Análise ponderada)</option>
+                <option value="Mauro Cezar">Mauro Cezar (Crítica tática contundente e sem rodeios)</option>
+                <option value="Bruno Formiga">Bruno Formiga (TNT Sports - Debate histórico e grandes teses)</option>
+                <option value="PVC">PVC (História, estatística profunda e memória do jogo)</option>
+                <option value="Vitor Sergio Rodrigues (VSR)">Vitor Sergio Rodrigues (VSR - Números e métricas avançadas)</option>
+                <option value="Galvão Bueno">Galvão Bueno (Emoção pura, épico: Haja coração!)</option>
+                <option value="Jorge Iggor">Jorge Iggor (TNT Sports - Narração enérgica e drama)</option>
+                <option value="Casimiro (Cazé TV)">Casimiro / Cazé TV (Resenha descontraída, 'mete essa')</option>
+                <option value="Craque Neto">Craque Neto (Os Donos da Bola - Explosivo e apaixonado)</option>
+                <option value="Romário">Romário (O Baixinho - Visão de artilheiro e marra)</option>
+                <option value="Milly Lacombe">Milly Lacombe (Visão coletiva, estética e bastidores)</option>
+                <option value="Lance!">Lance! (Manchetes impactantes e trocadilhos)</option>
+                <option value="ESPN Brasil">ESPN Brasil (Cobertura técnica e padrão internacional)</option>
+                <option value="Fred Caldeira">Fred Caldeira (TNT Sports Londres / Premier League)</option>
+                <option value="Marcelo Bechler">Marcelo Bechler (TNT Sports Barcelona / Apuração de vestiário)</option>
+              </select>
+            </div>
+
+            <!-- Botões Rápidos de Contexto da Carreira -->
+            <div style="display: flex; justify-content: flex-end; gap: 0.5rem; flex-wrap: wrap;">
+              <button type="button" class="btn-xs btn-secondary" onclick="insertQuickPrompt('libertadores')" style="display: flex; align-items: center; gap: 0.35rem; color: var(--accent-gold); border-color: rgba(245, 158, 11, 0.3);">
+                <i data-lucide="trophy" style="width: 12px; height: 12px;"></i> Pauta Libertadores
+              </button>
+              <button type="button" class="btn-xs btn-secondary" onclick="insertQuickPrompt('copadobrasil')" style="display: flex; align-items: center; gap: 0.35rem; color: var(--neon-blue); border-color: rgba(0, 210, 255, 0.3);">
+                <i data-lucide="shield" style="width: 12px; height: 12px;"></i> Pauta Copa do Brasil
+              </button>
+              <button type="button" class="btn-xs btn-secondary" onclick="insertQuickPrompt('lastmatch')" style="display: flex; align-items: center; gap: 0.35rem; color: var(--neon-green); border-color: rgba(0, 255, 102, 0.3);">
+                <i data-lucide="zap" style="width: 12px; height: 12px;"></i> Última Partida
+              </button>
+            </div>
+          </div>
+
+          <!-- Janela de Mensagens do Chat -->
+          <div id="sportsChatMessagesContainer" style="min-height: 320px; max-height: 480px; overflow-y: auto; background: rgba(0, 0, 0, 0.45); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem; margin-bottom: 1rem; scroll-behavior: smooth;">
+            <!-- Preenchido dinamicamente via JS -->
+          </div>
+
+          <!-- Sugestões Rápidas de Diálogo (Pills) -->
+          <div style="display: flex; align-items: center; gap: 0.5rem; overflow-x: auto; padding-bottom: 0.5rem; margin-bottom: 0.85rem; scrollbar-width: thin;">
+            <span style="font-size: 0.72rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.5px; font-weight: 700; white-space: nowrap;">Sugestões:</span>
+            <button type="button" class="chat-prompt-pill" onclick="sendQuickPromptText('Crie a matéria de capa celebrando a goleada histórica de 4x0 no Internacional e o avanço para as Quartas da Libertadores contra o Racing.')">
+              🔥 Goleada 4x0 no Inter (Libertadores)
+            </button>
+            <button type="button" class="chat-prompt-pill" onclick="sendQuickPromptText('Faça uma análise tática do confronto decisivo das Quartas contra o Grêmio na Copa do Brasil após eliminarmos o Criciúma por 5x2.')">
+              ⚔️ Quartas contra o Grêmio (Copa BR)
+            </button>
+            <button type="button" class="chat-prompt-pill" onclick="sendQuickPromptText('Escreva uma coluna de opinião cobrando reforços pontuais da diretoria do Madureira para sustentar o elenco na maratona do Brasileirão.')">
+              💼 Cobrança de Reforços à Diretoria
+            </button>
+            <button type="button" class="chat-prompt-pill" onclick="sendQuickPromptText('Faça uma matéria exaltando a solidez defensiva e a disciplina tática da equipe sob o comando de Beto Junior nesta temporada 2030.')">
+              🛡️ Solidez Defensiva do Madureira
             </button>
           </div>
 
-          <form id="socialMediaForm" onsubmit="handleGenerateMediaContent(event)" style="display: flex; flex-direction: column; gap: 1.25rem;">
+          <!-- Barra de Entrada e Envio de Mensagem -->
+          <div style="display: flex; flex-direction: column; gap: 0.5rem;">
             
-            <!-- Linha 1: Personalidade do X / Jornalista do Siga La Pelota -->
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
-              <div class="form-group" style="margin-bottom: 0;">
-                <label for="socialAuthorSelect" style="display: flex; align-items: center; gap: 0.35rem; font-weight: 600; font-size: 0.85rem;">
-                  <i data-lucide="user-check" style="width: 15px; height: 15px; color: var(--neon-blue);"></i>
-                  Autor Principal do Post (Escolha entre as 29 Personalidades)
-                </label>
-                <select id="socialAuthorSelect" class="vault-select" style="font-size: 0.88rem; width: 100%;">
-                  <option value="">🎲 Sorteio Aleatório da IA (Qualquer uma das 29 Personalidades)</option>
-                  <!-- Preenchido dinamicamente via JS com as 29 personalidades -->
-                </select>
-              </div>
+            <div style="display: flex; align-items: flex-end; gap: 0.75rem; background: rgba(0,0,0,0.5); border: 1px solid rgba(0, 210, 255, 0.35); border-radius: 12px; padding: 0.6rem 0.85rem; box-shadow: 0 4px 20px rgba(0,0,0,0.3);">
+              
+              <!-- Botão de Microfone -->
+              <button type="button" class="btn-chat-tool" id="btnVoiceChatRecord" onclick="toggleSportsChatVoice()" title="Falar por voz com a IA" style="background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); color: var(--neon-blue); border-radius: 8px; width: 38px; height: 38px; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; transition: all 0.2s;">
+                <i data-lucide="mic" style="width: 17px; height: 17px;"></i>
+              </button>
 
-              <div class="form-group" style="margin-bottom: 0;">
-                <label for="journalistSelect" style="display: flex; align-items: center; gap: 0.35rem; font-weight: 600; font-size: 0.85rem;">
-                  <i data-lucide="newspaper" style="width: 15px; height: 15px; color: var(--accent-gold);"></i>
-                  Jornalista que Assina a Capa (Siga La Pelota)
-                </label>
-                <select id="journalistSelect" class="vault-select" style="font-size: 0.88rem; width: 100%;">
-                  <option value="André Rizek" selected>André Rizek (SporTV / Seleção)</option>
-                  <option value="Mauro Cezar">Mauro Cezar (Crítica Tática Aprofundada)</option>
-                  <option value="Bruno Formiga">Bruno Formiga (Debate Histórico & Contexto)</option>
-                  <option value="Vitor Sergio Rodrigues (VSR)">Vitor Sergio Rodrigues (VSR - Números & Métricas)</option>
-                  <option value="PVC">PVC (Enciclopédico & Memória do Futebol)</option>
-                  <option value="Jorge Iggor">Jorge Iggor (TNT - Emoção & Narração Épica)</option>
-                  <option value="Galvão Bueno">Galvão Bueno (Haja Coração & Tom Dramático)</option>
-                  <option value="Milly Lacombe">Milly Lacombe (Estética Coletiva & Análise Crítica)</option>
-                  <option value="Fred Caldeira">Fred Caldeira (TNT Sports Londres / Premier League)</option>
-                  <option value="Marcelo Bechler">Marcelo Bechler (TNT Sports Barcelona / Vestirário Europeu)</option>
-                  <option value="Casimiro (Cazé TV)">Casimiro (Cazé TV - Papo Reto & Resenha)</option>
-                  <option value="Craque Neto">Craque Neto (Os Donos da Bola)</option>
-                  <option value="Romário">Romário (O Baixinho da Área)</option>
-                  <option value="Lance!">Lance! (Manchete Dinâmica & Destaques)</option>
-                  <option value="ESPN Brasil">ESPN Brasil (Jornalismo Esportivo Internacional)</option>
-                </select>
-              </div>
+              <!-- Botão para Expandir Opções de Mídia/Vídeo do Jogo -->
+              <button type="button" class="btn-chat-tool" id="btnToggleMediaDrawer" onclick="toggleMediaAttachmentDrawer()" title="Anexar ou cortar clipe de gameplay" style="background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); color: var(--accent-gold); border-radius: 8px; width: 38px; height: 38px; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; transition: all 0.2s;">
+                <i data-lucide="paperclip" style="width: 17px; height: 17px;"></i>
+              </button>
+
+              <!-- Textarea de Mensagem com atalho de Enter -->
+              <textarea id="sportsChatInput" rows="2" class="vault-input" 
+                        placeholder="Converse com a IA esportiva... Ex: 'Crie uma capa do Siga La Pelota destacando a goleada de 4x0 no Inter e cite aspas minhas sobre foco total nas Quartas!' (Enter envia, Shift+Enter pula linha)" 
+                        style="flex: 1; border: none; background: transparent; padding: 0.35rem 0.5rem; font-size: 0.92rem; color: #fff; resize: none; min-height: 44px; max-height: 140px; box-shadow: none;"
+                        onkeydown="handleSportsChatKeyDown(event)"></textarea>
+
+              <!-- Botão Enviar Mensagem -->
+              <button type="button" class="btn-primary" id="btnSendSportsChat" onclick="sendSportsChatMessage()" style="padding: 0.65rem 1.25rem; font-size: 0.9rem; font-weight: 700; display: flex; align-items: center; gap: 0.45rem; border-radius: 8px; flex-shrink: 0; cursor: pointer;">
+                <i data-lucide="send" style="width: 16px; height: 16px;"></i>
+                <span>Enviar</span>
+              </button>
             </div>
 
-            <!-- Linha 2: Narração / Contexto + Microfone -->
-            <div class="form-group" style="margin-bottom: 0;">
-              <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.4rem;">
-                <label for="socialContextInput" style="margin: 0; font-weight: 600; font-size: 0.85rem;">
-                  O que aconteceu na partida? (Narração / Bastidores / Destaques)
-                </label>
-                
-                <!-- Botão de Microfone / Gravação por Voz Nativo -->
-                <button type="button" class="btn btn-voice" id="btnVoiceRecordContext" onclick="toggleVoiceInput('socialContextInput', this)" 
-                        title="Falar pelo Microfone"
-                        style="display: flex; align-items: center; gap: 0.35rem; padding: 0.25rem 0.75rem; font-size: 0.75rem; border-radius: 20px; background: rgba(0, 210, 255, 0.12); color: var(--neon-blue); border: 1px solid rgba(0, 210, 255, 0.35); cursor: pointer;">
-                  <i data-lucide="mic" style="width: 13px; height: 13px;"></i>
-                  <span>Gravar por Voz</span>
-                </button>
-              </div>
-              <textarea id="socialContextInput" rows="3" class="vault-input" 
-                        placeholder="Ex: Ganhamos de 2x1 do Corinthians com gol no final aos 93 minutos, o árbitro não marcou um pênalti claro no primeiro tempo e a torcida fez festa histórica no estádio..." 
-                        required style="font-size: 0.88rem; width: 100%; resize: vertical;"></textarea>
+            <!-- Status do Processamento da IA -->
+            <div style="display: flex; align-items: center; justify-content: space-between; font-size: 0.75rem; color: var(--text-dim); padding: 0 0.5rem;">
+              <span id="sportsChatStatusText" style="display: flex; align-items: center; gap: 6px;">
+                <span class="status-dot-pulse"></span> Pronto para redigir sua próxima matéria com base no save.
+              </span>
+              <span id="attachedMediaIndicator" style="display: none; color: var(--neon-green); font-weight: 600;">
+                <i data-lucide="check-circle" style="width: 12px; height: 12px; vertical-align: middle;"></i> Mídia de gameplay anexada à próxima matéria
+              </span>
             </div>
 
-            <!-- Linha 3: Captura de Gameplay / Vídeo com Trimmer Automático -->
+          </div>
+
+          <!-- Drawer Recolhível para Mídia / Trimmer de Gameplay -->
+          <div id="mediaAttachmentDrawer" style="display: none; margin-top: 1.25rem; padding-top: 1rem; border-top: 1px dashed rgba(255,255,255,0.15);">
             <div style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 1rem;">
               
               <!-- Banner do Último Vídeo Local Detectado -->
@@ -2719,7 +2788,7 @@
               <div id="socialTrimmerArea" style="display: none; flex-direction: column; gap: 0.75rem;">
                 <div style="display: flex; align-items: center; justify-content: space-between;">
                   <span style="font-size: 0.78rem; color: var(--neon-blue); font-weight: 700;">
-                    <i data-lucide="scissors" style="width: 13px; height: 13px;"></i> Trimmer de Vídeo (O clipe cortado roda em loop na matéria / post)
+                    <i data-lucide="scissors" style="width: 13px; height: 13px;"></i> Trimmer de Vídeo (O clipe cortado roda em loop na capa do jornal)
                   </span>
                   <span id="videoDurationLabel" style="font-size: 0.75rem; color: var(--text-dim);">Duração máx: 30s</span>
                 </div>
@@ -2767,23 +2836,13 @@
               </div>
 
             </div>
+          </div>
 
-            <!-- Botões de Geração de Conteúdo -->
-            <div style="display: flex; justify-content: flex-end; align-items: center; gap: 0.75rem; flex-wrap: wrap; padding-top: 0.5rem; border-top: 1px solid rgba(255,255,255,0.08);">
-              <span id="socialGenStatusHint" style="font-size: 0.78rem; color: var(--text-dim); margin-right: auto;"></span>
+          <!-- Campos Ocultos para retrocompatibilidade com scripts legados -->
+          <select id="socialAuthorSelect" style="display: none;"><option value="" selected>Aleatório</option></select>
+          <select id="journalistSelect" style="display: none;"><option value="André Rizek" selected>André Rizek</option></select>
+          <textarea id="socialContextInput" style="display: none;"></textarea>
 
-              <button type="submit" class="btn-primary" id="btnSubmitGenerateMedia" style="font-size: 0.9rem; padding: 0.65rem 1.4rem; display: flex; align-items: center; gap: 0.5rem; cursor: pointer;">
-                <i data-lucide="sparkles" style="width: 16px; height: 16px;"></i>
-                <span>Gerar Matéria Tradicional</span>
-              </button>
-
-              <button type="button" class="btn-primary" id="btnGenerateWithFullContext" onclick="handleGenerateWithCareerContext(event)" style="background: linear-gradient(135deg, #f59e0b, #d97706); border: none; font-size: 0.9rem; padding: 0.65rem 1.4rem; display: flex; align-items: center; gap: 0.5rem; color: #0f172a; font-weight: 800; cursor: pointer;">
-                <i data-lucide="database-zap" style="width: 16px; height: 16px;"></i>
-                <span>Cruzar com Dados Reais do Save (Tabela, Elenco e Histórico)</span>
-              </button>
-            </div>
-
-          </form>
         </div>
 
         <!-- ====================================================== -->
@@ -3190,6 +3249,71 @@
           <button type="button" class="btn-primary btn-sm" id="btnSpmShortlist">
             <i data-lucide="star"></i> <span id="btnSpmShortlistText">Observar</span>
           </button>
+        </div>
+      </div>
+
+      <!-- SEÇÃO 1: RELATÓRIO DA EQUIPE DE SCOUT (COMPARATIVO COM O ELENCO ATUAL) -->
+      <div class="psm-squad-comparison-section" id="spmSquadComparisonSection">
+        <div class="psm-sc-header-box">
+          <div class="psm-sc-title-wrap">
+            <div class="psm-sc-icon-badge"><i data-lucide="crosshair"></i></div>
+            <div>
+              <h3 class="psm-sc-title">Relatório de Observação da Equipe de Scout</h3>
+              <p class="psm-sc-subtitle" id="spmScoutSubtitle">Comparativo direto com todos os atletas do seu elenco na mesma posição</p>
+            </div>
+          </div>
+          <div id="spmScoutStatusBadge" class="spm-status-pill badge-success">🔥 TITULAR IMEDIATO</div>
+        </div>
+
+        <!-- Card de Parecer Técnico do Olheiro -->
+        <div class="spm-verdict-box" id="spmVerdictBox">
+          <div class="spm-vb-top">
+            <img src="/assets/avatars/pedrinho.png" class="spm-vb-avatar" onerror="this.src='/assets/scout_carlos.png'" alt="Scout">
+            <div>
+              <div class="spm-vb-author">Carlos Mendes • <span style="color: var(--accent-gold); font-weight: 600;">Chefe de Análise & Mercado</span></div>
+              <div class="spm-vb-headline" id="spmVerdictHeadline">Análise de Encaixe no Plantel</div>
+            </div>
+          </div>
+          <p class="spm-vb-text" id="spmVerdictText">Carregando análise comparativa da equipe de scout...</p>
+          <div class="spm-vb-rec-row">
+            <span class="spm-vb-rec-label">RECOMENDAÇÃO TÉCNICA:</span>
+            <span class="spm-vb-rec-val" id="spmVerdictRec">-</span>
+          </div>
+          <div class="spm-vb-tags-wrap" id="spmVerdictTags">
+            <!-- Vantagens e Desvantagens inseridas via JS -->
+          </div>
+        </div>
+
+        <!-- Tabela / Matriz Comparativa do Observado vs Elenco -->
+        <div class="spm-comparison-table-wrapper">
+          <div class="spm-ct-title-row">
+            <span class="spm-ct-title"><i data-lucide="users"></i> Quadro Comparativo de Atletas na Posição</span>
+            <span class="spm-ct-count" id="spmSquadCountBadge">3 atletas no elenco</span>
+          </div>
+          <div class="table-responsive">
+            <table class="spm-comparison-table" id="spmComparisonTable">
+              <thead>
+                <tr>
+                  <th style="min-width: 175px;">Atleta</th>
+                  <th class="text-center">Status</th>
+                  <th class="text-center">Idade</th>
+                  <th class="text-center">OVR</th>
+                  <th class="text-center">POT</th>
+                  <th class="text-center" title="Ritmo / Aceleração">RIT</th>
+                  <th class="text-center" title="Finalização">FIN</th>
+                  <th class="text-center" title="Passe">PAS</th>
+                  <th class="text-center" title="Drible">DRI</th>
+                  <th class="text-center" title="Defesa">DEF</th>
+                  <th class="text-center" title="Físico">FIS</th>
+                  <th class="text-right">Valor Passe</th>
+                  <th class="text-right">Salário</th>
+                </tr>
+              </thead>
+              <tbody id="spmComparisonTableBody">
+                <!-- Linha do Alvo Observado e Linhas dos Atletas do Elenco -->
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
 
@@ -4658,7 +4782,7 @@
   <!-- Categorias de Base & Transição Module -->
   <script src="youth_academy.js?v=2.1"></script>
   <!-- Main JavaScript Application -->
-  <script src="app.js?v=6.7"></script>
+  <script src="app.js?v=7.0"></script>
 
   <!-- Modal: Registrar Prêmio Individual -->
   <div class="modal-overlay" id="modalAddPlayerAward" style="display: none;">

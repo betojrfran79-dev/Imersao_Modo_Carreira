@@ -576,14 +576,17 @@ def get_full_player_profile(player_id, save_id="carreira_ativa"):
     nat_id = None
     if fcm_p and fcm_p.get("nationality") and int(fcm_p["nationality"]) > 0:
         nat_id = int(fcm_p["nationality"])
-    elif raw.get("nationality_id") and int(raw.get("nationality_id")) not in (0, 54):
+    elif raw.get("nationality_id") and int(raw.get("nationality_id")) > 0:
         nat_id = int(raw.get("nationality_id"))
-    elif raw.get("nationality") and int(raw.get("nationality")) not in (0, 54):
+    elif raw.get("nationality") and int(raw.get("nationality")) > 0:
         nat_id = int(raw.get("nationality"))
-    else:
-        nat_id = int(raw.get("nationality_id") or raw.get("nationality") or (fcm_p.get("nationality") if fcm_p else 54) or 54)
+    elif fcm_p and fcm_p.get("nationality"):
+        nat_id = int(fcm_p.get("nationality"))
 
-    nat_display = NATIONALITY_DISPLAY_MAP.get(nat_id, f"País #{nat_id}")
+    if nat_id and nat_id > 0:
+        nat_display = NATIONALITY_DISPLAY_MAP.get(nat_id, f"País #{nat_id}")
+    else:
+        nat_display = "Desconhecida"
 
     # 10. Extrator de Atributos com prioridade FCM DB (tabela players autêntica) > Live Editor > Calibração por OVR
     def get_attr(col_name, default_calc=None):

@@ -194,19 +194,32 @@ def get_squad_audit_report(save_id="carreira_ativa", season_year=None):
     current_date_str = str(save_info.get("current_date") or "")
     cur_month = 0
     try:
-        if "/" in current_date_str:
-            parts = current_date_str.split("/")
-            cur_month = int(parts[1])
-        elif "-" in current_date_str:
-            parts = current_date_str.split("-")
-            cur_month = int(parts[1])
+        # Prioridade máxima para a data extraída do calendário do jogo (DADOS_CARREIRA.json)
+        c_yr, c_dt = database.get_active_career_context(save_id)
+        if c_dt:
+            cur_month = c_dt.month
+            current_date_str = f"{c_dt.day:02d}/{c_dt.month:02d}/{c_dt.year}"
     except Exception:
-        cur_month = 0
+        pass
 
+    if not cur_month and current_date_str:
+        try:
+            if "/" in current_date_str:
+                parts = current_date_str.split("/")
+                cur_month = int(parts[1])
+            elif "-" in current_date_str:
+                parts = current_date_str.split("-")
+                cur_month = int(parts[1]) if len(parts[0]) == 4 else int(parts[1])
+        except Exception:
+            cur_month = 0
+
+    # Janelas de Reunião da Diretoria (Comitê de Avaliação de Gestão & Treinador):
+    # - Fim de Temporada: Novembro e Dezembro (mês 11, 12) ou rodadas finais (>= 34)
+    # - Meio de Temporada: Julho e Agosto (mês 6, 7 ou 8 • Aberto até o fim de Agosto!) OU metade das rodadas (17 a 23)
     if cur_played >= 34 or cur_month in (11, 12):
         meeting_period = "Reunião de Fim de Temporada"
         meeting_trigger_active = True
-    elif 17 <= cur_played <= 23 or cur_month in (6, 7):
+    elif cur_month in (6, 7, 8) or (17 <= cur_played <= 23):
         meeting_period = "Comitê de Meio de Temporada"
         meeting_trigger_active = True
     else:

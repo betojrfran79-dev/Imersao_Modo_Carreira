@@ -1355,10 +1355,37 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
             # 12.5 API Scout Player Profile (Ficha Técnica de Scout FCM / Live Editor)
             if path.startswith("/api/scout/player/"):
                 try:
+                    import importlib
+                    importlib.reload(database)
+                except Exception:
+                    pass
+                try:
                     player_id = int(path.replace("/api/scout/player/", ""))
                     save_id_req = query.get("save_id", [save_id])[0]
                     profile = fcm_resolver.get_full_player_profile(player_id, save_id_req)
+                    if profile and not profile.get("error"):
+                        try:
+                            comp = database.get_scout_squad_position_comparison(save_id_req, player_id)
+                            if comp and not comp.get("error"):
+                                profile["squad_comparison"] = comp
+                        except Exception as e:
+                            print(f"Aviso ao calcular comparativo de elenco no scout: {e}")
                     return self.send_json(profile)
+                except ValueError:
+                    return self.send_json({"error": "ID de jogador inválido"}, 400)
+
+            # 12.6 API Scout Squad Comparison (Comparativo do Observado com todo o Elenco na mesma posição)
+            if path.startswith("/api/scout/compare_squad/"):
+                try:
+                    import importlib
+                    importlib.reload(database)
+                except Exception:
+                    pass
+                try:
+                    player_id = int(path.replace("/api/scout/compare_squad/", ""))
+                    save_id_req = query.get("save_id", [save_id])[0]
+                    comparison = database.get_scout_squad_position_comparison(save_id_req, player_id)
+                    return self.send_json(comparison)
                 except ValueError:
                     return self.send_json({"error": "ID de jogador inválido"}, 400)
 
@@ -2089,6 +2116,42 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
 
                 env_k = load_env().get("GEMINI_API_KEY", "")
                 res = media_engine.analyze_media_with_ai(payload, BASE_DIR, env_k)
+                return self.send_json(res)
+
+            if path == "/api/media/ai-chat":
+                db_club = "Madureira"
+                db_manager = "Beto Junior"
+                save_id = payload.get("save_id", "carreira_ativa")
+                try:
+                    conn = database.get_db()
+                    cur = conn.cursor()
+                    cur.execute("SELECT current_team_name, manager_name FROM saves WHERE id = ?", (save_id,))
+                    row = cur.fetchone()
+                    if row:
+                        db_club = row["current_team_name"] or "Madureira"
+                        db_manager = row["manager_name"] or "Beto Junior"
+                    conn.close()
+                except Exception as e:
+                    print("[Server] Erro ao consultar save ativo para ai-chat:", e)
+                
+                messages = payload.get("messages", [])
+                user_input = payload.get("message") or payload.get("prompt") or payload.get("user_input", "")
+                journalist = payload.get("journalist", "André Rizek")
+                team_name = payload.get("club_name") or payload.get("teamName") or db_club
+                manager_name = payload.get("manager_name") or db_manager
+                user_api_key = payload.get("apiKey") or payload.get("user_api_key", "")
+                env_k = load_env().get("GEMINI_API_KEY", "")
+                
+                res = media_engine.chat_with_sports_ai(
+                    messages=messages,
+                    user_input=user_input,
+                    journalist=journalist,
+                    save_id=save_id,
+                    team_name=team_name,
+                    manager_name=manager_name,
+                    user_api_key=user_api_key,
+                    env_api_key=env_k
+                )
                 return self.send_json(res)
 
             if path == "/api/press/react":
@@ -3147,6 +3210,25 @@ Retorne exclusivamente o objeto JSON válido, sem texto explicativo nem markdown
                 except Exception as e:
                     traceback.print_exc()
                     return self.send_json({"status": "error", "message": f"Erro ao liberar parcela/recall: {str(e)}"}, 500)
+
+            if path == "/api/sponsorships/trigger_all_midseason":
+                try:
+                    import sponsorship_engine
+                    res = sponsorship_engine.trigger_all_midseason_installments(save_id)
+                    return self.send_json(res)
+                except Exception as e:
+                    traceback.print_exc()
+                    return self.send_json({"status": "error", "message": f"Erro ao liberar parcelas em lote: {str(e)}"}, 500)
+
+            if path == "/api/sponsorships/deploy_compensation":
+                try:
+                    import sponsorship_engine
+                    amt = float(payload.get("amount") or 9485000)
+                    res = sponsorship_engine.deploy_compensation_budget_script(save_id, amt)
+                    return self.send_json(res)
+                except Exception as e:
+                    traceback.print_exc()
+                    return self.send_json({"status": "error", "message": f"Erro ao gerar script complementar: {str(e)}"}, 500)
 
             if path == "/api/sponsorships/sign_tv":
                 try:

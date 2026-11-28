@@ -140,6 +140,9 @@ window.initSocialMediaTab = function(isInitialLoad = false) {
   loadSavedSocialPosts();
   reloadLatestCaptureFile();
   window.resolveCurrentCareerMeta();
+  if (typeof initSportsAiChat === 'function') {
+    initSportsAiChat();
+  }
 };
 
 window.loadSocialMediaTab = function() {
@@ -253,6 +256,12 @@ window.reloadLatestCaptureFile = async function() {
         created_at: data.mtime ? new Date(data.mtime * 1000).toLocaleTimeString('pt-BR') : new Date().toLocaleTimeString('pt-BR')
       };
       window.SocialStudioState.latestMedia = media;
+
+      const attachedInd = document.getElementById("attachedMediaIndicator");
+      if (attachedInd) {
+        attachedInd.style.display = "inline-flex";
+        attachedInd.innerHTML = `<i data-lucide="check-circle" style="width: 12px; height: 12px; vertical-align: middle;"></i> Mídia pronta para capa: <strong>${escapeHtml(media.filename)}</strong> (${media.type === 'video' ? 'Vídeo' : 'Foto'})`;
+      }
 
       if (nameText) {
         nameText.innerHTML = `<span style="color: var(--neon-green); font-weight: 700;">${media.filename}</span> (${media.size_mb} MB - ${media.created_at})`;
@@ -520,6 +529,12 @@ window.handleManualMediaSelect = async function(event) {
   }
   if (clearBtn) clearBtn.style.display = "inline-flex";
 
+  const attachedInd = document.getElementById("attachedMediaIndicator");
+  if (attachedInd) {
+    attachedInd.style.display = "inline-flex";
+    attachedInd.innerHTML = `<i data-lucide="check-circle" style="width: 12px; height: 12px; vertical-align: middle;"></i> Mídia pronta para capa: <strong>${escapeHtml(file.name)}</strong> (${mediaType === 'video' ? 'Vídeo' : 'Foto'})`;
+  }
+
   if (isVideo && videoEl && trimmerArea) {
     if (imgArea) imgArea.style.display = "none";
     trimmerArea.style.display = "flex";
@@ -603,6 +618,8 @@ window.clearSelectedMedia = function() {
   if (fileInput) fileInput.value = "";
   if (clearBtn) clearBtn.style.display = "none";
   if (hintEl) hintEl.textContent = "Modo somente texto ativado.";
+  const attachedInd = document.getElementById("attachedMediaIndicator");
+  if (attachedInd) attachedInd.style.display = "none";
 };
 
 // ==============================================================================
@@ -2048,3 +2065,501 @@ window.saveCaptureFolderConfig = async function(event) {
     alert("Falha de rede ao salvar pasta.");
   }
 };
+
+// ==============================================================================
+// REDAÇÃO ESPORTIVA INTELIGENTE - CHAT COM IA & PUBLICAÇÃO DIRETA
+// ==============================================================================
+
+window.SportsAiChatState = {
+  messages: [],
+  activeJournalist: "André Rizek",
+  isLoading: false,
+  recognition: null
+};
+
+// Retorna os avatares conhecidos das personalidades esportivas
+function getJournalistAvatar(name) {
+  if (!name) return "/assets/avatars/AndreRizek.jpg";
+  const p = SOCIAL_PERSONAS.find(x => x.name.toLowerCase() === name.toLowerCase() || x.id.toLowerCase() === name.toLowerCase());
+  if (p && p.avatar) return p.avatar;
+  const map = {
+    "andré rizek": "/assets/avatars/AndreRizek.jpg",
+    "mauro cezar": "/assets/avatars/Mauro_Cezar.jpg",
+    "bruno formiga": "/assets/avatars/Bruno_Formiga.jpg",
+    "pvc": "/assets/avatars/PVC.jpg",
+    "vsr": "/assets/avatars/VSR.jpg",
+    "vitor sergio rodrigues (vsr)": "/assets/avatars/VSR.jpg",
+    "galvão bueno": "/assets/avatars/galvao.png",
+    "jorge iggor": "/assets/avatars/Jorge_iggor.jpg",
+    "casimiro (cazé tv)": "/assets/avatars/casimiro.png",
+    "craque neto": "/assets/avatars/neto.png",
+    "romário": "/assets/avatars/Romário.jpg",
+    "milly lacombe": "/assets/avatars/milly.png",
+    "lance!": "/assets/avatars/Lance.jpg",
+    "espn brasil": "/assets/avatars/ESPN.png",
+    "fred caldeira": "/assets/avatars/fredcaldeira.png",
+    "marcelo bechler": "/assets/avatars/marcelobechler.png"
+  };
+  return map[name.toLowerCase()] || "/assets/avatars/AndreRizek.jpg";
+}
+
+// Inicializa o chat da redação
+window.initSportsAiChat = function() {
+  const container = document.getElementById("sportsChatMessagesContainer");
+  if (!container) return;
+
+  const select = document.getElementById("sportsChatJournalistSelect");
+  if (select) {
+    window.SportsAiChatState.activeJournalist = select.value || "André Rizek";
+  }
+
+  // Atualiza Badges de Carreira
+  const clubBadge = document.getElementById("studioClubNameBadge");
+  const mgrBadge = document.getElementById("studioManagerNameBadge");
+  const seasonBadge = document.getElementById("studioSeasonBadge");
+  
+  const currentClub = window.cachedDashboardData?.save?.current_team_name || "Madureira";
+  const currentMgr = window.cachedDashboardData?.save?.manager_name || "Beto Junior";
+  const currentSeason = window.cachedDashboardData?.active_season || "2030";
+
+  if (clubBadge) clubBadge.textContent = currentClub;
+  if (mgrBadge) mgrBadge.textContent = currentMgr;
+  if (seasonBadge) seasonBadge.textContent = currentSeason;
+
+  // Se não houver mensagens, inicializa com a saudação do jornalista
+  if (!window.SportsAiChatState.messages || window.SportsAiChatState.messages.length === 0) {
+    const journalist = window.SportsAiChatState.activeJournalist;
+    window.SportsAiChatState.messages = [
+      {
+        role: "assistant",
+        sender: journalist,
+        avatar: getJournalistAvatar(journalist),
+        content: `Fala, ${currentMgr}! Sou ${journalist}. Estou acompanhando de perto o ${currentClub} nesta temporada ${currentSeason}, com a grande campanha na Libertadores (goleada de 4x0 no Inter e classificação para as Quartas contra o Racing) e na Copa do Brasil (5x2 no Criciúma). O que você gostaria que eu redija para a capa do jornal ou repercussão hoje?`,
+        article: null
+      }
+    ];
+  }
+
+  renderSportsChatMessages();
+};
+
+// Renderiza todas as mensagens do chat
+window.renderSportsChatMessages = function() {
+  const container = document.getElementById("sportsChatMessagesContainer");
+  if (!container) return;
+
+  const mgrAvatar = window.cachedDashboardData?.manager_avatar || "/assets/avatars/beto_junior.png";
+  const currentMgr = window.cachedDashboardData?.save?.manager_name || "Beto Junior";
+
+  let html = "";
+  window.SportsAiChatState.messages.forEach((msg, idx) => {
+    const isUser = msg.role === "user";
+    const avatarSrc = isUser ? mgrAvatar : (msg.avatar || getJournalistAvatar(msg.sender));
+    const senderName = isUser ? currentMgr : (msg.sender || window.SportsAiChatState.activeJournalist);
+
+    let articleHtml = "";
+    if (msg.article) {
+      const art = msg.article;
+      const currentMedia = window.SocialStudioState?.latestMedia;
+      let mediaPreviewHtml = "";
+      if (currentMedia && currentMedia.url) {
+        if (currentMedia.type === 'video') {
+          mediaPreviewHtml = `
+            <div style="margin: 0.65rem 0; padding: 0.45rem 0.75rem; border-radius: 6px; background: rgba(0, 210, 255, 0.08); border: 1px solid rgba(0, 210, 255, 0.25); display: flex; align-items: center; justify-content: space-between; font-size: 0.76rem; color: var(--neon-blue);">
+              <span style="display: flex; align-items: center; gap: 6px;">
+                <i data-lucide="film" style="width: 14px; height: 14px; color: var(--accent-gold);"></i>
+                <span>Vídeo anexado: <strong>${escapeHtml(currentMedia.filename || 'Clipe')}</strong> (Loop na Capa do Siga La Pelota)</span>
+              </span>
+              <span style="color: var(--neon-green); font-size: 0.72rem; font-weight: 700;">VINCULADO</span>
+            </div>
+          `;
+        } else {
+          mediaPreviewHtml = `
+            <div style="margin: 0.65rem 0; max-height: 140px; border-radius: 6px; overflow: hidden; border: 1px solid rgba(255,255,255,0.15);">
+              <img src="${currentMedia.url}" style="width: 100%; height: 130px; object-fit: cover; display: block;" alt="Foto da Capa">
+            </div>
+          `;
+        }
+      }
+
+      articleHtml = `
+        <div class="sports-ai-article-card">
+          <div class="kicker">${escapeHtml(art.kicker || 'REPORTAGEM ESPECIAL')}</div>
+          <div class="headline">${escapeHtml(art.headline || '')}</div>
+          <div class="lead">${escapeHtml(art.lead || '')}</div>
+          ${mediaPreviewHtml}
+          ${art.quote ? `<div class="quote-box">"${escapeHtml(art.quote)}"</div>` : ''}
+          
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid rgba(255,255,255,0.08);">
+            <div style="font-size: 0.72rem; color: var(--accent-gold); display: flex; align-items: center; gap: 4px;">
+              <i data-lucide="newspaper" style="width: 13px; height: 13px;"></i>
+              <span>Assinado por: <strong>${escapeHtml(art.journalist || senderName)}</strong></span>
+            </div>
+
+            <div style="display: flex; align-items: center; gap: 0.5rem;">
+              <button type="button" class="btn-xs btn-secondary" onclick="copyChatArticleText(${idx})" title="Copiar matéria">
+                <i data-lucide="copy" style="width: 12px; height: 12px;"></i> Copiar
+              </button>
+              <button type="button" class="btn-xs btn-primary" onclick="publishChatArticleToNewspaper(${idx})" style="background: linear-gradient(135deg, #00d2ff, #00ff66); color: #0f172a; font-weight: 800; border: none; padding: 0.35rem 0.75rem; display: flex; align-items: center; gap: 4px;">
+                <i data-lucide="send" style="width: 12px; height: 12px;"></i> Publicar na Capa & Feed
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    html += `
+      <div class="sports-ai-chat-msg ${isUser ? 'user' : 'bot'}">
+        <img class="sports-ai-avatar" src="${avatarSrc}" onerror="this.src='/assets/avatars/AndreRizek.jpg'" alt="${senderName}">
+        <div class="sports-ai-chat-bubble">
+          <div class="sports-ai-sender-name">
+            <i data-lucide="${isUser ? 'user' : 'pen-tool'}" style="width: 12px; height: 12px;"></i>
+            <span>${escapeHtml(senderName)}</span>
+          </div>
+          <div style="white-space: pre-wrap;">${escapeHtml(msg.content)}</div>
+          ${articleHtml}
+        </div>
+      </div>
+    `;
+  });
+
+  if (window.SportsAiChatState.isLoading) {
+    const journalist = window.SportsAiChatState.activeJournalist;
+    html += `
+      <div class="sports-ai-chat-msg bot">
+        <img class="sports-ai-avatar" src="${getJournalistAvatar(journalist)}" onerror="this.src='/assets/avatars/AndreRizek.jpg'">
+        <div class="sports-ai-chat-bubble" style="display: flex; align-items: center; gap: 8px;">
+          <span class="status-dot-pulse"></span>
+          <span style="font-size: 0.85rem; color: var(--neon-blue);">${journalist} está consultando os dados do save e redigindo a matéria...</span>
+        </div>
+      </div>
+    `;
+  }
+
+  container.innerHTML = html;
+  container.scrollTop = container.scrollHeight;
+
+  if (window.lucide) window.lucide.createIcons();
+};
+
+// Envia mensagem do chat para o servidor
+window.sendSportsChatMessage = async function() {
+  const input = document.getElementById("sportsChatInput");
+  if (!input) return;
+
+  const text = input.value.trim();
+  if (!text || window.SportsAiChatState.isLoading) return;
+
+  const journalist = window.SportsAiChatState.activeJournalist || "André Rizek";
+  const currentClub = window.cachedDashboardData?.save?.current_team_name || "Madureira";
+  const currentMgr = window.cachedDashboardData?.save?.manager_name || "Beto Junior";
+  const saveId = window.currentSaveId || "carreira_ativa";
+
+  // Adiciona a mensagem do usuário ao histórico local
+  window.SportsAiChatState.messages.push({
+    role: "user",
+    sender: currentMgr,
+    content: text,
+    article: null
+  });
+
+  input.value = "";
+  input.style.height = "auto";
+  window.SportsAiChatState.isLoading = true;
+  renderSportsChatMessages();
+
+  const statusText = document.getElementById("sportsChatStatusText");
+  if (statusText) {
+    statusText.innerHTML = `<span class="status-dot-pulse"></span> IA redigindo com base nos dados do save...`;
+  }
+
+  try {
+    const apiKey = localStorage.getItem("GEMINI_API_KEY") || "";
+    const res = await fetch("/api/media/ai-chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messages: window.SportsAiChatState.messages.map(m => ({ role: m.role, content: m.content })),
+        message: text,
+        journalist: journalist,
+        save_id: saveId,
+        club_name: currentClub,
+        manager_name: currentMgr,
+        apiKey: apiKey
+      })
+    });
+
+    const data = await res.json();
+    window.SportsAiChatState.isLoading = false;
+
+    if (data.status === "success") {
+      window.SportsAiChatState.messages.push({
+        role: "assistant",
+        sender: journalist,
+        avatar: getJournalistAvatar(journalist),
+        content: data.text || "Matéria redigida com sucesso com base nas informações do clube!",
+        article: data.article || null,
+        newspaper: data.newspaper || null,
+        post: data.post || null,
+        tweets: data.tweets || []
+      });
+
+      if (statusText) {
+        statusText.innerHTML = `<span class="status-dot-pulse"></span> Matéria pronta! Clique em 'Publicar na Capa & Feed' para vê-la estampada.`;
+      }
+    } else {
+      window.SportsAiChatState.messages.push({
+        role: "assistant",
+        sender: journalist,
+        avatar: getJournalistAvatar(journalist),
+        content: `Desculpe, ocorreu uma instabilidade ao processar a redação: ${data.message || 'Erro inesperado'}. Mas você pode tentar novamente!`,
+        article: null
+      });
+      if (statusText) {
+        statusText.innerHTML = `⚠️ Houve um problema na geração.`;
+      }
+    }
+  } catch (err) {
+    console.error("Erro na comunicação com a IA da redação:", err);
+    window.SportsAiChatState.isLoading = false;
+    window.SportsAiChatState.messages.push({
+      role: "assistant",
+      sender: journalist,
+      avatar: getJournalistAvatar(journalist),
+      content: "Falha de conexão com a redação. Verifique se o servidor local está ativo e tente novamente.",
+      article: null
+    });
+    if (statusText) {
+      statusText.innerHTML = `⚠️ Falha de conexão.`;
+    }
+  }
+
+  renderSportsChatMessages();
+};
+
+// Enter envia / Shift+Enter pula linha
+window.handleSportsChatKeyDown = function(event) {
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    sendSportsChatMessage();
+  }
+};
+
+// Mudança de jornalista ativo no select
+window.handleSportsChatJournalistChange = function() {
+  const select = document.getElementById("sportsChatJournalistSelect");
+  if (!select) return;
+
+  const newJournalist = select.value;
+  window.SportsAiChatState.activeJournalist = newJournalist;
+
+  const currentMgr = window.cachedDashboardData?.save?.manager_name || "Beto Junior";
+  const currentClub = window.cachedDashboardData?.save?.current_team_name || "Madureira";
+
+  window.SportsAiChatState.messages.push({
+    role: "assistant",
+    sender: newJournalist,
+    avatar: getJournalistAvatar(newJournalist),
+    content: `Olá, ${currentMgr}! Assumo a pauta agora. Qual o direcionamento que você quer para a nossa próxima matéria sobre o ${currentClub}?`,
+    article: null
+  });
+
+  renderSportsChatMessages();
+};
+
+// Envia sugestão rápida clicada
+window.sendQuickPromptText = function(text) {
+  const input = document.getElementById("sportsChatInput");
+  if (!input) return;
+  input.value = text;
+  sendSportsChatMessage();
+};
+
+// Insere dados dinâmicos no campo
+window.insertQuickPrompt = function(type) {
+  const input = document.getElementById("sportsChatInput");
+  if (!input) return;
+
+  if (type === 'libertadores') {
+    input.value = "Escreva uma matéria especial de capa sobre nossa classificação épica para as Quartas de Final da Libertadores contra o Racing, destacando o retrospecto e a garra do time.";
+  } else if (type === 'copadobrasil') {
+    input.value = "Redija uma coluna tática sobre o mata-mata das Quartas contra o Grêmio na Copa do Brasil, frisando nossa classificação de 5x2 sobre o Criciúma e o estilo de jogo.";
+  } else if (type === 'lastmatch') {
+    input.value = "Faça uma crônica detalhada da nossa última atuação, analisando a postura em campo, o ritmo tático e a confiança da torcida para a sequência da temporada.";
+  }
+  input.focus();
+};
+
+// Limpa histórico
+window.clearSportsChatHistory = function() {
+  window.SportsAiChatState.messages = [];
+  initSportsAiChat();
+};
+
+// Microfone por voz nativo no Chat
+window.toggleSportsChatVoice = function() {
+  const btn = document.getElementById("btnVoiceChatRecord");
+  const input = document.getElementById("sportsChatInput");
+  if (!input) return;
+
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    alert("Seu navegador não suporta reconhecimento de voz direto. Digite sua mensagem no campo de texto.");
+    return;
+  }
+
+  if (window.SportsAiChatState.recognition) {
+    try {
+      window.SportsAiChatState.recognition.stop();
+    } catch(e) {}
+    window.SportsAiChatState.recognition = null;
+    if (btn) {
+      btn.style.background = "rgba(255,255,255,0.06)";
+      btn.style.color = "var(--neon-blue)";
+    }
+    return;
+  }
+
+  const rec = new SpeechRecognition();
+  rec.lang = "pt-BR";
+  rec.continuous = false;
+  rec.interimResults = false;
+
+  if (btn) {
+    btn.style.background = "rgba(255, 75, 75, 0.3)";
+    btn.style.color = "var(--neon-red)";
+  }
+
+  rec.onresult = function(event) {
+    const transcript = event.results[0][0].transcript;
+    if (transcript) {
+      input.value = (input.value ? input.value + " " : "") + transcript;
+    }
+  };
+
+  rec.onend = function() {
+    window.SportsAiChatState.recognition = null;
+    if (btn) {
+      btn.style.background = "rgba(255,255,255,0.06)";
+      btn.style.color = "var(--neon-blue)";
+    }
+  };
+
+  rec.onerror = function() {
+    window.SportsAiChatState.recognition = null;
+    if (btn) {
+      btn.style.background = "rgba(255,255,255,0.06)";
+      btn.style.color = "var(--neon-blue)";
+    }
+  };
+
+  window.SportsAiChatState.recognition = rec;
+  rec.start();
+};
+
+// Abre/fecha drawer de clipe/vídeo
+window.toggleMediaAttachmentDrawer = function() {
+  const drawer = document.getElementById("mediaAttachmentDrawer");
+  const btn = document.getElementById("btnToggleMediaDrawer");
+  if (!drawer) return;
+
+  const isOpen = drawer.style.display !== "none";
+  drawer.style.display = isOpen ? "none" : "block";
+  if (btn) {
+    btn.style.background = isOpen ? "rgba(255,255,255,0.06)" : "rgba(245, 158, 11, 0.25)";
+  }
+};
+
+// Publica a matéria criada diretamente na capa do jornal e no feed do X
+window.publishChatArticleToNewspaper = async function(msgIndex) {
+  const msg = window.SportsAiChatState.messages[msgIndex];
+  if (!msg || (!msg.article && !msg.newspaper)) {
+    alert("Esta mensagem não contém uma matéria formatada para publicação.");
+    return;
+  }
+
+  const newsData = msg.newspaper || msg.article;
+  const postData = msg.post || {
+    author: msg.sender || "Redação",
+    content: msg.content,
+    newspaper: newsData
+  };
+
+  const clubName = window.cachedDashboardData?.save?.current_team_name || "Madureira";
+  const clubCrest = window.cachedDashboardData?.team_crest || "/assets/crests/madureira.png";
+  
+  // Obter mídia anexada se houver
+  const media = window.SocialStudioState.latestMedia;
+  const mediaUrl = media ? media.url : (newsData.media_url || "");
+  const mediaType = media ? media.type : (newsData.media_type || "");
+  const videoStart = parseFloat(document.getElementById("socialTrimStart")?.value || "0");
+  const videoEnd = parseFloat(document.getElementById("socialTrimEnd")?.value || "30");
+
+  newsData.media_url = mediaUrl;
+  newsData.media_type = mediaType;
+  newsData.video_start = videoStart;
+  newsData.video_end = videoEnd;
+
+  postData.media_url = mediaUrl;
+  postData.media_type = mediaType;
+  postData.video_start = videoStart;
+  postData.video_end = videoEnd;
+
+  // Renderiza no Jornal Siga La Pelota
+  if (typeof renderNewspaperCard === 'function') {
+    renderNewspaperCard(newsData, mediaUrl, mediaType, videoStart, videoEnd, clubName, clubCrest);
+  }
+
+  // Renderiza no Feed do X
+  if (typeof renderTweetCard === 'function') {
+    renderTweetCard(postData, mediaUrl, mediaType, videoStart, videoEnd, clubName, clubCrest);
+  }
+
+  // Salva no banco de dados local da carreira
+  try {
+    if (typeof savePostToCareerVault === 'function') {
+      await savePostToCareerVault(postData);
+    }
+  } catch (e) {
+    console.warn("Aviso ao salvar post no banco:", e);
+  }
+
+  // Muda para a visualização da capa do jornal e faz scroll suave
+  if (typeof switchSocialTab === 'function') {
+    switchSocialTab('news');
+  }
+
+  const newsArea = document.getElementById("viewSocialNewsArea");
+  if (newsArea) {
+    newsArea.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  if (window.showToast) {
+    window.showToast("📰 Matéria publicada com sucesso na Capa do Siga La Pelota e Feed!", "success");
+  } else {
+    alert("Matéria publicada com sucesso na Capa do Siga La Pelota e no Feed!");
+  }
+};
+
+// Copia o texto da matéria para o clipboard
+window.copyChatArticleText = function(msgIndex) {
+  const msg = window.SportsAiChatState.messages[msgIndex];
+  if (!msg) return;
+
+  const art = msg.article || msg.newspaper;
+  let fullText = "";
+  if (art) {
+    fullText = `${art.headline || ''}\n\n${art.lead || ''}\n\n${art.body || ''}\n\n"${art.quote || ''}"\n— ${art.journalist || msg.sender}`;
+  } else {
+    fullText = msg.content;
+  }
+
+  navigator.clipboard.writeText(fullText).then(() => {
+    if (window.showToast) window.showToast("Texto copiado para a área de transferência!", "info");
+    else alert("Texto copiado!");
+  }).catch(() => {
+    alert("Não foi possível copiar automaticamente.");
+  });
+};
+

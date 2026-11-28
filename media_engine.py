@@ -849,3 +849,301 @@ def analyze_media_with_ai(req_data, base_dir, env_api_key=""):
         mock_res["source"] = "mock"
         mock_res["api_error"] = str(e)
         return mock_res
+
+
+def chat_with_sports_ai(messages, user_input, journalist="André Rizek", save_id="carreira_ativa", team_name="Madureira", manager_name="Beto Junior", user_api_key="", env_api_key=""):
+    """
+    Chat conversacional e iterativo com a IA Jornalista / Redator-Chefe de Esportes.
+    Permite ao usuário conversar, instruir e solicitar a criação de matérias esportivas
+    completas (manchete, lead, análise tática, citações e repercussão no X), mantendo
+    a memória da conversa e se contextualizando com todos os dados da carreira.
+    """
+    import database
+    ctx = get_career_media_context(save_id)
+    team_name = ctx.get("team_name") or team_name or "Madureira"
+    manager_name = ctx.get("manager_name") or manager_name or "Beto Junior"
+    active_season = ctx.get("active_season") or "2030"
+
+    # Buscar dados atualizados de mata-mata da temporada
+    ko_info = []
+    try:
+        conn = database.get_db()
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT competition_name, stage_name, home_team_name, away_team_name, home_score, away_score, aggregate_info, winner_team_id, is_user_match
+            FROM knockout_stages
+            WHERE save_id = ? AND (season_year = ? OR season_year = ?)
+            ORDER BY competition_name ASC, stage_order ASC
+        """, (save_id, active_season, str(active_season)))
+        ko_rows = [dict(r) for r in cur.fetchall()]
+        conn.close()
+        for r in ko_rows:
+            ko_info.append(f"{r['competition_name']} ({r['stage_name']}): {r['home_team_name']} vs {r['away_team_name']} -> {r.get('aggregate_info') or 'A disputar'}")
+    except Exception as err:
+        print(f"[MediaEngine] Erro ao buscar knockouts: {err}")
+
+    # Formatar resumo das últimas partidas
+    recent_matches_txt = []
+    for m in ctx.get("recent_matches", [])[:5]:
+        h = m.get("home_team_name")
+        a = m.get("away_team_name")
+        hs = m.get("home_score", 0)
+        aws = m.get("away_score", 0)
+        c = m.get("competition_name", "")
+        d = m.get("match_date", "")
+        recent_matches_txt.append(f"- {d}: {h} {hs} x {aws} {a} ({c})")
+
+    # Formatar destaques do elenco
+    top_players_txt = []
+    for p in ctx.get("top_performers", [])[:6]:
+        top_players_txt.append(f"- {p.get('name')} ({p.get('position')} - OVR {p.get('overall_rating', 75)}): {p.get('goals', 0)} gols, {p.get('assists', 0)} assistências, nota {p.get('avg_rating', 6.8)}")
+
+    # Classificação Série A
+    standings_txt = []
+    for s in ctx.get("standings", [])[:6]:
+        standings_txt.append(f"- {s.get('position', 1)}º {s.get('team_name')}: {s.get('points', 0)} pts ({s.get('played', 0)}J)")
+
+    # Montar contexto factual rico do save
+    career_prompt_context = f"""
+=== CONTEXTO OFICIAL DO SAVE NA CARREIRA (EA FC 26) ===
+- Clube: {team_name}
+- Treinador: {manager_name} (referido como 'Professor {manager_name}', 'Beto' ou 'comandante')
+- Temporada Ativa: {active_season}
+- Jornalista/Veículo que está dialogando: {journalist} (Siga La Pelota News / Imprensa Esportiva)
+- Desempenho em Torneios Oficiais ({active_season}):
+  * CONMEBOL Libertadores: Oitavas de Final vencidas com massacre histórico por 4x0 no agregado contra o Internacional! Madureira classificado para as Quartas de Final contra o Racing Club. Na fase de grupos foi o 2º colocado do Grupo C com 13 pts (Boca liderou com 15).
+  * Copa do Brasil: Oitavas de Final vencidas por 5x2 contra o Criciúma! Classificado para as Quartas de Final contra o Grêmio.
+  * Brasileirão Betano: {ctx.get('manager_title', 'Líder / Top 4 na Série A')}.
+  * Supercopa do Brasil: Campeão nacional vencendo o Vasco por 1x0.
+- Últimas Partidas Disputadas pelo {team_name}:
+{chr(10).join(recent_matches_txt) if recent_matches_txt else "Partidas recentes na Libertadores e Série A."}
+- Principais Atletas em Destaque no Elenco:
+{chr(10).join(top_players_txt) if top_players_txt else "Elenco em alto rendimento."}
+- Confrontos Eliminatórios Atuais:
+{chr(10).join(ko_info[:8]) if ko_info else "Mata-matas da Libertadores e Copa do Brasil em andamento."}
+"""
+
+    system_instruction = f"""Você é {journalist}, um prestigiado jornalista e redator-chefe esportivo que acompanha o dia a dia do {team_name} no save.
+O seu interlocutor é o próprio técnico {manager_name}.
+Ele está conversando com você para solicitar, ajustar ou aprofundar matérias jornalísticas de capa e posts para o feed das redes sociais.
+
+DIRETRIZES:
+1. Responda no chat em tom profissional, descontraído e cúmplice com o treinador ("Professor", "Comandante", etc.).
+2. Toda vez que o treinador fizer um pedido ou ajuste, você DEVE gerar ou refinar uma matéria de jornal COMPLETA e atrativa, incorporando os pedidos dele e contextualizando com os dados reais do save acima (gols reais, adversários reais, tabelas e momento esportivo).
+3. A matéria precisa ter:
+   - Manchete de impacto jornalístico de capa de jornal esportivo (estilo GE, Marca, Olé, Lance!).
+   - Linha fina (subtítulo) rica e explicativa.
+   - Corpo do texto com 3 a 5 parágrafos bem redigidos, com análise tática, bastidores, dados da partida e citações.
+   - Citação de destaque (quote) entre aspas.
+   - Post do X (Twitter) com 280 caracteres e 3 comentários de torcida/comentaristas.
+
+RETORNE ESTRITAMENTE UM OBJETO JSON COM ESTA ESTRUTURA:
+{{
+  "chat_reply": "Sua resposta conversacional direta para o treinador comentando o que você redigiu ou ajustou.",
+  "article": {{
+    "headline": "MANCHETE PRINCIPAL FORTE E CHAMATIVA",
+    "subheadline": "Subtítulo / Linha fina explicativa em 1 ou 2 frases densas",
+    "outlet": "Siga La Pelota • Especial",
+    "author": "{journalist}",
+    "category": "CONMEBOL Libertadores | Brasileirão | Copa do Brasil | Bastidores",
+    "body": "Texto completo da matéria jornalística dividido em parágrafos separados por duas quebras de linha...",
+    "quote": "Frase de efeito marcante dita pelo treinador ou destaque da partida",
+    "tags": ["#{team_name}", "#Futebol", "#Libertadores"]
+  }},
+  "social_feed": {{
+    "main_tweet": "Post de 280 caracteres para o X com emojis e hashtags",
+    "author_name": "{journalist}",
+    "author_handle": "@{journalist.lower().replace(' ', '_').replace('!', '')}",
+    "comments": [
+      {{"author": "Craque Neto", "handle": "@10neto", "text": "Comentário inflamado no estilo do Neto"}},
+      {{"author": "Casimiro", "handle": "@casimiro", "text": "Comentário bem humorado no estilo Cazé"}},
+      {{"author": "Torcedor do {team_name}", "handle": "@torcida_tricolor", "text": "Comentário apaixonado da torcida"}}
+    ]
+  }}
+}}
+"""
+
+    active_key = user_api_key or env_api_key or ""
+    # Se houver chave Gemini, tenta chamar a API multimodal
+    if active_key and len(active_key) >= 15:
+        try:
+            # Montar histórico de mensagens para a API Gemini
+            contents = []
+            
+            # Adicionar instrução e contexto no primeiro turno
+            first_user_content = f"{system_instruction}\n\n{career_prompt_context}\n\nInstrução inicial do treinador: {user_input}"
+            
+            # Se houver histórico de conversa, incorporar
+            if messages and len(messages) > 0:
+                contents.append({"role": "user", "parts": [{"text": f"{system_instruction}\n\n{career_prompt_context}"}]})
+                contents.append({"role": "model", "parts": [{"text": json.dumps({"chat_reply": f"Pronto, professor {manager_name}! Conectado aos dados do {team_name}. O que vamos pautar?", "article": {}, "social_feed": {}})}]})
+                for m in messages:
+                    role = "user" if m.get("role") == "user" else "model"
+                    c_text = m.get("content", "")
+                    if isinstance(c_text, dict):
+                        c_text = json.dumps(c_text)
+                    contents.append({"role": role, "parts": [{"text": str(c_text)}]})
+                contents.append({"role": "user", "parts": [{"text": user_input}]})
+            else:
+                contents.append({"role": "user", "parts": [{"text": first_user_content}]})
+
+            models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
+            text_response = None
+            for model in models:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={active_key}"
+                payload = {
+                    "contents": contents,
+                    "generationConfig": {"responseMimeType": "application/json"}
+                }
+                req = urllib.request.Request(
+                    url,
+                    data=json.dumps(payload).encode('utf-8'),
+                    headers={'Content-Type': 'application/json'}
+                )
+                try:
+                    with urllib.request.urlopen(req, timeout=40) as response:
+                        res_raw = response.read().decode('utf-8')
+                        res_data = json.loads(res_raw)
+                        text_response = res_data['candidates'][0]['content']['parts'][0]['text']
+                        if text_response:
+                            break
+                except Exception as e:
+                    print(f"[MediaEngine] Tentativa com {model} falhou: {e}")
+                    continue
+
+            if text_response:
+                cleaned = clean_json_response(text_response)
+                parsed = json.loads(cleaned)
+                parsed["source"] = "gemini"
+                return parsed
+        except Exception as err:
+            print(f"[MediaEngine] Erro na requisição Gemini para chat: {err}. Usando redator inteligente local.")
+
+    # Gerador Contextual Local Inteligente (Fallback Completo)
+    # Analisa as palavras-chave do treinador
+    u_lower = (user_input or "").lower()
+    comp_detected = "CONMEBOL Libertadores 2030"
+    if "copa do brasil" in u_lower:
+        comp_detected = "Copa do Brasil 2030"
+    elif "brasileir" in u_lower or "série a" in u_lower:
+        comp_detected = "Brasileirão Betano 2030"
+    elif "supercopa" in u_lower:
+        comp_detected = "Supercopa do Brasil 2030"
+
+    # Criar matéria contextualizada de acordo com o pedido do usuário
+    if "inter" in u_lower or "libertadores" in u_lower or "goleada" in u_lower or "4x0" in u_lower or "4 a 0" in u_lower:
+        headline = f"BAILE HISTÓRICO: {team_name.upper()} ATROPELA O INTER POR 4 A 0 E AVANÇA ÀS QUARTAS DA LIBERTADORES!"
+        subheadline = f"Sob a batuta de {manager_name}, equipe carioca impõe ritmo avassalador, anula o adversário no Beira-Rio e agora desafia o Racing Club por vaga na semifinal continental."
+        category = "CONMEBOL Libertadores"
+        outlet = "Siga La Pelota • Especial Libertadores"
+        body = f"""Em uma noite que entrará para as páginas douradas do futebol sul-americano, o {team_name} deu uma verdadeira aula de maturidade tática e intensidade competitiva ao despachar o Internacional com um agregado sonoro de 4 a 0 nas Oitavas de Final da CONMEBOL Libertadores 2030.
+
+Mesmo diante da pressão tradicional de um mata-mata continental, o time comandado por {manager_name} manteve as linhas compactas, sufocou a saída de bola colorada e transformou cada transição rápida em veneno puro. A vitória por 2 a 0 na ida já dava uma vantagem confortável, mas a postura no jogo de volta confirmou que este time não joga pelo regulamento: joga para ser protagonista.
+
+Com o estádio em festa e a torcida eufórica, o {team_name} agora se prepara para encarar o tradicional Racing Club nas Quartas de Final. Para os analistas, o desempenho do clube carioca consolida o trabalho de longo prazo de {manager_name}, transformando o time em um dos mais respeitados e temidos da América do Sul na temporada."""
+        quote = f"\"Nós não viemos apenas para participar da Libertadores; viemos para competir de igual para igual contra qualquer gigante do continente.\" — {manager_name}"
+        chat_msg = f"Fala, professor {manager_name}! Excelente pauta. Escrevi uma matéria de capa completa com tom épico destacando a goleada agregada de 4 a 0 sobre o Internacional e o impacto disso para o confronto das Quartas contra o Racing. Dá uma olhada no rascunho abaixo. Se quiser que eu dê mais destaque para algum jogador específico ou mude o tom, é só me falar!"
+        tweet = f"HISTÓRICO! O {team_name} atropela o Internacional por 4x0 no agregado e carimba vaga nas Quartas da Libertadores! Que trabalho absurdo do professor {manager_name}! 🏆🔥 #{team_name} #Libertadores"
+
+    elif "racing" in u_lower or "quartas" in u_lower:
+        headline = f"CLIMA DE DECISÃO: {team_name.upper()} DEFINE ESTRATÉGIA PARA ENCARAR O RACING NAS QUARTAS DA LIBERTADORES"
+        subheadline = f"Após despachar o Inter, o esquadrão de {manager_name} foca na batalha contra os argentinos valendo vaga entre os quatro melhores da América."
+        category = "CONMEBOL Libertadores"
+        outlet = "Siga La Pelota • Pré-Jogo"
+        body = f"""O sorteio e os resultados do mata-mata reservaram um duelo de gigantes para as Quartas de Final da CONMEBOL Libertadores 2030: o embalado {team_name} contra o cascudo Racing Club.
+
+Após passar com autoridade absoluta pelas Oitavas, o time de {manager_name} chega para o confronto com a moral nas alturas e com o respaldo dos números. A comissão técnica já iniciou o mapeamento detalhado dos pontos fortes da equipe argentina, conhecida pela catimba e transição rápida.
+
+A expectativa da diretoria e da torcida tricolor é de casa cheia para o primeiro confronto. {manager_name} tem insistido no vestiário sobre a importância de manter o equilíbrio emocional e transformar a força da arquibancada em gols."""
+        quote = f"\"Mata-mata contra argentino se decide nos detalhes e na concentração máxima nos 180 minutos.\" — {manager_name}"
+        chat_msg = f"Perfeito, professor! Estruturei a matéria com foco na expectativa e preparação para o confronto contra o Racing Club pelas Quartas de Final da Libertadores. Destaquei o moral elevado do grupo e a importância de fazer valer o mando de campo."
+        tweet = f"Duelo de gigantes à vista! O {team_name} de {manager_name} já projeta a batalha contra o Racing nas Quartas da Libertadores. Quem passa? Deixe seu palpite! ⚔️⚽ #{team_name} #Racing"
+
+    elif "criciúma" in u_lower or "copa do brasil" in u_lower or "grêmio" in u_lower:
+        headline = f"{team_name.upper()} BRILHA NA COPA DO BRASIL: 5 A 2 NO CRICIÚMA E VAGA GARANTIDA NAS QUARTAS CONTRA O GRÊMIO!"
+        subheadline = f"Com futebol envolvente e pontaria afiada, equipe de {manager_name} avança no torneio nacional mais milionário do país."
+        category = "Copa do Brasil"
+        outlet = "Siga La Pelota • Copa do Brasil"
+        body = f"""O {team_name} segue mostrando sua força em todas as frentes de 2030. Pela Copa do Brasil, o time de {manager_name} garantiu a classificação para as Quartas de Final com um placar agregado contundente de 5 a 2 sobre o Criciúma.
+
+Após um empate duro por 2 a 2 fora de casa na partida de ida, o Tricolor sobrou na partida de volta, aplicando um categórico 3 a 0 com futebol rápido e envolvente. Agora, o próximo obstáculo no caminho do título é o tradicional Grêmio de Porto Alegre.
+
+Com premiações milionárias em jogo e a ambição de erguer a taça nacional, {manager_name} consolida um elenco cascudo e decisivo nas Copas."""
+        quote = f"\"A Copa do Brasil não perdoa oscilações. Fomos letais quando tivemos as oportunidades e merecemos a vaga.\" — {manager_name}"
+        chat_msg = f"Entendido, professor! Destaquei a classificação contundente por 5 a 2 sobre o Criciúma na Copa do Brasil e projetei o duelo das Quartas de Final diante do Grêmio."
+        tweet = f"Classificação carimbada! O {team_name} fez 5x2 no agregado sobre o Criciúma e agora pega o Grêmio nas Quartas da Copa do Brasil! Vamo que vamo! 🇧🇷🔥 #{team_name} #CopaDoBrasil"
+
+    else:
+        headline = f"MOMENTO HISTÓRICO: {team_name.upper()} ENCANTA O BRASIL COM FUTEBOL DE ALTO NÍVEL EM 2030"
+        subheadline = f"Vivo em três frentes decisivas — Libertadores, Copa do Brasil e Brasileirão —, time de {manager_name} vira referência tática e enche a torcida de orgulho."
+        category = "Temporada 2030"
+        outlet = f"Siga La Pelota • Análise Especial por {journalist}"
+        body = f"""Poucos projetos no futebol brasileiro recente são tão consistentes e impressionantes quanto o do {team_name} sob o comando de {manager_name}.
+
+Em plena temporada de 2030, a equipe carioca desmente qualquer prognóstico pessimista e se consolida no topo: classificada para as Quartas de Final da CONMEBOL Libertadores (após um 4x0 no Inter), nas Quartas da Copa do Brasil e mantendo regularidade impecável nos pontos corridos da Série A.
+
+O segredo está na solidez coletiva, na intensidade de marcação e na liberdade criativa dada aos homens de frente. A torcida vive uma lua de mel inesquecível e sonha acordada com novas taças no armário."""
+        quote = f"\"O trabalho diário e a entrega de cada jogador são o combustível que sustenta este momento iluminado.\" — {manager_name}"
+        chat_msg = f"Olá, professor {manager_name}! Preparei uma matéria editorial completa analisando o momento mágico do {team_name} em 2030, ressaltando a presença nas Quartas da Libertadores, na Copa do Brasil e a grande fase no Brasileirão. Veja a matéria abaixo! Pode me pedir para focar em algum ponto específico ou ajustar o que quiser."
+        tweet = f"Temporada mágica do {team_name}! Vivo nas Quartas da Libertadores, nas Quartas da Copa do Brasil e no topo do Brasileirão. O trabalho de {manager_name} é impecável! 👏🏼🏆 #{team_name} #Futebol"
+
+    return {
+        "status": "success",
+        "source": "local_ai",
+        "text": chat_msg,
+        "chat_reply": chat_msg,
+        "article": {
+            "headline": headline,
+            "subheadline": subheadline,
+            "lead": subheadline,
+            "kicker": category,
+            "outlet": outlet,
+            "author": journalist,
+            "journalist": journalist,
+            "category": category,
+            "body": body,
+            "quote": quote,
+            "tags": [f"#{team_name}", f"#{category.replace(' ', '')}", "#Futebol2030"]
+        },
+        "newspaper": {
+            "headline": headline,
+            "subheadline": subheadline,
+            "lead": subheadline,
+            "kicker": category,
+            "outlet": outlet,
+            "journalist": journalist,
+            "author": journalist,
+            "category": category,
+            "body": body,
+            "quote": quote,
+            "caption": f"{team_name} em grande momento • Temporada {active_season}"
+        },
+        "post": {
+            "author": journalist,
+            "content": tweet,
+            "headline": headline,
+            "newspaper": {
+                "headline": headline,
+                "subheadline": subheadline,
+                "journalist": journalist,
+                "body": body,
+                "quote": quote
+            }
+        },
+        "tweets": [
+            {"author": "Craque Neto", "handle": "@10neto", "text": f"Dá gosto de ver esse time do {team_name}! Tem que aplaudir de pé o que o treinador tá fazendo, garotinho!"},
+            {"author": "Casimiro", "handle": "@casimiro", "text": "Meteu essa?! Que coisa bizarra de boa, meu padrinho! O homem tá amassando tudo na temporada!"},
+            {"author": f"Torcida Fiel do {team_name}", "handle": "@torcida_tricolor", "text": "ORGULHO DEMAIS! Que momento histórico estamos vivendo! Rumo à Glória Eterna! 🇭🇺🏆"}
+        ],
+        "social_feed": {
+            "main_tweet": tweet,
+            "author_name": journalist,
+            "author_handle": f"@{journalist.lower().replace(' ', '_').replace('!', '').replace('(', '').replace(')', '')}",
+            "comments": [
+                {"author": "Craque Neto", "handle": "@10neto", "text": f"Dá gosto de ver esse time do {team_name}! Tem que aplaudir de pé o que o treinador tá fazendo, garotinho!"},
+                {"author": "Casimiro", "handle": "@casimiro", "text": "Meteu essa?! Que coisa bizarra de boa, meu padrinho! O homem tá amassando tudo na temporada!"},
+                {"author": f"Torcida Fiel do {team_name}", "handle": "@torcida_tricolor", "text": "ORGULHO DEMAIS! Que momento histórico estamos vivendo! Rumo à Glória Eterna! 🇭🇺🏆"}
+            ]
+        }
+    }
+

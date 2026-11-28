@@ -140,13 +140,18 @@ window.initSocialMediaTab = function(isInitialLoad = false) {
   loadSavedSocialPosts();
   reloadLatestCaptureFile();
   window.resolveCurrentCareerMeta();
-  if (typeof initSportsAiChat === 'function') {
-    initSportsAiChat();
-  }
 };
 
 window.loadSocialMediaTab = function() {
   window.initSocialMediaTab(false);
+};
+
+window.setStudioViewMode = function(mode) {
+  // Mantém apenas o estúdio clássico
+};
+    }
+  }
+  if (window.lucide) lucide.createIcons();
 };
 
 // Popula o select das 29 personalidades
@@ -1236,15 +1241,20 @@ function buildNewsSideWidgetHtml(news, clubName) {
 
   // Renderiza até 4 linhas da tabela G-4
   const top4 = standings.slice(0, 4);
-  const standingsRowsHtml = top4.length > 0 ? top4.map(s => {
+  const standingsRowsHtml = top4.length > 0 ? top4.map((s, idx) => {
+    const posNum = parseInt(s.position || s.pos || (idx + 1), 10) || (idx + 1);
     const isMe = (s.team_name || "").toLowerCase() === (clubName || "").toLowerCase() || (s.team_name || "").toLowerCase().includes("madureira");
+    const pointsNum = (s.points !== undefined && s.points !== null) ? s.points : 0;
+    const playedNum = s.played || s.matches_played || 0;
+    const teamNameStr = s.team_name || s.name || "Clube";
+    const crestUrlStr = s.crest_url || s.crest || '/assets/default_crest.png';
     return `
       <div style="display: grid; grid-template-columns: 24px 22px 1fr 34px 28px; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 4px; font-size: 0.78rem; ${isMe ? 'background: rgba(245, 158, 11, 0.2); font-weight: 800; color: #facc15;' : 'color: #e2e8f0;'}">
-        <span style="font-weight: 800; text-align: center; color: ${s.position === 1 ? '#facc15' : '#94a3b8'};">${s.position}º</span>
-        <img src="${s.crest_url || '/assets/default_crest.png'}" style="width: 18px; height: 18px; object-fit: contain;" onerror="this.src='/assets/default_crest.png'" />
-        <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${s.team_name}</span>
-        <span style="text-align: right; font-weight: 800; color: #fff;">${s.points}p</span>
-        <span style="text-align: right; color: #94a3b8; font-size: 0.72rem;">${s.played || s.matches_played || 0}J</span>
+        <span style="font-weight: 800; text-align: center; color: ${posNum === 1 ? '#facc15' : '#94a3b8'};">${posNum}º</span>
+        <img src="${crestUrlStr}" style="width: 18px; height: 18px; object-fit: contain;" onerror="this.src='/assets/default_crest.png'" />
+        <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${teamNameStr}</span>
+        <span style="text-align: right; font-weight: 800; color: #fff;">${pointsNum}p</span>
+        <span style="text-align: right; color: #94a3b8; font-size: 0.72rem;">${playedNum}J</span>
       </div>
     `;
   }).join('') : `

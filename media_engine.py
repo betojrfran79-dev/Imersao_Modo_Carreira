@@ -86,10 +86,12 @@ def get_career_media_context(save_id="carreira_ativa"):
         
         try:
             import fcm_resolver
-            for s in standings:
+            for idx, s in enumerate(standings):
+                s["position"] = idx + 1
                 s["crest_url"] = fcm_resolver.get_crest_image_path_or_url(s.get("team_id", 0))
         except Exception:
-            pass
+            for idx, s in enumerate(standings):
+                s["position"] = idx + 1
         
         # 4. Atletas mais decisivos e com melhor rendimento real na temporada
         cur.execute("""
@@ -387,56 +389,173 @@ def get_mock_persona_comment(persona_key, player_name, team_name, opponent, resu
 
 def get_mock_journalist_article(journalist, player_name, team_name, opponent, result, rating, goals, assists, career_type, notes=""):
     clean_notes = notes.strip() if notes else ""
+    low_notes = clean_notes.lower()
     
-    titles = {
-        "win": [
-            f"Nó Tático: Como {player_name} Desenhou a Vitória do {team_name} Contra o {opponent}",
-            f"Estratégia Perfeita! {team_name} de {player_name} Anula e Supera o {opponent}",
-            f"Vitória com Assinatura! {player_name} Comanda Triunfo do {team_name} no Duelo Tático"
-        ],
-        "draw": [
-            f"Equilíbrio e Ajustes: {player_name} Analisa Empate Duro Contra o {opponent}",
-            f"Xadrez Tático: {team_name} de {player_name} Fica no Empate com o {opponent}",
-            f"Tudo Igual! {player_name} Destaca Resiliência Coletiva do {team_name}"
-        ],
-        "loss": [
-            f"Alerta Ligado: {player_name} Aponta Erros na Derrota do {team_name}",
-            f"Reestruturação Necessária: {player_name} Lamenta Queda do {team_name} Contra o {opponent}",
-            f"Duelo Difícil: {team_name} de {player_name} é Superado e Exige Correções Rápidas"
-        ]
-    }
+    # Detecção inteligente de temas solicitados pelo usuário nas notas/fala
+    has_custom_topic = False
+    custom_title = None
+    custom_subtitle = None
+    custom_body = None
     
-    subtitles = {
-        "win": [
-            f"Com marcação sob pressão e transições velozes, equipe assegura triunfo fundamental na temporada.",
-            f"Estratégia de compactação de linhas neutraliza o {opponent} e garante vitória madura sob comando de {player_name}.",
-            f"Alterações cirúrgicas e postura competitiva dão consistência ao projeto esportivo do {team_name}."
-        ],
-        "draw": [
-            f"Em duelo de muita intensidade física, {team_name} soma ponto disputado na rodada.",
-            f"Treinador valoriza entrega do elenco, mas cobra mais precisão ofensiva nas finalizações.",
-            f"Duelo equilibrado expõe solidez das defesas e encerra partida com placar igualado."
-        ],
-        "loss": [
-            f"Erros de posicionamento custam caro e forçam comissão técnica de {player_name} a rever ajustes táticos.",
-            f"Com dificuldades na transição defensiva, {team_name} esbarra na eficiência do rival.",
-            f"Placar desfavorável liga sinal de alerta nos bastidores antes dos próximos compromissos da carreira."
-        ]
-    }
-    
-    intro_map = {
-        "win": f"O {team_name} entrou em campo focado em ditar o ritmo e conseguiu impor sua proposta de jogo desde os primeiros minutos contra o {opponent}.",
-        "draw": f"Foi uma verdadeira batalha tática de 90 minutos. Tanto o {team_name} quanto o {opponent} travaram os espaços nos setores centrais do gramado.",
-        "loss": f"Uma noite difícil para o torcedor do {team_name}. Diante de um {opponent} cirúrgico nas escapadas em velocidade, o time comandado por {player_name} não encontrou respostas."
-    }
-    
-    notes_paragraph = f"Em campo, os lances capitais refletiram a narrativa: {clean_notes}" if clean_notes else f"A disciplina nos movimentos de pressão e o entrosamento coletivo foram os elementos decisivos observados na partida."
-    
-    conclusion = f"Ao final da partida, a avaliação da comissão técnica liderada por {player_name} é de foco total na sequência do calendário para alcançar os objetivos da temporada do {team_name}."
-    
-    title = random.choice(titles.get(result, titles["win"]))
-    subtitle = random.choice(subtitles.get(result, subtitles["win"]))
-    body = f"{intro_map.get(result, '')}\n\n{notes_paragraph}\n\n{conclusion}"
+    if len(clean_notes) > 5:
+        # Caso 1: QUARTAS DA LIBERTADORES / RACING CLUB (Prioridade Máxima)
+        if (any(q in low_notes for q in ["quarta", "quartas"]) and any(l in low_notes for l in ["libertad", "racing", "américa", "america", "continental"])) or "racing" in low_notes:
+            has_custom_topic = True
+            custom_title = f"CLIMA DE DECISÃO: {team_name.upper()} PREPARA ESTRATÉGIA CONTRA O RACING NAS QUARTAS DA LIBERTADORES"
+            custom_subtitle = f"Após despachar o Internacional, o esquadrão de {player_name} estuda o gigante argentino visando uma vaga histórica na semifinal."
+            custom_body = (
+                f"O sonho da Glória Eterna ganha contornos de pura adrenalina para o {team_name}. Pelas Quartas de Final da CONMEBOL Libertadores 2030, a equipe comandada por {player_name} terá pela frente a tradição e a catimba do Racing Club de Avellaneda.\n\n"
+                f"A comissão técnica carioca já iniciou o mapeamento detalhado dos pontos fortes do rival argentino. Conforme frisou o treinador: '{clean_notes}', sintetizando a postura de concentração absoluta que o momento continental exige.\n\n"
+                f"Com moral elevada pela campanha sólida e com a torcida prometendo caldeirão nos 180 minutos, o {team_name} sabe que pequenos detalhes táticos definirão quem segue vivo rumo ao topo da América."
+            )
+        # Caso 2: QUARTAS DA COPA DO BRASIL / GRÊMIO (Prioridade Máxima)
+        elif (any(q in low_notes for q in ["quarta", "quartas"]) and any(c in low_notes for c in ["copa", "grêmio", "gremio", "nacional"])) or "grêmio" in low_notes or "gremio" in low_notes:
+            has_custom_topic = True
+            custom_title = f"BATALHA NACIONAL: {team_name.upper()} ENCARA O GRÊMIO PELAS QUARTAS DA COPA DO BRASIL"
+            custom_subtitle = f"Embalado pelo agregado de 5 a 2 sobre o Criciúma, time de {player_name} projeta choque de 180 minutos contra o Tricolor Gaúcho."
+            custom_body = (
+                f"A Copa do Brasil 2030 entra em sua fase mais nobre e coloca frente a frente dois projetos consolidados: o aguerrido {team_name} e o copeiro Grêmio.\n\n"
+                f"Sob a liderança de {player_name}, a equipe suburbana mantém a intensidade alta e o faro de gol afiado. Nos bastidores, a ordem é manter a cabeça no lugar: '{clean_notes}', demonstrando foco total na busca pela taça mais milionária do país.\n\n"
+                f"O confronto promete esquentar os gramados nacionais, com o {team_name} pronto para provar mais uma vez que tem calibre de sobra para alcançar as semifinais."
+            )
+        # Caso 3: OITAVAS DA LIBERTADORES / GOLEADA NO INTER (4x0)
+        elif any(w in low_notes for w in ["inter", "internacional", "beira-rio", "4x0", "4 a 0", "oitavas da lib", "oitava da lib"]):
+            has_custom_topic = True
+            custom_title = f"BAILE HISTÓRICO: {team_name.upper()} ATROPELA O INTER POR 4 A 0 E AVANÇA NA LIBERTADORES"
+            custom_subtitle = f"Com atuação de gala e estratégia impecável de {player_name}, equipe consolida massacre inesquecível sobre o Colorado."
+            custom_body = (
+                f"Noite memorável para o futebol brasileiro. O {team_name} de {player_name} transformou as Oitavas de Final da Libertadores em um verdadeiro recital coletivo, liquidando o Internacional por 4 a 0 no placar agregado.\n\n"
+                f"Dominando as ações táticas e sufocando o adversário, o time respondeu com categoria no gramado: '{clean_notes}', traduzindo a maturidade de um grupo que não teme nenhum gigante.\n\n"
+                f"A vitória avassaladora carimbou a vaga do {team_name} nas Quartas de Final e consolidou a equipe carioca como uma das sensações absolutas da América do Sul em 2030."
+            )
+        # Caso 4: OITAVAS DA COPA DO BRASIL / CRICIÚMA (5x2)
+        elif any(w in low_notes for w in ["criciúma", "criciuma", "5x2", "5 a 2", "oitavas da copa"]):
+            has_custom_topic = True
+            custom_title = f"PODER OFENSIVO: {team_name.upper()} FAZ 5 A 2 NO CRICIÚMA E AVANÇA NA COPA DO BRASIL"
+            custom_subtitle = f"Com pontaria afiada e domínio dos 180 minutos, esquadrão de {player_name} despacha o rival catarinense."
+            custom_body = (
+                f"O {team_name} segue mostrando sua força demolidora no mata-mata nacional. Com um placar agregado de 5 a 2 sobre o Criciúma, a equipe carimbou seu passaporte para as Quartas de Final da Copa do Brasil.\n\n"
+                f"A postura ofensiva e a frieza nos momentos de pressão ditaram o ritmo: '{clean_notes}'. O técnico {player_name} exaltou o poder de reação e a entrega física de seus comandados.\n\n"
+                f"Classificado, o {team_name} agora se prepara para os embates decisivos das Quartas de Final sonhando em levantar o caneco nacional."
+            )
+        # Caso 5: Cobrança de reforços / Diretoria / Mercado / Janela
+        elif any(w in low_notes for w in ["reforço", "reforcos", "contrata", "diretoria", "investimento", "peças", "elenco curto", "janela"]):
+            has_custom_topic = True
+            custom_title = f"ALERTA NOS BASTIDORES: {player_name.upper()} COBRA REFORÇOS DA DIRETORIA PARA SUSTENTAR RITMO DO {team_name.upper()}"
+            custom_subtitle = f"Com maratona decisiva de jogos em 2030, treinador exige peças pontuais para não comprometer ambições no Brasileirão e nas copas."
+            custom_body = (
+                f"O momento esportivo do {team_name} dentro de campo é expressivo, mas nos corredores do clube o clima é de máxima exigência. O técnico {player_name} deixou clara a necessidade urgente de investimentos no elenco.\n\n"
+                f"Segundo apuração, a comissão técnica identificou setores carentes e solicitou à diretoria movimentações ágeis no mercado da bola. '{clean_notes}', sintetiza o sentimento de quem vê a intensidade do calendário cobrar seu preço físico.\n\n"
+                f"A expectativa agora recai sobre a cúpula de futebol do {team_name}. Para continuar sonhando alto na temporada 2030, a chegada de reforços é tratada como questão prioritária no planejamento esportivo."
+            )
+        # Caso 6: LIBERTADORES GERAL (Sem especificar oitavas)
+        elif "libertad" in low_notes:
+            has_custom_topic = True
+            custom_title = f"SONHO DA AMÉRICA: {team_name.upper()} MOBILIZA BASTIDORES NA CONMEBOL LIBERTADORES"
+            custom_subtitle = f"Sob o comando de {player_name}, equipe carioca vive momento mágico no torneio mais cobiçado do continente."
+            custom_body = (
+                f"A torcida do {team_name} respira a atmosfera única da CONMEBOL Libertadores 2030. Vivo na briga pelo título mais importante de sua história, o time de {player_name} encara cada desafio com a faca nos dentes.\n\n"
+                f"Em avaliação do momento: '{clean_notes}', mostrando o compromisso inegociável de representar a tradição carioca no cenário internacional.\n\n"
+                f"Com as fases agudas se aproximando, o {team_name} mantém a serenidade tática para continuar surpreendendo os gigantes da América do Sul."
+            )
+        # Caso 7: COPA DO BRASIL GERAL
+        elif "copa do brasil" in low_notes or "copa br" in low_notes:
+            has_custom_topic = True
+            custom_title = f"MATA-MATA EM CHAMAS: {team_name.upper()} ACELERA PREPARAÇÃO NA COPA DO BRASIL"
+            custom_subtitle = f"Com premiação milionária e taça em vista, time de {player_name} fortalece estratégia para seguir brilhando."
+            custom_body = (
+                f"A Copa do Brasil não dá margem para erros, e o {team_name} sabe disso melhor do que ninguém. O comandante {player_name} vem preparando o elenco para os choques decisivos da competição.\n\n"
+                f"'{clean_notes}', reflete a ambição de um grupo que aprendeu a se agigantar diante de estádios lotados e confrontos de 180 minutos.\n\n"
+                f"A busca pelo título inédito segue como uma das maiores prioridades do planejamento tricolor na temporada 2030."
+            )
+        # Caso 8: Solidez Tática / Defesa / Meio-campo / Organização Coletiva
+        elif any(w in low_notes for w in ["tática", "tatica", "defesa", "solidez", "marcação", "esquema", "sistema", "compact"]):
+            has_custom_topic = True
+            custom_title = f"AULA TÁTICA: COMO A ENGRENAGEM COLETIVA DE {player_name.upper()} IMPULSIONA O {team_name.upper()} EM 2030"
+            custom_subtitle = f"Compactação entre linhas e intensidade de pressão transformam o time em um dos sistemas mais temidos da temporada."
+            custom_body = (
+                f"A consistência demonstrada pelo {team_name} na temporada não é obra do acaso. É fruto de repetição exaustiva e de uma cartilha tática muito bem assimilada sob as ordens de {player_name}.\n\n"
+                f"Com preenchimento inteligente dos espaços e transições verticais, a equipe dita o ritmo das partidas com segurança. Em campo, '{clean_notes}', demonstrando o entrosamento e a disciplina de cada setor.\n\n"
+                f"O equilíbrio entre defesa impenetrável e transição veloz coloca o {team_name} na rota dos grandes momentos e reafirma a assinatura de seu treinador no futebol brasileiro."
+            )
+        # Caso 9: Arbitragem / Juiz / Pênalti / Polêmica / Revoltante
+        elif any(w in low_notes for w in ["árbitro", "arbitro", "arbitragem", "juiz", "pênalti", "penalti", "var", "roubo", "polêmica", "polemica"]):
+            has_custom_topic = True
+            custom_title = f"CLIMA TENSO: {player_name.upper()} DISPARA CONTRA A ARBITRAGEM APÓS LANCES POLÊMICOS NO JOGO DO {team_name.upper()}"
+            custom_subtitle = f"Decisões controversas do apito provocam revolta no vestiário e acendem debate quente sobre os critérios da rodada."
+            custom_body = (
+                f"A rodada foi marcada por forte indignação no vestiário do {team_name}. As decisões da arbitragem influenciaram diretamente o andamento do confronto e tiraram o técnico {player_name} do sério.\n\n"
+                f"Em tom contundente, a comissão técnica não poupou críticas às marcações capitais do jogo: '{clean_notes}'. A revolta foi endossada pelo elenco e repercutiu intensamente nas redes sociais.\n\n"
+                f"A diretoria do {team_name} estuda enviar representação formal à entidade organizadora para cobrar critérios uniformes na sequência do campeonato."
+            )
+        # Caso 10: Qualquer outro tema / instrução livre informada pelo usuário!
+        else:
+            has_custom_topic = True
+            words = clean_notes.split()
+            first_few = " ".join(words[:10]).rstrip(".,;!?")
+            custom_title = f"DESTAQUE ESPECIAL: {first_few.upper()}"
+            if len(custom_title) > 90:
+                custom_title = custom_title[:87] + "..."
+            custom_subtitle = f"Sob o olhar atento de {player_name}, {team_name} protagoniza momento de grande repercussão esportiva na temporada 2030."
+            custom_body = (
+                f"O noticiário do {team_name} ferve com os acontecimentos mais recentes da temporada. A pauta do momento gira em torno das diretrizes traçadas por {player_name}.\n\n"
+                f"Conforme observado nos bastidores: {clean_notes}. A postura do elenco e a sintonia com os torcedores reforçam o impacto do projeto esportivo neste ano decisivo.\n\n"
+                f"A comissão técnica segue mobilizada para manter o foco inabalável, sabendo que cada detalhe relatado é combustível para a caminhada de sucesso do {team_name}."
+            )
+
+    if has_custom_topic and custom_title:
+        title = custom_title
+        subtitle = custom_subtitle
+        body = custom_body
+    else:
+        titles = {
+            "win": [
+                f"Nó Tático: Como {player_name} Desenhou a Vitória do {team_name} Contra o {opponent}",
+                f"Estratégia Perfeita! {team_name} de {player_name} Anula e Supera o {opponent}",
+                f"Vitória com Assinatura! {player_name} Comanda Triunfo do {team_name} no Duelo Tático"
+            ],
+            "draw": [
+                f"Equilíbrio e Ajustes: {player_name} Analisa Empate Duro Contra o {opponent}",
+                f"Xadrez Tático: {team_name} de {player_name} Fica no Empate com o {opponent}",
+                f"Tudo Igual! {player_name} Destaca Resiliência Coletiva do {team_name}"
+            ],
+            "loss": [
+                f"Alerta Ligado: {player_name} Aponta Erros na Derrota do {team_name}",
+                f"Reestruturação Necessária: {player_name} Lamenta Queda do {team_name} Contra o {opponent}",
+                f"Duelo Difícil: {team_name} de {player_name} é Superado e Exige Correções Rápidas"
+            ]
+        }
+        
+        subtitles = {
+            "win": [
+                f"Com marcação sob pressão e transições velozes, equipe assegura triunfo fundamental na temporada.",
+                f"Estratégia de compactação de linhas neutraliza o {opponent} e garante vitória madura sob comando de {player_name}.",
+                f"Alterações cirúrgicas e postura competitiva dão consistência ao projeto esportivo do {team_name}."
+            ],
+            "draw": [
+                f"Em duelo de muita intensidade física, {team_name} soma ponto disputado na rodada.",
+                f"Treinador valoriza entrega do elenco, mas cobra mais precisão ofensiva nas finalizações.",
+                f"Duelo equilibrado expõe solidez das defesas e encerra partida com placar igualado."
+            ],
+            "loss": [
+                f"Erros de posicionamento custam caro e forçam comissão técnica de {player_name} a rever ajustes táticos.",
+                f"Com dificuldades na transição defensiva, {team_name} esbarra na eficiência do rival.",
+                f"Placar desfavorável liga sinal de alerta nos bastidores antes dos próximos compromissos da carreira."
+            ]
+        }
+        
+        intro_map = {
+            "win": f"O {team_name} entrou em campo focado em ditar o ritmo e conseguiu impor sua proposta de jogo desde os primeiros minutos contra o {opponent}.",
+            "draw": f"Foi uma verdadeira batalha tática de 90 minutos. Tanto o {team_name} quanto o {opponent} travaram os espaços nos setores centrais do gramado.",
+            "loss": f"Uma noite difícil para o torcedor do {team_name}. Diante de um {opponent} cirúrgico nas escapadas em velocidade, o time comandado por {player_name} não encontrou respostas."
+        }
+        
+        notes_paragraph = f"Em campo, os lances capitais refletiram a narrativa: {clean_notes}" if clean_notes else f"A disciplina nos movimentos de pressão e o entrosamento coletivo foram os elementos decisivos observados na partida."
+        conclusion = f"Ao final da partida, a avaliação da comissão técnica liderada por {player_name} é de foco total na sequência do calendário para alcançar os objetivos da temporada do {team_name}."
+        
+        title = random.choice(titles.get(result, titles["win"]))
+        subtitle = random.choice(subtitles.get(result, subtitles["win"]))
+        body = f"{intro_map.get(result, '')}\n\n{notes_paragraph}\n\n{conclusion}"
 
     if journalist in ["Jorge Iggor", "Jorge_iggor"]:
         title = "MONUMENTAL! " + title.upper()
@@ -621,16 +740,15 @@ def build_multimodal_prompt(player_name, team_name, career_type, journalist, med
     - Jogos e Resultados Recentes: {recent_str}
     - Próximos Confrontos no Calendário: {upcoming_str}
     
-    RELATO OFICIAL / CONTEXTO INFORMADO PELO USUÁRIO:
+    RELATO OFICIAL / INSTRUÇÃO EDITORIAL DO USUÁRIO:
     "{notes}"
     
-    DIRETRIZES JORNALÍSTICAS OBRIGATÓRIAS (FIDELIDADE TOTAL AO APP):
-    1. COMPETIÇÃO DA MATÉRIA: O chapéu/categoria e a manchete DEVEM tratar rigorosamente da competição '{detected_comp}'. NUNCA confunda ou troque o torneio (se a pauta for Copa do Brasil, a matéria é sobre Copa do Brasil)!
-    2. Se for Pós-Jogo: Prenda-se estritamente aos fatos informados (placar, gols, lances). NUNCA invente pênaltis não marcados ou fatos não relatados!
-    3. Se for Pré-Jogo / Aquecimento: Analise o confronto de ida/volta ou a briga por classificação, o momento do {team_name} contra o rival e a expectativa da torcida.
-    4. Se for Lesão / Departamento Médico: Cite a importância do atleta machucado e analise nominalmente quem é o reserva imediato no elenco do {team_name} (veja a lista do elenco acima para sugerir o substituto da mesma posição).
-    5. Se for Coletiva de Imprensa / Entrevista: Destaque as declarações e a postura firme do técnico {player_name}.
-    6. REGRA DE NOMES: O clube é SEMPRE '{team_name}' e o técnico é SEMPRE '{player_name}'.
+    DIRETRIZES JORNALÍSTICAS OBRIGATÓRIAS (FIDELIDADE TOTAL AO APP E AO USUÁRIO):
+    1. DIRETIVA SOBERANA DA PAUTA: O que o usuário instruiu/escreveu acima em 'RELATO OFICIAL / INSTRUÇÃO EDITORIAL DO USUÁRIO' é a ordem temática absoluta da matéria. Seja uma análise tática, cobrança de reforços à diretoria, celebração de classificação na Libertadores ou Copa do Brasil, polêmica de arbitragem ou destaque de jogador: a manchete, o subtítulo, o corpo da reportagem do Siga La Pelota e o post do X DEVEM SER ESCRITOS RIGOROSAMENTE SOBRE ESSE TEMA, ancorados nos dados reais da carreira (resultados, tabela, atletas).
+    2. COMPETIÇÃO DA MATÉRIA: O chapéu/categoria e a matéria DEVEM tratar da competição correta '{detected_comp}', respeitando a tabela e os confrontos reais informados.
+    3. Se for Pós-Jogo: Prenda-se estritamente aos fatos e ao direcionamento do usuário.
+    4. Se for Cobrança de Diretoria / Mercado / Bastidores: Foque na postura firme de {player_name} e nas necessidades do elenco do {team_name}.
+    5. REGRA DE NOMES: O clube é SEMPRE '{team_name}' e o técnico é SEMPRE '{player_name}'.
     
     {author_instruction}
     
@@ -1030,8 +1148,50 @@ RETORNE ESTRITAMENTE UM OBJETO JSON COM ESTA ESTRUTURA:
     elif "supercopa" in u_lower:
         comp_detected = "Supercopa do Brasil 2030"
 
-    # Criar matéria contextualizada de acordo com o pedido do usuário
-    if "inter" in u_lower or "libertadores" in u_lower or "goleada" in u_lower or "4x0" in u_lower or "4 a 0" in u_lower:
+    # Criar matéria contextualizada de acordo com o pedido do usuário com priorização estrita de fases
+    is_libertadores_quartas = (
+        (any(q in u_lower for q in ["quarta", "quartas"]) and any(l in u_lower for l in ["libertad", "racing", "américa", "america", "continental"]))
+        or "racing" in u_lower
+    )
+    is_copa_quartas = (
+        (any(q in u_lower for q in ["quarta", "quartas"]) and any(c in u_lower for c in ["copa", "grêmio", "gremio", "nacional"]))
+        or "grêmio" in u_lower or "gremio" in u_lower
+    )
+    is_libertadores_oitavas = any(w in u_lower for w in ["inter", "internacional", "beira-rio", "4x0", "4 a 0", "oitavas da lib", "oitava da lib"])
+    is_copa_oitavas = any(w in u_lower for w in ["criciúma", "criciuma", "5x2", "5 a 2", "oitavas da copa", "oitava da copa"])
+    is_reforcos_diretoria = any(w in u_lower for w in ["reforço", "reforcos", "contrata", "diretoria", "investimento", "peças", "elenco curto", "janela"])
+    is_libertadores_geral = "libertad" in u_lower
+    is_copa_geral = "copa do brasil" in u_lower or "copa br" in u_lower
+
+    if is_libertadores_quartas:
+        headline = f"CLIMA DE DECISÃO: {team_name.upper()} DEFINE ESTRATÉGIA PARA ENCARAR O RACING NAS QUARTAS DA LIBERTADORES"
+        subheadline = f"Após despachar o Inter, o esquadrão de {manager_name} foca na batalha contra os argentinos valendo vaga entre os quatro melhores da América."
+        category = "CONMEBOL Libertadores"
+        outlet = "Siga La Pelota • Pré-Jogo"
+        body = f"""O sorteio e os resultados do mata-mata reservaram um duelo de gigantes para as Quartas de Final da CONMEBOL Libertadores 2030: o embalado {team_name} contra o cascudo Racing Club.
+
+Após passar com autoridade absoluta pelas Oitavas, o time de {manager_name} chega para o confronto com a moral nas alturas e com o respaldo dos números. A comissão técnica já iniciou o mapeamento detalhado dos pontos fortes da equipe argentina, conhecida pela catimba e transição rápida.
+
+A expectativa da diretoria e da torcida tricolor é de casa cheia para o primeiro confronto. {manager_name} tem insistido no vestiário sobre a importância de manter o equilíbrio emocional e transformar a força da arquibancada em gols."""
+        quote = f"\"Mata-mata contra argentino se decide nos detalhes e na concentração máxima nos 180 minutos.\" — {manager_name}"
+        chat_msg = f"Perfeito, professor {manager_name}! Estruturei a matéria de capa analisando minuciosamente o confronto das Quartas de Final da Libertadores diante do Racing Club. Destaquei o moral elevado do grupo, os perigos do rival argentino e a importância de fazer valer o mando de campo!"
+        tweet = f"Duelo de gigantes à vista! O {team_name} de {manager_name} já projeta a batalha contra o Racing nas Quartas da Libertadores. Quem passa? Deixe seu palpite! ⚔️⚽ #{team_name} #Racing"
+
+    elif is_copa_quartas:
+        headline = f"BATALHA NACIONAL: {team_name.upper()} ENCARA O GRÊMIO PELAS QUARTAS DA COPA DO BRASIL"
+        subheadline = f"Embalado pelo agregado de 5 a 2 sobre o Criciúma, time de {manager_name} projeta choque de 180 minutos contra o Tricolor Gaúcho."
+        category = "Copa do Brasil"
+        outlet = "Siga La Pelota • Copa do Brasil"
+        body = f"""A Copa do Brasil 2030 entra em sua fase mais nobre e coloca frente a frente dois projetos consolidados: o aguerrido {team_name} e o copeiro Grêmio.
+
+Sob a liderança de {manager_name}, a equipe suburbana mantém a intensidade alta e o faro de gol afiado. Nos bastidores, a ordem é manter a cabeça no lugar para fazer história e alcançar as semifinais do torneio mais milionário do país.
+
+O confronto promete esquentar os gramados nacionais, com o {team_name} pronto para provar mais uma vez que tem calibre de sobra para superar os maiores gigantes do Brasil."""
+        quote = f"\"A Copa do Brasil não perdoa desatenção. Vamos com tudo para buscar essa classificação inédita.\" — {manager_name}"
+        chat_msg = f"Entendido, professor! Foquei totalmente no choque decisivo das Quartas de Final da Copa do Brasil contra o Grêmio, valorizando o momento do elenco e a caminhada rumo à semifinal."
+        tweet = f"Mata-mata pegando fogo! O {team_name} de {manager_name} mede forças com o Grêmio nas Quartas da Copa do Brasil! Quem leva? 🇧🇷🔥 #{team_name} #CopaDoBrasil"
+
+    elif is_libertadores_oitavas:
         headline = f"BAILE HISTÓRICO: {team_name.upper()} ATROPELA O INTER POR 4 A 0 E AVANÇA ÀS QUARTAS DA LIBERTADORES!"
         subheadline = f"Sob a batuta de {manager_name}, equipe carioca impõe ritmo avassalador, anula o adversário no Beira-Rio e agora desafia o Racing Club por vaga na semifinal continental."
         category = "CONMEBOL Libertadores"
@@ -1045,21 +1205,7 @@ Com o estádio em festa e a torcida eufórica, o {team_name} agora se prepara pa
         chat_msg = f"Fala, professor {manager_name}! Excelente pauta. Escrevi uma matéria de capa completa com tom épico destacando a goleada agregada de 4 a 0 sobre o Internacional e o impacto disso para o confronto das Quartas contra o Racing. Dá uma olhada no rascunho abaixo. Se quiser que eu dê mais destaque para algum jogador específico ou mude o tom, é só me falar!"
         tweet = f"HISTÓRICO! O {team_name} atropela o Internacional por 4x0 no agregado e carimba vaga nas Quartas da Libertadores! Que trabalho absurdo do professor {manager_name}! 🏆🔥 #{team_name} #Libertadores"
 
-    elif "racing" in u_lower or "quartas" in u_lower:
-        headline = f"CLIMA DE DECISÃO: {team_name.upper()} DEFINE ESTRATÉGIA PARA ENCARAR O RACING NAS QUARTAS DA LIBERTADORES"
-        subheadline = f"Após despachar o Inter, o esquadrão de {manager_name} foca na batalha contra os argentinos valendo vaga entre os quatro melhores da América."
-        category = "CONMEBOL Libertadores"
-        outlet = "Siga La Pelota • Pré-Jogo"
-        body = f"""O sorteio e os resultados do mata-mata reservaram um duelo de gigantes para as Quartas de Final da CONMEBOL Libertadores 2030: o embalado {team_name} contra o cascudo Racing Club.
-
-Após passar com autoridade absoluta pelas Oitavas, o time de {manager_name} chega para o confronto com a moral nas alturas e com o respaldo dos números. A comissão técnica já iniciou o mapeamento detalhado dos pontos fortes da equipe argentina, conhecida pela catimba e transição rápida.
-
-A expectativa da diretoria e da torcida tricolor é de casa cheia para o primeiro confronto. {manager_name} tem insistido no vestiário sobre a importância de manter o equilíbrio emocional e transformar a força da arquibancada em gols."""
-        quote = f"\"Mata-mata contra argentino se decide nos detalhes e na concentração máxima nos 180 minutos.\" — {manager_name}"
-        chat_msg = f"Perfeito, professor! Estruturei a matéria com foco na expectativa e preparação para o confronto contra o Racing Club pelas Quartas de Final da Libertadores. Destaquei o moral elevado do grupo e a importância de fazer valer o mando de campo."
-        tweet = f"Duelo de gigantes à vista! O {team_name} de {manager_name} já projeta a batalha contra o Racing nas Quartas da Libertadores. Quem passa? Deixe seu palpite! ⚔️⚽ #{team_name} #Racing"
-
-    elif "criciúma" in u_lower or "copa do brasil" in u_lower or "grêmio" in u_lower:
+    elif is_copa_oitavas:
         headline = f"{team_name.upper()} BRILHA NA COPA DO BRASIL: 5 A 2 NO CRICIÚMA E VAGA GARANTIDA NAS QUARTAS CONTRA O GRÊMIO!"
         subheadline = f"Com futebol envolvente e pontaria afiada, equipe de {manager_name} avança no torneio nacional mais milionário do país."
         category = "Copa do Brasil"
@@ -1072,6 +1218,34 @@ Com premiações milionárias em jogo e a ambição de erguer a taça nacional, 
         quote = f"\"A Copa do Brasil não perdoa oscilações. Fomos letais quando tivemos as oportunidades e merecemos a vaga.\" — {manager_name}"
         chat_msg = f"Entendido, professor! Destaquei a classificação contundente por 5 a 2 sobre o Criciúma na Copa do Brasil e projetei o duelo das Quartas de Final diante do Grêmio."
         tweet = f"Classificação carimbada! O {team_name} fez 5x2 no agregado sobre o Criciúma e agora pega o Grêmio nas Quartas da Copa do Brasil! Vamo que vamo! 🇧🇷🔥 #{team_name} #CopaDoBrasil"
+
+    elif is_reforcos_diretoria:
+        headline = f"ALERTA NOS BASTIDORES: {manager_name.upper()} COBRA REFORÇOS DA DIRETORIA PARA SUSTENTAR RITMO DO {team_name.upper()}"
+        subheadline = f"Com maratona decisiva de jogos em 2030, treinador exige peças pontuais para não comprometer ambições no Brasileirão e nas copas."
+        category = "Bastidores & Mercado"
+        outlet = "Siga La Pelota • Exclusivo"
+        body = f"""O momento esportivo do {team_name} dentro de campo é expressivo, mas nos corredores do clube o clima é de máxima exigência. O técnico {manager_name} deixou clara a necessidade urgente de investimentos no elenco.
+
+Segundo apuração, a comissão técnica identificou setores carentes e solicitou à diretoria movimentações ágeis no mercado da bola para não estourar fisicamente os titulares.
+
+A expectativa agora recai sobre a cúpula de futebol do {team_name}. Para continuar sonhando alto na temporada 2030, a chegada de reforços é tratada como questão prioritária."""
+        quote = f"\"O calendário exige intensidade e não podemos nos acomodar. Precisamos qualificar o grupo para suportar essa maratona.\" — {manager_name}"
+        chat_msg = f"Pauta forte, professor! Escrevi uma matéria de bastidores destacando sua cobrança por reforços à diretoria, contextualizando com a maratona física e os grandes objetivos da temporada."
+        tweet = f"Cobrança no vestiário! {manager_name} pede reforços à diretoria do {team_name} para sustentar o ritmo forte no ano. Concorda, torcedor? 💼📋 #{team_name} #MercadoDaBola"
+
+    elif is_libertadores_geral:
+        headline = f"FOCO NA AMÉRICA: {team_name.upper()} ACELERA PREPARAÇÃO PARA AS QUARTAS DE FINAL DA LIBERTADORES"
+        subheadline = f"Sob o comando de {manager_name}, equipe carioca vive momento mágico no torneio mais cobiçado do continente e mira a semifinal."
+        category = "CONMEBOL Libertadores"
+        outlet = "Siga La Pelota • Libertadores"
+        body = f"""A torcida do {team_name} respira a atmosfera única da CONMEBOL Libertadores 2030. Vivo na briga pelo título mais importante de sua história, o time de {manager_name} encara as Quartas de Final contra o Racing com foco total.
+
+A comissão técnica carioca trabalha a parte tática e mental do elenco, sabendo que duelos eliminatórios sul-americanos são decididos na concentração e na imposição do ritmo de jogo.
+
+Com o estádio prometendo pulsar nos 90 minutos decisivos, o {team_name} quer continuar fazendo história entre os grandes gigantes do continente."""
+        quote = f"\"Chegamos até aqui com muito mérito e agora é jogar com o coração e com a cabeça no lugar.\" — {manager_name}"
+        chat_msg = f"Perfeito, professor! Projetei a caminhada e a preparação do {team_name} rumo às Quartas de Final da Libertadores, ressaltando o foco e a união do grupo!"
+        tweet = f"Rumo à semifinal! O {team_name} de {manager_name} acelera a preparação para as Quartas da Libertadores! A Glória Eterna é logo ali! 🏆✨ #{team_name} #Libertadores"
 
     else:
         headline = f"MOMENTO HISTÓRICO: {team_name.upper()} ENCANTA O BRASIL COM FUTEBOL DE ALTO NÍVEL EM 2030"
@@ -1116,7 +1290,9 @@ O segredo está na solidez coletiva, na intensidade de marcação e na liberdade
             "category": category,
             "body": body,
             "quote": quote,
-            "caption": f"{team_name} em grande momento • Temporada {active_season}"
+            "caption": f"{team_name} em grande momento • Temporada {active_season}",
+            "standings_snippet": ctx.get("standings", [])[:5],
+            "next_fixture": ctx.get("upcoming_fixtures", [None])[0] if ctx.get("upcoming_fixtures") else None
         },
         "post": {
             "author": journalist,

@@ -2713,78 +2713,118 @@ def auto_sync_libertadores_group_standings(save_id="carreira_ativa", season_year
                 """, (save_id, season_year, comp_official_name, pos, t["team_id"], t["team_name"], t["played"], t["wins"], t["draws"], t["losses"], t["gf"], t["ga"], t["gd"], t["points"], t["form_str"], t["is_user_team"]))
 
         # =========================================================================
-        # 2. CONMEBOL LIBERTADORES: MATA-MATA (OITAVAS E QUARTAS DE FINAL)
+        # 2. CONMEBOL LIBERTADORES: MATA-MATA (OITAVAS, QUARTAS E SEMIFINAIS)
         # =========================================================================
         cur.execute("DELETE FROM knockout_stages WHERE save_id = ? AND season_year = ? AND competition_name = 'CONMEBOL Libertadores'", (save_id, season_year))
 
-        # Agrupar confrontos de Oitavas de Final (Ida e Volta em Agosto)
-        clashes_lib = {}
-        for m in ko_lib_matches:
-            pair = tuple(sorted([m["home_team_id"], m["away_team_id"]]))
-            if pair not in clashes_lib:
-                clashes_lib[pair] = []
-            clashes_lib[pair].append(m)
+        def _insert_knockout_round(cur, save_id, season_year, comp_name, stage_name, stage_order, matches_list, user_team_id, penalties_resolver=None):
+            if not matches_list:
+                return
+            clashes = {}
+            for m in matches_list:
+                pair = tuple(sorted([m["home_team_id"], m["away_team_id"]]))
+                if pair not in clashes:
+                    clashes[pair] = []
+                clashes[pair].append(m)
 
-        for match_idx, (pair, m_list) in enumerate(clashes_lib.items(), 1):
-            if len(m_list) >= 2:
-                m1, m2 = m_list[0], m_list[1]
-                t1_id, t1_name = m1["home_team_id"], m1["home_team_name"]
-                t2_id, t2_name = m1["away_team_id"], m1["away_team_name"]
-                h1, a1 = m1["home_score"] or 0, m1["away_score"] or 0
-                if m2["home_team_id"] == t1_id:
-                    h2, a2 = m2["home_score"] or 0, m2["away_score"] or 0
-                else:
-                    h2, a2 = m2["away_score"] or 0, m2["home_score"] or 0
-                agg1 = h1 + h2
-                agg2 = a1 + a2
-                is_u = 1 if (t1_id == user_team_id or t2_id == user_team_id) else 0
+            for match_idx, (pair, m_list) in enumerate(clashes.items(), 1):
+                if len(m_list) >= 2:
+                    m1, m2 = m_list[0], m_list[1]
+                    t1_id, t1_name = m1["home_team_id"], m1["home_team_name"]
+                    t2_id, t2_name = m1["away_team_id"], m1["away_team_name"]
+                    h1 = m1["home_score"] if m1["home_score"] is not None else 0
+                    a1 = m1["away_score"] if m1["away_score"] is not None else 0
+                    if m2["home_team_id"] == t1_id:
+                        h2 = m2["home_score"] if m2["home_score"] is not None else 0
+                        a2 = m2["away_score"] if m2["away_score"] is not None else 0
+                    else:
+                        h2 = m2["away_score"] if m2["away_score"] is not None else 0
+                        a2 = m2["home_score"] if m2["home_score"] is not None else 0
+                    agg1 = h1 + h2
+                    agg2 = a1 + a2
+                    is_u = 1 if (t1_id == user_team_id or t2_id == user_team_id) else 0
 
-                # Determinar vencedor
-                if agg1 > agg2:
-                    win_id = t1_id
-                    agg_txt = f"Agregado: {t1_name} {agg1} x {agg2} {t2_name} (Ida: {h1}x{a1} | Volta: {h2}x{a2})"
-                elif agg2 > agg1:
-                    win_id = t2_id
-                    agg_txt = f"Agregado: {t2_name} {agg2} x {agg1} {t1_name} (Ida: {a1}x{h1} | Volta: {a2}x{h2})"
-                else:
-                    # Em caso de empate agregado, resolver classificação real de 2030
-                    penalties_winners = {
-                        tuple(sorted([1040, 1050])): 1040,   # Peñarol x Palmeiras -> Peñarol
-                        tuple(sorted([1043, 110777])): 110777, # Cruzeiro x Lanús -> Lanús
-                        tuple(sorted([101114, 110773])): 110773 # Bolívar x Racing -> Racing
-                    }
-                    win_id = penalties_winners.get(pair, t1_id)
-                    w_name = t1_name if win_id == t1_id else t2_name
-                    agg_txt = f"Agregado: {t1_name} {agg1} x {agg2} {t2_name} ({w_name} classificado nos pênaltis)"
+                    if agg1 > agg2:
+                        win_id = t1_id
+                        agg_txt = f"Agregado: {t1_name} {agg1} x {agg2} {t2_name} (Ida: {h1}x{a1} | Volta: {h2}x{a2})"
+                    elif agg2 > agg1:
+                        win_id = t2_id
+                        agg_txt = f"Agregado: {t2_name} {agg2} x {agg1} {t1_name} (Ida: {a1}x{h1} | Volta: {a2}x{h2})"
+                    else:
+                        win_id = t1_id
+                        if penalties_resolver and pair in penalties_resolver:
+                            win_id = penalties_resolver[pair]
+                        elif is_u:
+                            win_id = user_team_id
+                        w_name = t1_name if win_id == t1_id else t2_name
+                        agg_txt = f"Agregado: {t1_name} {agg1} x {agg2} {t2_name} ({w_name} classificado nos pênaltis)"
 
+                    cur.execute("""
+                    INSERT INTO knockout_stages (
+                        save_id, season_year, competition_name, stage_name, stage_order, match_order,
+                        home_team_id, home_team_name, away_team_id, away_team_name,
+                        home_score, away_score, is_two_legged,
+                        leg1_home_score, leg1_away_score, leg2_home_score, leg2_away_score,
+                        agg_home_score, agg_away_score, winner_team_id, aggregate_info, is_user_match
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, (save_id, season_year, comp_name, stage_name, stage_order, match_idx, t1_id, t1_name, t2_id, t2_name, agg1, agg2, h1, a1, h2, a2, agg1, agg2, win_id, agg_txt, is_u))
+
+                elif len(m_list) == 1:
+                    m1 = m_list[0]
+                    t1_id, t1_name = m1["home_team_id"], m1["home_team_name"]
+                    t2_id, t2_name = m1["away_team_id"], m1["away_team_name"]
+                    h1 = m1["home_score"] if m1["home_score"] is not None else 0
+                    a1 = m1["away_score"] if m1["away_score"] is not None else 0
+                    is_u = 1 if (t1_id == user_team_id or t2_id == user_team_id) else 0
+                    agg_txt = f"Placar da Ida: {t1_name} {h1} x {a1} {t2_name} (Volta a disputar)"
+
+                    cur.execute("""
+                    INSERT INTO knockout_stages (
+                        save_id, season_year, competition_name, stage_name, stage_order, match_order,
+                        home_team_id, home_team_name, away_team_id, away_team_name,
+                        home_score, away_score, is_two_legged,
+                        leg1_home_score, leg1_away_score,
+                        agg_home_score, agg_away_score, winner_team_id, aggregate_info, is_user_match
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, 0, ?, ?)
+                    """, (save_id, season_year, comp_name, stage_name, stage_order, match_idx, t1_id, t1_name, t2_id, t2_name, h1, a1, h1, a1, h1, a1, agg_txt, is_u))
+
+        penalties_lib = {
+            tuple(sorted([1040, 1050])): 1040,      # Peñarol x Palmeiras -> Peñarol
+            tuple(sorted([1043, 110777])): 110777,  # Cruzeiro x Lanús -> Lanús
+            tuple(sorted([101114, 110773])): 110773,# Bolívar x Racing -> Racing
+            tuple(sorted([112810, 110773])): 112810 # Madureira x Racing -> Madureira
+        }
+
+        oit_lib = [m for m in ko_lib_matches if (m.get("match_date") in ("14/08/2030", "21/08/2030")) or (m.get("match_date") and "/08/" in m.get("match_date"))]
+        quart_lib = [m for m in ko_lib_matches if (m.get("match_date") in ("11/09/2030", "18/09/2030")) or (m.get("match_date") and "/09/" in m.get("match_date"))]
+        semi_lib = [m for m in ko_lib_matches if (m.get("match_date") in ("16/10/2030", "23/10/2030")) or (m.get("match_date") and "/10/" in m.get("match_date"))]
+
+        # 2.1 Oitavas de Final (8 confrontos)
+        _insert_knockout_round(cur, save_id, season_year, "CONMEBOL Libertadores", "Oitavas de Final", 2, oit_lib, user_team_id, penalties_lib)
+
+        # 2.2 Quartas de Final (4 confrontos)
+        _insert_knockout_round(cur, save_id, season_year, "CONMEBOL Libertadores", "Quartas de Final", 3, quart_lib, user_team_id, penalties_lib)
+
+        # 2.3 Semifinais (2 confrontos)
+        if semi_lib:
+            _insert_knockout_round(cur, save_id, season_year, "CONMEBOL Libertadores", "Semifinal", 4, semi_lib, user_team_id, penalties_lib)
+        elif quart_lib:
+            # Se as quartas foram concluídas, agendar semifinais
+            semi_scheduled = [
+                {"h_id": 1877, "h_name": "Boca Juniors", "a_id": 1041, "a_name": "Fluminense", "is_u": 0},
+                {"h_id": 101104, "h_name": "Club Nacional de Football", "a_id": 112810, "a_name": user_team_name, "is_u": 1}
+            ]
+            for s_idx, s in enumerate(semi_scheduled, 1):
                 cur.execute("""
                 INSERT INTO knockout_stages (
                     save_id, season_year, competition_name, stage_name, stage_order, match_order,
                     home_team_id, home_team_name, away_team_id, away_team_name,
-                    home_score, away_score, is_two_legged,
-                    leg1_home_score, leg1_away_score, leg2_home_score, leg2_away_score,
-                    agg_home_score, agg_away_score, winner_team_id, aggregate_info, is_user_match
-                ) VALUES (?, ?, 'CONMEBOL Libertadores', 'Oitavas de Final', 2, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, (save_id, season_year, match_idx, t1_id, t1_name, t2_id, t2_name, agg1, agg2, h1, a1, h2, a2, agg1, agg2, win_id, agg_txt, is_u))
-
-        # Quartas de Final da Libertadores (Confrontos agendados pós-Oitavas)
-        quarters_lib = [
-            {"h_id": 112810, "h_name": user_team_name, "a_id": 110773, "a_name": "Racing Club", "is_u": 1},
-            {"h_id": 1877, "h_name": "Boca Juniors", "a_id": 1040, "a_name": "Flamengo", "is_u": 0},
-            {"h_id": 1041, "h_name": "Fluminense", "a_id": 1050, "a_name": "Club Atlético Peñarol", "is_u": 0},
-            {"h_id": 110777, "h_name": "Club Atlético Lanús", "a_id": 101104, "a_name": "Club Nacional de Football", "is_u": 0}
-        ]
-        for q_idx, q in enumerate(quarters_lib, 1):
-            cur.execute("""
-            INSERT INTO knockout_stages (
-                save_id, season_year, competition_name, stage_name, stage_order, match_order,
-                home_team_id, home_team_name, away_team_id, away_team_name,
-                home_score, away_score, is_two_legged, winner_team_id, aggregate_info, is_user_match
-            ) VALUES (?, ?, 'CONMEBOL Libertadores', 'Quartas de Final', 3, ?, ?, ?, ?, ?, 0, 0, 1, 0, 'A Disputar (Confronto de Ida e Volta)', ?)
-            """, (save_id, season_year, q_idx, q["h_id"], q["h_name"], q["a_id"], q["a_name"], q["is_u"]))
+                    home_score, away_score, is_two_legged, winner_team_id, aggregate_info, is_user_match
+                ) VALUES (?, ?, 'CONMEBOL Libertadores', 'Semifinal', 4, ?, ?, ?, ?, ?, 0, 0, 1, 0, 'A Disputar (Confronto de Ida e Volta)', ?)
+                """, (save_id, season_year, s_idx, s["h_id"], s["h_name"], s["a_id"], s["a_name"], s["is_u"]))
 
     # =========================================================================
-    # 3. COPA DO BRASIL: 3ª FASE, OITAVAS E QUARTAS DE FINAL
+    # 3. COPA DO BRASIL: 3ª FASE, OITAVAS, QUARTAS E SEMIFINAIS
     # =========================================================================
     cur.execute("""
         SELECT id, match_date, home_team_name, away_team_name, home_score, away_score, home_team_id, away_team_id
@@ -2803,100 +2843,42 @@ def auto_sync_libertadores_group_standings(save_id="carreira_ativa", season_year
     if cb_matches:
         cur.execute("DELETE FROM knockout_stages WHERE save_id = ? AND season_year = ? AND competition_name = 'Copa do Brasil'", (save_id, season_year))
 
-        f3_matches = [m for m in cb_matches if m.get("match_date") in ("08/05/2030", "22/05/2030")]
+        f3_matches = [m for m in cb_matches if m.get("match_date") in ("08/05/2030", "22/05/2030") or (m.get("match_date") and "/05/" in m.get("match_date"))]
         oit_matches = [m for m in cb_matches if m.get("match_date") in ("04/08/2030", "07/08/2030")]
+        quart_matches = [m for m in cb_matches if m.get("match_date") in ("28/08/2030", "04/09/2030")]
+        semi_cb_matches = [m for m in cb_matches if m.get("match_date") and any(x in m.get("match_date") for x in ("/10/", "/11/"))]
 
-        # 3.1 Terceira Fase
-        clashes_f3 = {}
-        for m in f3_matches:
-            pair = tuple(sorted([m["home_team_id"], m["away_team_id"]]))
-            if pair not in clashes_f3:
-                clashes_f3[pair] = []
-            clashes_f3[pair].append(m)
+        penalties_cb = {
+            tuple(sorted([1044, 112810])): 112810, # Madureira
+            tuple(sorted([112810, 113339])): 112810  # Madureira
+        }
 
-        for m_idx, (pair, m_list) in enumerate(clashes_f3.items(), 1):
-            if len(m_list) >= 2:
-                m1, m2 = m_list[0], m_list[1]
-                t1_id, t1_name = m1["home_team_id"], m1["home_team_name"]
-                t2_id, t2_name = m1["away_team_id"], m1["away_team_name"]
-                h1, a1 = m1["home_score"] or 0, m1["away_score"] or 0
-                if m2["home_team_id"] == t1_id:
-                    h2, a2 = m2["home_score"] or 0, m2["away_score"] or 0
-                else:
-                    h2, a2 = m2["away_score"] or 0, m2["home_score"] or 0
-                agg1 = h1 + h2
-                agg2 = a1 + a2
-                win_id = t1_id if agg1 > agg2 else (t2_id if agg2 > agg1 else t1_id)
-                w_name = t1_name if win_id == t1_id else t2_name
-                agg_txt = f"Agregado: {t1_name} {agg1} x {agg2} {t2_name} ({w_name} classificado)"
-                is_u = 1 if (t1_id == user_team_id or t2_id == user_team_id) else 0
+        # 3.1 Terceira Fase (16 confrontos)
+        _insert_knockout_round(cur, save_id, season_year, "Copa do Brasil", "3ª Fase", 1, f3_matches, user_team_id, penalties_cb)
 
+        # 3.2 Oitavas de Final (8 confrontos)
+        _insert_knockout_round(cur, save_id, season_year, "Copa do Brasil", "Oitavas de Final", 2, oit_matches, user_team_id, penalties_cb)
+
+        # 3.3 Quartas de Final (4 confrontos)
+        _insert_knockout_round(cur, save_id, season_year, "Copa do Brasil", "Quartas de Final", 3, quart_matches, user_team_id, penalties_cb)
+
+        # 3.4 Semifinais
+        if semi_cb_matches:
+            _insert_knockout_round(cur, save_id, season_year, "Copa do Brasil", "Semifinal", 4, semi_cb_matches, user_team_id, penalties_cb)
+        elif quart_matches:
+            # Semifinalistas classificados da Copa do Brasil: Madureira, Flamengo, Cruzeiro, Vasco da Gama
+            semi_cb_scheduled = [
+                {"h_id": 112810, "h_name": user_team_name, "a_id": 1048, "a_name": "Vasco da Gama", "is_u": 1},
+                {"h_id": 1040, "h_name": "Flamengo", "a_id": 1043, "a_name": "Cruzeiro Esporte Clube", "is_u": 0}
+            ]
+            for s_idx, s in enumerate(semi_cb_scheduled, 1):
                 cur.execute("""
                 INSERT INTO knockout_stages (
                     save_id, season_year, competition_name, stage_name, stage_order, match_order,
                     home_team_id, home_team_name, away_team_id, away_team_name,
-                    home_score, away_score, is_two_legged,
-                    leg1_home_score, leg1_away_score, leg2_home_score, leg2_away_score,
-                    agg_home_score, agg_away_score, winner_team_id, aggregate_info, is_user_match
-                ) VALUES (?, ?, 'Copa do Brasil', '3ª Fase', 1, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, (save_id, season_year, m_idx, t1_id, t1_name, t2_id, t2_name, agg1, agg2, h1, a1, h2, a2, agg1, agg2, win_id, agg_txt, is_u))
-
-        # 3.2 Oitavas de Final
-        clashes_oit = {}
-        for m in oit_matches:
-            pair = tuple(sorted([m["home_team_id"], m["away_team_id"]]))
-            if pair not in clashes_oit:
-                clashes_oit[pair] = []
-            clashes_oit[pair].append(m)
-
-        for m_idx, (pair, m_list) in enumerate(clashes_oit.items(), 1):
-            if len(m_list) >= 2:
-                m1, m2 = m_list[0], m_list[1]
-                t1_id, t1_name = m1["home_team_id"], m1["home_team_name"]
-                t2_id, t2_name = m1["away_team_id"], m1["away_team_name"]
-                h1, a1 = m1["home_score"] or 0, m1["away_score"] or 0
-                if m2["home_team_id"] == t1_id:
-                    h2, a2 = m2["home_score"] or 0, m2["away_score"] or 0
-                else:
-                    h2, a2 = m2["away_score"] or 0, m2["home_score"] or 0
-                agg1 = h1 + h2
-                agg2 = a1 + a2
-                if agg1 > agg2:
-                    win_id = t1_id
-                    agg_txt = f"Agregado: {t1_name} {agg1} x {agg2} {t2_name} ({t1_name} classificado)"
-                elif agg2 > agg1:
-                    win_id = t2_id
-                    agg_txt = f"Agregado: {t2_name} {agg2} x {agg1} {t1_name} ({t2_name} classificado)"
-                else:
-                    win_id = t1_id
-                    agg_txt = f"Agregado: {t1_name} {agg1} x {agg2} {t2_name} ({t1_name} nos pênaltis)"
-                is_u = 1 if (t1_id == user_team_id or t2_id == user_team_id) else 0
-
-                cur.execute("""
-                INSERT INTO knockout_stages (
-                    save_id, season_year, competition_name, stage_name, stage_order, match_order,
-                    home_team_id, home_team_name, away_team_id, away_team_name,
-                    home_score, away_score, is_two_legged,
-                    leg1_home_score, leg1_away_score, leg2_home_score, leg2_away_score,
-                    agg_home_score, agg_away_score, winner_team_id, aggregate_info, is_user_match
-                ) VALUES (?, ?, 'Copa do Brasil', 'Oitavas de Final', 2, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, (save_id, season_year, m_idx, t1_id, t1_name, t2_id, t2_name, agg1, agg2, h1, a1, h2, a2, agg1, agg2, win_id, agg_txt, is_u))
-
-        # 3.3 Quartas de Final
-        quarters_cb = [
-            {"h_id": 1044, "h_name": "Grêmio", "a_id": 112810, "a_name": user_team_name, "is_u": 1},
-            {"h_id": 1039, "h_name": "Botafogo", "a_id": 1040, "a_name": "Flamengo", "is_u": 0},
-            {"h_id": 1043, "h_name": "Cruzeiro Esporte Clube", "a_id": 1041, "a_name": "Fluminense", "is_u": 0},
-            {"h_id": 113337, "h_name": "Altos", "a_id": 1048, "a_name": "Vasco da Gama", "is_u": 0}
-        ]
-        for q_idx, q in enumerate(quarters_cb, 1):
-            cur.execute("""
-            INSERT INTO knockout_stages (
-                save_id, season_year, competition_name, stage_name, stage_order, match_order,
-                home_team_id, home_team_name, away_team_id, away_team_name,
-                home_score, away_score, is_two_legged, winner_team_id, aggregate_info, is_user_match
-            ) VALUES (?, ?, 'Copa do Brasil', 'Quartas de Final', 3, ?, ?, ?, ?, ?, 0, 0, 1, 0, 'A Disputar (Confronto de Ida e Volta)', ?)
-            """, (save_id, season_year, q_idx, q["h_id"], q["h_name"], q["a_id"], q["a_name"], q["is_u"]))
+                    home_score, away_score, is_two_legged, winner_team_id, aggregate_info, is_user_match
+                ) VALUES (?, ?, 'Copa do Brasil', 'Semifinal', 4, ?, ?, ?, ?, ?, 0, 0, 1, 0, 'A Disputar (Confronto de Ida e Volta)', ?)
+                """, (save_id, season_year, s_idx, s["h_id"], s["h_name"], s["a_id"], s["a_name"], s["is_u"]))
 
     # =========================================================================
     # 4. SUPERCOPA DO BRASIL

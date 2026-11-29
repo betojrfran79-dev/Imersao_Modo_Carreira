@@ -48,6 +48,20 @@ window.SocialStudioState = {
   selectedFile: null
 };
 
+// Helper seguro de escape HTML disponível globalmente
+if (typeof window.escapeHtml !== 'function') {
+  window.escapeHtml = function(str) {
+    if (!str) return "";
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#039;");
+  };
+}
+var escapeHtml = window.escapeHtml;
+
 // Converte qualquer URL de vídeo para a rota interna segura sem extensão .mp4
 // Isso impede 100% que gerenciadores de download externos (como IDM - Internet Download Manager) sequestrem o vídeo
 window.toSafeStreamUrl = function(url) {
@@ -148,10 +162,6 @@ window.loadSocialMediaTab = function() {
 
 window.setStudioViewMode = function(mode) {
   // Mantém apenas o estúdio clássico
-};
-    }
-  }
-  if (window.lucide) lucide.createIcons();
 };
 
 // Popula o select das 29 personalidades
@@ -276,10 +286,21 @@ window.reloadLatestCaptureFile = async function() {
       if (media.type === 'video' && videoEl && trimmerArea) {
         if (imgArea) imgArea.style.display = "none";
         trimmerArea.style.display = "flex";
-        videoEl.src = media.url;
-        videoEl.load();
 
-        videoEl.onloadedmetadata = () => {
+        const directCaptureUrl = data.file_url || `/api/media/serve-capture?file=${encodeURIComponent(media.filename)}`;
+        const streamUrl = window.toSafeStreamUrl(media.url);
+        videoEl.src = streamUrl;
+
+        // Fallback robusto caso a rota de stream falhe
+        videoEl.onerror = () => {
+          if (videoEl.src !== directCaptureUrl && !videoEl.src.includes('/api/media/serve-capture')) {
+            console.warn("Stream falhou, tentando endpoint direto de captura:", directCaptureUrl);
+            videoEl.src = directCaptureUrl;
+            videoEl.load();
+          }
+        };
+
+        const setupTrimmerMetadata = () => {
           const fullDuration = Math.round(videoEl.duration || 30);
           const trimStartInput = document.getElementById("socialTrimStart");
           const trimEndInput = document.getElementById("socialTrimEnd");
@@ -297,6 +318,12 @@ window.reloadLatestCaptureFile = async function() {
 
           window.initVideoTrimLoop(videoEl, 0, fullDuration > 0 ? fullDuration : 30);
         };
+
+        videoEl.onloadedmetadata = setupTrimmerMetadata;
+        if (videoEl.readyState >= 1) {
+          setupTrimmerMetadata();
+        }
+        videoEl.load();
       } else if (media.type === 'image' && imgArea && imgEl) {
         if (trimmerArea) trimmerArea.style.display = "none";
         imgArea.style.display = "flex";
@@ -2572,4 +2599,14 @@ window.copyChatArticleText = function(msgIndex) {
     alert("Não foi possível copiar automaticamente.");
   });
 };
+
+// Inicialização automática quando a página carrega ou troca de aba
+document.addEventListener("DOMContentLoaded", () => {
+  setTimeout(() => {
+    const tabEl = document.getElementById("tab-social");
+    if (tabEl && tabEl.classList.contains("active")) {
+      window.initSocialMediaTab(true);
+    }
+  }, 500);
+});
 

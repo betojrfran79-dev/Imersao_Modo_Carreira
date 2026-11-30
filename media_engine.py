@@ -93,25 +93,45 @@ def get_career_media_context(save_id="carreira_ativa"):
             for idx, s in enumerate(standings):
                 s["position"] = idx + 1
         
-        # 4. Atletas mais decisivos e com melhor rendimento real na temporada
+        # 4. Lista de atletas vendidos/emprestados (que NÃO fazem mais parte do elenco)
+        cur.execute("""
+            SELECT DISTINCT player_name 
+            FROM transfers 
+            WHERE save_id = ? AND from_team_id = ? AND (to_team_id != ? OR to_team_id IS NULL)
+        """, (save_id, team_id, team_id))
+        sold_player_names = set(r[0] for r in cur.fetchall() if r[0])
+
+        # Atletas que REALMENTE atuaram e estão ativos no clube nesta temporada
         cur.execute("""
             SELECT player_name as name, position, overall_rating, appearances, goals, assists, avg_rating, motms
             FROM player_season_stats
-            WHERE save_id = ? AND season_year = ? AND team_id = ? AND competition_name = 'Geral'
-            ORDER BY (goals * 2 + assists + avg_rating * 2) DESC LIMIT 12
+            WHERE save_id = ? AND season_year = ? AND team_id = ? AND competition_name = 'Geral' AND appearances > 0
+            ORDER BY (goals * 2 + assists + avg_rating * 2) DESC
         """, (save_id, active_season, team_id))
-        top_performers = [dict(r) for r in cur.fetchall()]
+        all_season_performers = [dict(r) for r in cur.fetchall()]
         
-        # Elenco geral
+        # Filtra estritamente removendo quem já foi vendido do clube
+        active_performers = [p for p in all_season_performers if p.get("name") not in sold_player_names]
+        top_performers = active_performers[:12]
+        
+        # Elenco geral ativo no scout_live_players
         cur.execute("""
             SELECT name, position, overall_rating, age
             FROM scout_live_players
             WHERE save_id = ? AND (team_id = ? OR team_name LIKE ?)
             ORDER BY overall_rating DESC
         """, (save_id, team_id, f"%{team_name}%"))
-        squad = [dict(r) for r in cur.fetchall()]
-        if top_performers:
-            squad = top_performers + squad
+        raw_squad = [dict(r) for r in cur.fetchall()]
+        active_squad = [p for p in raw_squad if p.get("name") not in sold_player_names]
+
+        # Combina garantindo apenas jogadores atualmente vinculados e que jogaram
+        seen_p = set()
+        squad = []
+        for p in (top_performers + active_squad):
+            pname = p.get("name")
+            if pname and pname not in seen_p and pname not in sold_player_names:
+                seen_p.add(pname)
+                squad.append(p)
         
         # 5. Partidas recentes do clube na temporada ativa
         cur.execute("""
@@ -745,10 +765,11 @@ def build_multimodal_prompt(player_name, team_name, career_type, journalist, med
     
     DIRETRIZES JORNALÍSTICAS OBRIGATÓRIAS (FIDELIDADE TOTAL AO APP E AO USUÁRIO):
     1. DIRETIVA SOBERANA DA PAUTA: O que o usuário instruiu/escreveu acima em 'RELATO OFICIAL / INSTRUÇÃO EDITORIAL DO USUÁRIO' é a ordem temática absoluta da matéria. Seja uma análise tática, cobrança de reforços à diretoria, celebração de classificação na Libertadores ou Copa do Brasil, polêmica de arbitragem ou destaque de jogador: a manchete, o subtítulo, o corpo da reportagem do Siga La Pelota e o post do X DEVEM SER ESCRITOS RIGOROSAMENTE SOBRE ESSE TEMA, ancorados nos dados reais da carreira (resultados, tabela, atletas).
-    2. COMPETIÇÃO DA MATÉRIA: O chapéu/categoria e a matéria DEVEM tratar da competição correta '{detected_comp}', respeitando a tabela e os confrontos reais informados.
-    3. Se for Pós-Jogo: Prenda-se estritamente aos fatos e ao direcionamento do usuário.
-    4. Se for Cobrança de Diretoria / Mercado / Bastidores: Foque na postura firme de {player_name} e nas necessidades do elenco do {team_name}.
-    5. REGRA DE NOMES: O clube é SEMPRE '{team_name}' e o técnico é SEMPRE '{player_name}'.
+    2. ATLETAS EM CAMPO E NO ELENCO ATUAL: Cite EXCLUSIVAMENTE os jogadores listados acima em 'Principais Jogadores do Elenco' (ou que o usuário tenha explicitamente citado no relato). NUNCA mencione ex-jogadores que já foram transferidos/vendidos (como Felipe Vizeu, Mario Sandoval, Ayrton Costa, César Araújo, Luisão) nem invente atletas que não atuaram.
+    3. COMPETIÇÃO DA MATÉRIA: O chapéu/categoria e a matéria DEVEM tratar da competição correta '{detected_comp}', respeitando a tabela e os confrontos reais informados.
+    4. Se for Pós-Jogo: Prenda-se estritamente aos fatos e ao direcionamento do usuário.
+    5. Se for Cobrança de Diretoria / Mercado / Bastidores: Foque na postura firme de {player_name} e nas necessidades do elenco do {team_name}.
+    6. REGRA DE NOMES: O clube é SEMPRE '{team_name}' e o técnico é SEMPRE '{player_name}'.
     
     {author_instruction}
     
@@ -1048,7 +1069,8 @@ Ele está conversando com você para solicitar, ajustar ou aprofundar matérias 
 DIRETRIZES:
 1. Responda no chat em tom profissional, descontraído e cúmplice com o treinador ("Professor", "Comandante", etc.).
 2. Toda vez que o treinador fizer um pedido ou ajuste, você DEVE gerar ou refinar uma matéria de jornal COMPLETA e atrativa, incorporando os pedidos dele e contextualizando com os dados reais do save acima (gols reais, adversários reais, tabelas e momento esportivo).
-3. A matéria precisa ter:
+3. ATENÇÃO MÁXIMA AO ELENCO ATUAL: Cite apenas jogadores presentes no elenco atual do clube listados em 'Principais Atletas em Destaque no Elenco' ou explicitamente mencionados pelo técnico. NUNCA cite jogadores que já foram vendidos ou deixaram o time (ex: Felipe Vizeu, Mario Sandoval, Ayrton Costa, César Araújo, Luisão) nem invente atletas que não atuaram.
+4. A matéria precisa ter:
    - Manchete de impacto jornalístico de capa de jornal esportivo (estilo GE, Marca, Olé, Lance!).
    - Linha fina (subtítulo) rica e explicativa.
    - Corpo do texto com 3 a 5 parágrafos bem redigidos, com análise tática, bastidores, dados da partida e citações.

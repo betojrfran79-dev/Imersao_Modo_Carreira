@@ -163,7 +163,77 @@ def get_career_media_context(save_id="carreira_ativa"):
         # 7. Patrocinadores ativos
         cur.execute("SELECT brand_name, slot_type, annual_value, logo_url FROM club_sponsorships WHERE save_id = ? AND status = 'ACTIVE'", (save_id,))
         sponsors = [dict(r) for r in cur.fetchall()]
-        
+
+        # 8. Dados Financeiros em Tempo Real
+        cur.execute("SELECT * FROM finances WHERE save_id = ? ORDER BY id DESC LIMIT 1", (save_id,))
+        fin_row = cur.fetchone()
+        finances = dict(fin_row) if fin_row else {}
+
+        # 9. Maiores Contratações e Vendas da História do Clube
+        cur.execute("""
+            SELECT player_name, from_team_name, fee, transfer_date 
+            FROM transfers 
+            WHERE save_id = ? AND to_team_id = ? 
+            ORDER BY fee DESC LIMIT 5
+        """, (save_id, team_id))
+        record_signings = [dict(r) for r in cur.fetchall()]
+
+        cur.execute("""
+            SELECT player_name, to_team_name, fee, transfer_date 
+            FROM transfers 
+            WHERE save_id = ? AND from_team_id = ? 
+            ORDER BY fee DESC LIMIT 5
+        """, (save_id, team_id))
+        record_sales = [dict(r) for r in cur.fetchall()]
+
+        # 10. Histórico de Todas as Contratações e Chegadas no Clube
+        cur.execute("""
+            SELECT player_name, from_team_name, fee, transfer_date, season_year, transfer_type
+            FROM transfers
+            WHERE save_id = ? AND to_team_id = ?
+            ORDER BY id DESC LIMIT 15
+        """, (save_id, team_id))
+        recent_signings = [dict(r) for r in cur.fetchall()]
+
+        # 11. Estatísticas Históricas Acumuladas por Jogador (Jogos, Gols, Assistências em todo o save)
+        cur.execute("""
+            SELECT player_name, count(DISTINCT season_year) as seasons_count,
+                   sum(appearances) as career_appearances,
+                   sum(goals) as career_goals,
+                   sum(assists) as career_assists,
+                   avg(avg_rating) as career_avg_rating
+            FROM player_season_stats
+            WHERE save_id = ? AND team_id = ? AND season_year NOT IN ('57053')
+            GROUP BY player_name
+        """, (save_id, team_id))
+        career_player_totals = {r["player_name"]: dict(r) for r in cur.fetchall()}
+
+        # Enriquecer cada atleta ativo do elenco com seu histórico completo e dados de contratação
+        for p in squad:
+            pname = p.get("name")
+            if pname in career_player_totals:
+                c_data = career_player_totals[pname]
+                p["career_appearances"] = c_data.get("career_appearances", p.get("appearances", 0))
+                p["career_goals"] = c_data.get("career_goals", p.get("goals", 0))
+                p["career_assists"] = c_data.get("career_assists", p.get("assists", 0))
+                p["career_seasons"] = c_data.get("seasons_count", 1)
+                p["career_avg_rating"] = round(c_data.get("career_avg_rating", 7.0) or 7.0, 2)
+            
+            # Buscar quando e como o jogador chegou ao clube
+            sign_match = next((s for s in recent_signings if s.get("player_name") == pname), None)
+            if not sign_match:
+                # Busca rápida no banco
+                cur.execute("SELECT from_team_name, fee, transfer_date, season_year FROM transfers WHERE save_id = ? AND to_team_id = ? AND player_name = ? ORDER BY id DESC LIMIT 1", (save_id, team_id, pname))
+                s_row = cur.fetchone()
+                if s_row:
+                    sign_match = dict(s_row)
+            
+            if sign_match:
+                p["arrival_from"] = sign_match.get("from_team_name")
+                p["arrival_fee"] = sign_match.get("fee", 0.0)
+                p["arrival_date"] = sign_match.get("transfer_date")
+                p["arrival_season"] = sign_match.get("season_year")
+
         conn.close()
 
         # Encontra o Madureira na tabela atual de 2030
@@ -191,7 +261,11 @@ def get_career_media_context(save_id="carreira_ativa"):
             "top_performers": top_performers,
             "recent_matches": recent_matches,
             "upcoming_fixtures": upcoming_fixtures,
-            "sponsors": sponsors
+            "sponsors": sponsors,
+            "finances": finances,
+            "record_signings": record_signings,
+            "record_sales": record_sales,
+            "recent_signings": recent_signings
         }
     except Exception as e:
         print(f"[MediaEngine] Erro ao carregar contexto de carreira: {e}")
@@ -739,8 +813,18 @@ def build_multimodal_prompt(player_name, team_name, career_type, journalist, med
     c_ctx = get_career_media_context()
     standings_list = c_ctx.get("standings", [])
     standings_str = ", ".join([f"{s.get('team_name')} ({i+1}º, {s.get('points')} pts)" for i, s in enumerate(standings_list)]) if standings_list else "Madureira Líder com 29 pts em 12 jogos"
-    squad_list = c_ctx.get("squad", [])
-    squad_str = ", ".join([f"{p.get('name')} ({p.get('position')} OVR {p.get('overall_rating')})" for p in squad_list[:14]]) if squad_list else "Elenco completo do Madureira"
+    # Formatar dados de finanças e mercado para o prompt multimodal
+    fin = c_ctx.get("finances", {})
+    t_budget_m = (fin.get("transfer_budget", 0.0) or 0.0) / 1e6
+    spend_m = (fin.get("transfer_spend", 0.0) or 0.0) / 1e6
+    rec_sign = ", ".join([f"{s.get('player_name')} (R$ {s.get('fee', 0)/1e6:.1f}M ex-{s.get('from_team_name')})" for s in c_ctx.get("record_signings", [])[:2]])
+    rec_sale = ", ".join([f"{s.get('player_name')} (R$ {s.get('fee', 0)/1e6:.1f}M p/ {s.get('to_team_name')})" for s in c_ctx.get("record_sales", [])[:2]])
+
+    squad_details = []
+    for p in squad_list[:12]:
+        orig = f", vindo do {p.get('arrival_from')} por R$ {p.get('arrival_fee', 0)/1e6:.1f}M" if p.get('arrival_from') else ""
+        squad_details.append(f"{p.get('name')} ({p.get('position')} OVR {p.get('overall_rating')} - {p.get('appearances', 0)}J/{p.get('goals', 0)}G na temp, total no clube: {p.get('career_appearances', 0)}J/{p.get('career_goals', 0)}G{orig})")
+    squad_str = "; ".join(squad_details) if squad_details else "Elenco completo do Madureira"
     recent_m_list = c_ctx.get("recent_matches", [])
     recent_str = ", ".join([f"{m.get('home_team_name')} {m.get('home_score')} x {m.get('away_score')} {m.get('away_team_name')} ({m.get('competition_name')})" for m in recent_m_list[:4]]) if recent_m_list else "Vitórias expressivas no ano"
     upcoming_f_list = c_ctx.get("upcoming_fixtures", [])
@@ -756,7 +840,8 @@ def build_multimodal_prompt(player_name, team_name, career_type, journalist, med
     - Clube: {team_name} | Técnico: {player_name}
     - Competição Oficial Deste Evento / Matéria: {detected_comp}
     - Classificação da Liga Nacional: {standings_str}
-    - Principais Jogadores do Elenco: {squad_str}
+    - Raio-X dos Atletas (Temporada + Histórico no Clube + Origem): {squad_str}
+    - Mercado & Finanças: Orçamento R$ {t_budget_m:.1f}M | Gastos R$ {spend_m:.1f}M | Maiores Compras: {rec_sign} | Maiores Vendas: {rec_sale}
     - Jogos e Resultados Recentes: {recent_str}
     - Próximos Confrontos no Calendário: {upcoming_str}
     
@@ -1032,15 +1117,40 @@ def chat_with_sports_ai(messages, user_input, journalist="André Rizek", save_id
         d = m.get("match_date", "")
         recent_matches_txt.append(f"- {d}: {h} {hs} x {aws} {a} ({c})")
 
-    # Formatar destaques do elenco
+    # Formatar destaques do elenco com biografia, contratação e histórico completo
     top_players_txt = []
-    for p in ctx.get("top_performers", [])[:6]:
-        top_players_txt.append(f"- {p.get('name')} ({p.get('position')} - OVR {p.get('overall_rating', 75)}): {p.get('goals', 0)} gols, {p.get('assists', 0)} assistências, nota {p.get('avg_rating', 6.8)}")
+    for p in ctx.get("squad", [])[:15]:
+        p_name = p.get('name')
+        p_pos = p.get('position', 'MC')
+        p_ovr = p.get('overall_rating', 75)
+        p_app = p.get('appearances', 0)
+        p_goals = p.get('goals', 0)
+        p_ast = p.get('assists', 0)
+        p_avg = p.get('avg_rating', 6.8)
+        p_c_app = p.get('career_appearances', p_app)
+        p_c_goals = p.get('career_goals', p_goals)
+        p_c_ast = p.get('career_assists', p_ast)
+        p_c_seasons = p.get('career_seasons', 1)
+        p_c_avg = p.get('career_avg_rating', p_avg)
+        
+        origin_str = f"Chegou do {p.get('arrival_from')} por R$ {p.get('arrival_fee', 0)/1e6:.1f}M em {p.get('arrival_date') or p.get('arrival_season')}" if p.get('arrival_from') else "No clube"
+        top_players_txt.append(
+            f"- {p_name} ({p_pos} - OVR {p_ovr}):\n"
+            f"   * Temporada {active_season}: {p_app}J, {p_goals} gols, {p_ast} assistências (Nota média: {p_avg})\n"
+            f"   * Total no clube: {p_c_app}J, {p_c_goals} gols, {p_c_ast} assistências ao longo de {p_c_seasons} temporadas (Média geral: {p_c_avg})\n"
+            f"   * Histórico de contratação: {origin_str}"
+        )
 
-    # Classificação Série A
-    standings_txt = []
-    for s in ctx.get("standings", [])[:6]:
-        standings_txt.append(f"- {s.get('position', 1)}º {s.get('team_name')}: {s.get('points', 0)} pts ({s.get('played', 0)}J)")
+    # Informações Financeiras e de Mercado
+    fin = ctx.get("finances", {})
+    t_budget_m = (fin.get("transfer_budget", 0.0) or 0.0) / 1e6
+    w_budget_k = (fin.get("wage_budget", 0.0) or 0.0) / 1e3
+    valuation_m = (fin.get("club_valuation", 0.0) or 0.0) / 1e6
+    rev_m = (fin.get("total_revenue", 0.0) or 0.0) / 1e6
+    spend_m = (fin.get("transfer_spend", 0.0) or 0.0) / 1e6
+
+    signings_txt = [f"R$ {s.get('fee', 0)/1e6:.1f}M - {s.get('player_name')} (ex-{s.get('from_team_name')}, {s.get('transfer_date')})" for s in ctx.get("record_signings", [])[:3]]
+    sales_txt = [f"R$ {s.get('fee', 0)/1e6:.1f}M - {s.get('player_name')} (para {s.get('to_team_name')}, {s.get('transfer_date')})" for s in ctx.get("record_sales", [])[:3]]
 
     # Montar contexto factual rico do save
     career_prompt_context = f"""
@@ -1049,15 +1159,27 @@ def chat_with_sports_ai(messages, user_input, journalist="André Rizek", save_id
 - Treinador: {manager_name} (referido como 'Professor {manager_name}', 'Beto' ou 'comandante')
 - Temporada Ativa: {active_season}
 - Jornalista/Veículo que está dialogando: {journalist} (Siga La Pelota News / Imprensa Esportiva)
+
+- SAÚDE FINANCEIRA & MERCADO DA BOLA DO CLUBE:
+  * Orçamento Livre para Transferências: R$ {t_budget_m:.1f} Milhões
+  * Teto Folha Salarial Semanal: R$ {w_budget_k:.1f} Mil / semana
+  * Avaliação do Clube (Valuation): R$ {valuation_m:.1f} Milhões
+  * Receita Total na Temporada: R$ {rev_m:.1f} Milhões (Gastos em contratações: R$ {spend_m:.1f} Milhões)
+  * Maiores Contratações da História: {'; '.join(signings_txt)}
+  * Maiores Vendas da História: {'; '.join(sales_txt)}
+
 - Desempenho em Torneios Oficiais ({active_season}):
   * CONMEBOL Libertadores: Oitavas de Final vencidas com massacre histórico por 4x0 no agregado contra o Internacional! Madureira classificado para as Quartas de Final contra o Racing Club. Na fase de grupos foi o 2º colocado do Grupo C com 13 pts (Boca liderou com 15).
   * Copa do Brasil: Oitavas de Final vencidas por 5x2 contra o Criciúma! Classificado para as Quartas de Final contra o Grêmio.
   * Brasileirão Betano: {ctx.get('manager_title', 'Líder / Top 4 na Série A')}.
   * Supercopa do Brasil: Campeão nacional vencendo o Vasco por 1x0.
+
 - Últimas Partidas Disputadas pelo {team_name}:
 {chr(10).join(recent_matches_txt) if recent_matches_txt else "Partidas recentes na Libertadores e Série A."}
-- Principais Atletas em Destaque no Elenco:
+
+- Raio-X Detalhado dos Atletas do Elenco (Temporada Atual + Histórico Geral no Clube + Origem):
 {chr(10).join(top_players_txt) if top_players_txt else "Elenco em alto rendimento."}
+
 - Confrontos Eliminatórios Atuais:
 {chr(10).join(ko_info[:8]) if ko_info else "Mata-matas da Libertadores e Copa do Brasil em andamento."}
 """
@@ -1066,11 +1188,16 @@ def chat_with_sports_ai(messages, user_input, journalist="André Rizek", save_id
 O seu interlocutor é o próprio técnico {manager_name}.
 Ele está conversando com você para solicitar, ajustar ou aprofundar matérias jornalísticas de capa e posts para o feed das redes sociais.
 
-DIRETRIZES:
+DIRETRIZES FUNDAMENTAIS DE CONTEXTUALIZAÇÃO:
 1. Responda no chat em tom profissional, descontraído e cúmplice com o treinador ("Professor", "Comandante", etc.).
-2. Toda vez que o treinador fizer um pedido ou ajuste, você DEVE gerar ou refinar uma matéria de jornal COMPLETA e atrativa, incorporando os pedidos dele e contextualizando com os dados reais do save acima (gols reais, adversários reais, tabelas e momento esportivo).
-3. ATENÇÃO MÁXIMA AO ELENCO ATUAL: Cite apenas jogadores presentes no elenco atual do clube listados em 'Principais Atletas em Destaque no Elenco' ou explicitamente mencionados pelo técnico. NUNCA cite jogadores que já foram vendidos ou deixaram o time (ex: Felipe Vizeu, Mario Sandoval, Ayrton Costa, César Araújo, Luisão) nem invente atletas que não atuaram.
-4. A matéria precisa ter:
+2. DOMÍNIO TOTAL DOS DADOS DA CARREIRA: Sempre que o treinador citar um jogador, uma contratação, uma venda, finanças, lesão ou desempenho, você DEVE vasculhar a base de dados acima e incorporar dados reais e exatos na matéria:
+   - Se for sobre um jogador: cite quanto ele custou, de onde veio, quantos jogos/gols tem na temporada e quantos jogos/gols tem no total pelo clube, além de sua nota média.
+   - Se for sobre contratação ou mercado: compare com as maiores contratações ou vendas da história do clube e cite os valores em milhões.
+   - Se for sobre finanças ou diretoria: mencione o orçamento disponível de transferências, receitas e folha salarial.
+   - Se for pós-jogo: cruze com a tabela de classificação e os mata-matas da competição.
+3. ATENÇÃO MÁXIMA AO ELENCO ATUAL: Cite apenas jogadores presentes no elenco atual do clube listados no 'Raio-X Detalhado dos Atletas do Elenco' ou explicitamente mencionados pelo técnico. NUNCA cite jogadores que já foram vendidos ou deixaram o time (ex: Felipe Vizeu, Mario Sandoval, Ayrton Costa, César Araújo, Luisão) nem invente atletas que não atuaram.
+4. Toda vez que o treinador fizer um pedido ou ajuste, você DEVE gerar ou refinar uma matéria de jornal COMPLETA e atrativa, incorporando os pedidos dele e os dados reais.
+5. A matéria precisa ter:
    - Manchete de impacto jornalístico de capa de jornal esportivo (estilo GE, Marca, Olé, Lance!).
    - Linha fina (subtítulo) rica e explicativa.
    - Corpo do texto com 3 a 5 parágrafos bem redigidos, com análise tática, bastidores, dados da partida e citações.

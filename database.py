@@ -6296,6 +6296,7 @@ def export_full_career_backup(save_id="carreira_ativa"):
             active_season = s.get("season_year")
             break
             
+    save_data = save_dict
     backup_data = {
         "vault_version": "2.0",
         "exported_at": datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S"),
@@ -6310,12 +6311,13 @@ def export_full_career_backup(save_id="carreira_ativa"):
         "manager_clubs": manager_clubs,
         "manager_awards": manager_awards,
         "seasons": seasons,
-        "season_competitions": season_competitions,
+        "season_competitions": competitions,
+        "competitions": competitions,
         "matches": matches,
         "transfers": transfers,
-        "player_season_stats": player_stats,
+        "player_season_stats": players,
         "standings": standings,
-        "stages": stages,
+        "stages": knockouts,
         "tabelas_classificacao": tabelas_classificacao,
         "confrontos_mata_mata": confrontos_mata_mata,
         "knockout_stages": knockouts,

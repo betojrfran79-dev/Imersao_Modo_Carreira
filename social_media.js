@@ -1263,8 +1263,15 @@ window.toggleNewsSideWidget = function(mode) {
 };
 
 function buildNewsSideWidgetHtml(news, clubName) {
-  const standings = (news && news.standings_snippet) || (window.cachedDashboardData && window.cachedDashboardData.standings) || [];
-  const nextFix = (news && news.next_fixture) || (window.cachedDashboardData && window.cachedDashboardData.calendar_fixtures && window.cachedDashboardData.calendar_fixtures.find(f => !f.is_completed)) || null;
+  // Dá preferência aos dados em tempo real da tabela (dashboard ativo), garantindo pontuação da última rodada
+  let standings = [];
+  if (window.cachedDashboardData && window.cachedDashboardData.standings && window.cachedDashboardData.standings.length > 0) {
+    standings = window.cachedDashboardData.standings;
+  } else if (news && news.standings_snippet && news.standings_snippet.length > 0) {
+    standings = news.standings_snippet;
+  }
+  
+  const nextFix = (news && news.next_fixture) || (window.cachedDashboardData && window.cachedDashboardData.next_match) || (window.cachedDashboardData && window.cachedDashboardData.calendar_fixtures && window.cachedDashboardData.calendar_fixtures.find(f => !f.is_completed)) || null;
 
   // Renderiza até 4 linhas da tabela G-4
   const top4 = standings.slice(0, 4);

@@ -967,7 +967,7 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
                 repo_fallback = os.path.join(REPO_HEADS_DIR, "notfound.png")
                 return self.serve_image(fallback, repo_fallback)
 
-            if path in ["/api/dashboard", "/api/manager", "/api/finances", "/api/sponsorships/dashboard", "/api/match/scout-dossier", "/api/standings/current", "/api/matches/history"]:
+            if path in ["/api/dashboard", "/api/manager", "/api/finances", "/api/sponsorships/dashboard", "/api/match/scout-dossier", "/api/standings/current", "/api/matches/history", "/api/analyze-media", "/api/media/ai-chat"]:
                 check_and_auto_import_desktop()
 
             # 4. API Dashboard (Visão do Momento)
@@ -1098,6 +1098,22 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
                     save_data["avatar_url"] = f"/uploads/{mgr_avatar_file}"
                     manager_stats["avatar_url"] = f"/uploads/{mgr_avatar_file}"
 
+                # Obter a classificação atualizada da liga nacional para o Dashboard e Mídias Sociais
+                league_standings = []
+                try:
+                    cur.execute("""
+                        SELECT position, team_id, team_name, points, played, wins, draws, losses, goals_for, goals_against, goal_diff, competition_name
+                        FROM standings
+                        WHERE save_id = ? AND (season_year = ? OR season_year = ?) AND (competition_name LIKE '%Brasileir%' OR competition_name LIKE '%Série A%')
+                        ORDER BY position ASC LIMIT 10
+                    """, (save_id, active_season, int(active_season) if str(active_season).isdigit() else 2030))
+                    for r in cur.fetchall():
+                        st_item = dict(r)
+                        st_item["crest_url"] = fcm_resolver.get_crest_image_path_or_url(st_item.get("team_id", 0))
+                        league_standings.append(st_item)
+                except Exception as e_st:
+                    print(f"[Dashboard] Aviso ao consultar standings: {e_st}")
+
                 return self.send_json({
                     "save": save_data,
                     "active_season": active_season,
@@ -1106,7 +1122,8 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
                     "last_match": last_match,
                     "next_match": next_match,
                     "upcoming_matches": proximos,
-                    "season_leaders": top_scorers
+                    "season_leaders": top_scorers,
+                    "standings": league_standings
                 })
 
             # 5. API Manager (Carreira do Técnico)

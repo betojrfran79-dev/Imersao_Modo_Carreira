@@ -6,6 +6,8 @@ import urllib.request
 import urllib.error
 import urllib.parse
 import mimetypes
+import base64
+import database
 
 # 29 Personas detalhadas para mock e prompt com avatares locais
 PERSONAS = {
@@ -782,7 +784,110 @@ def generate_mock_analysis(media_type, player_name, team_name, career_type, jour
         }
     }
 
-def build_multimodal_prompt(player_name, team_name, career_type, journalist, media_type, notes, post_author="", competition=""):
+def extract_visual_frames_for_ai(media_data, req_data, base_dir):
+    """
+    Extrai frames cronológicos de alta resolução de vídeos ou imagens carregadas pelo usuário.
+    Permite que o Gemini enxergue o placar real do EA FC, minuto a minuto e quem marcou os gols.
+    """
+    frames = []
+    if not media_data:
+        return frames
+
+    # 1. Se já for base64 puro ou data URI enviado pelo frontend
+    if ',' in media_data:
+        b64 = media_data.split(',', 1)[1]
+        frames.append({"mimeType": "image/jpeg", "data": b64, "desc": "Imagem do Lance"})
+        return frames
+    elif not media_data.startswith(('/api/', 'http://', 'https://', 'blob:', '/uploads/')) and len(media_data) > 100:
+        frames.append({"mimeType": "image/jpeg", "data": media_data, "desc": "Imagem do Lance"})
+        return frames
+
+    # 2. Localizar arquivo real no disco
+    fname = os.path.basename(media_data.split('?')[0])
+    target_file = None
+    capture_folder = database.get_capture_folder() or ""
+    candidates = [
+        os.path.join(base_dir, "uploads", fname),
+        os.path.join(base_dir, "assets", "uploads", fname),
+        os.path.join(capture_folder, fname) if capture_folder else None,
+        os.path.join(os.environ.get("USERPROFILE", "C:\\Users\\Roberto"), "Videos", "Captures", fname),
+        os.path.join(os.environ.get("USERPROFILE", "C:\\Users\\Roberto"), "Desktop", "App_Modo_carreira", "uploads", fname),
+        os.path.join(base_dir, "assets", fname)
+    ]
+    for c in candidates:
+        if c and os.path.isfile(c):
+            target_file = c
+            break
+
+    if not target_file:
+        print(f"[MediaEngine] Arquivo de mídia não localizado no disco para extração: {fname}")
+        return frames
+
+    # 3. Processamento de Vídeo (.mp4, .webm, .mkv, .mov, etc.)
+    is_video = target_file.lower().endswith(('.mp4', '.mkv', '.webm', '.mov', '.avi'))
+    if is_video:
+        try:
+            import cv2
+            cap = cv2.VideoCapture(target_file)
+            if cap.isOpened():
+                fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+                total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+                duration_sec = total_frames / fps if fps > 0 else 0
+
+                v_start = float(req_data.get('video_start') or 0.0)
+                v_end = float(req_data.get('video_end') or (duration_sec if duration_sec > 0 else 30.0))
+                if v_end <= v_start or v_end > duration_sec:
+                    v_end = duration_sec
+
+                start_f = max(0, int(v_start * fps))
+                end_f = min(total_frames - 1, int(v_end * fps)) if total_frames > 0 else 0
+                clip_frames = max(1, end_f - start_f)
+
+                # Amostrar 3 a 4 momentos-chave ao longo do trecho cortado
+                sample_pcts = [0.15, 0.50, 0.85] if clip_frames < 300 else [0.10, 0.35, 0.65, 0.90]
+                for p in sample_pcts:
+                    frame_idx = start_f + int(clip_frames * p)
+                    cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
+                    ret, frame = cap.read()
+                    if ret and frame is not None:
+                        h, w = frame.shape[:2]
+                        new_w = min(1024, w)
+                        new_h = int(h * (new_w / w))
+                        resized = cv2.resize(frame, (new_w, new_h), interpolation=cv2.INTER_AREA)
+                        ok, buf = cv2.imencode('.jpg', resized, [int(cv2.IMWRITE_JPEG_QUALITY), 82])
+                        if ok:
+                            b64_str = base64.b64encode(buf).decode('utf-8')
+                            curr_time_sec = frame_idx / fps if fps > 0 else 0
+                            frames.append({
+                                "mimeType": "image/jpeg",
+                                "data": b64_str,
+                                "desc": f"Frame aos {curr_time_sec:.1f}s do vídeo"
+                            })
+                cap.release()
+                print(f"[MediaEngine] {len(frames)} frames cronológicos extraídos com sucesso do vídeo: {fname}")
+        except Exception as e:
+            print(f"[MediaEngine] Erro ao extrair frames com OpenCV: {e}")
+    else:
+        # 4. Processamento de Imagem Estática (.png, .jpg, etc.)
+        try:
+            import cv2
+            img = cv2.imread(target_file)
+            if img is not None:
+                h, w = img.shape[:2]
+                new_w = min(1280, w)
+                new_h = int(h * (new_w / w))
+                resized = cv2.resize(img, (new_w, new_h), interpolation=cv2.INTER_AREA)
+                ok, buf = cv2.imencode('.jpg', resized, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
+                if ok:
+                    b64_str = base64.b64encode(buf).decode('utf-8')
+                    frames.append({"mimeType": "image/jpeg", "data": b64_str, "desc": "Imagem do Lance"})
+                    print(f"[MediaEngine] Imagem convertida para IA: {fname}")
+        except Exception as e:
+            print(f"[MediaEngine] Erro ao processar imagem: {e}")
+
+    return frames
+
+def build_multimodal_prompt(player_name, team_name, career_type, journalist, media_type, notes, post_author="", competition="", num_visual_frames=0):
     p_keys = list(PERSONAS.keys())
     target_author = (post_author or "").strip()
     matched_name = None
@@ -811,6 +916,7 @@ def build_multimodal_prompt(player_name, team_name, career_type, journalist, med
 
     # Carregar contexto real profundo do save ativo
     c_ctx = get_career_media_context()
+    squad_list = c_ctx.get("squad", [])
     standings_list = c_ctx.get("standings", [])
     standings_str = ", ".join([f"{s.get('team_name')} ({i+1}º, {s.get('points')} pts)" for i, s in enumerate(standings_list)]) if standings_list else "Madureira Líder com 29 pts em 12 jogos"
     # Formatar dados de finanças e mercado para o prompt multimodal
@@ -832,6 +938,18 @@ def build_multimodal_prompt(player_name, team_name, career_type, journalist, med
 
     detected_comp = detect_competition(notes, recent_m_list, upcoming_f_list, requested_comp=competition)
 
+    visual_instruction = ""
+    if num_visual_frames > 0:
+        visual_instruction = f"""
+    EVIDÊNCIA VISUAL DA PARTIDA ({num_visual_frames} FRAMES CRONOLÓGICOS DO VÍDEO DO JOGO ANEXADOS):
+    Você está recebendo {num_visual_frames} imagens sequenciais em alta definição extraídas do vídeo gravado pelo usuário.
+    ATENÇÃO CRÍTICA AO PLACAR E CRONÔMETRO (HUD DO EA FC):
+    1. Observe o placar e o relógio do jogo no canto superior/inferior da tela em cada imagem.
+    2. Respeite RIGOROSAMENTE a cronologia dos gols mostrada no placar: se o adversário marcou primeiro (ex: o jogo começou com 0x1 contra o {team_name}) e depois o {team_name} buscou o empate ou virada, narre essa exata sequência real! NUNCA diga que o time começou vencendo se os frames mostram o contrário.
+    3. Identifique o momento exato do jogo em que o gol decisivo ou lance do vídeo ocorreu.
+    4. Cruze as evidências visuais do vídeo com os nomes dos jogadores e os números do elenco ({team_name}).
+"""
+
     prompt = f"""
     Você é o motor de inteligência e análise esportiva de 'Imersão Modo Carreira - EA SPORTS FC' e do portal 'ge / Siga La Pelota TV'.
     O usuário está jogando como {career_type} (Técnico: {player_name}, Clube: {team_name} — Temporada 2030).
@@ -844,6 +962,8 @@ def build_multimodal_prompt(player_name, team_name, career_type, journalist, med
     - Mercado & Finanças: Orçamento R$ {t_budget_m:.1f}M | Gastos R$ {spend_m:.1f}M | Maiores Compras: {rec_sign} | Maiores Vendas: {rec_sale}
     - Jogos e Resultados Recentes: {recent_str}
     - Próximos Confrontos no Calendário: {upcoming_str}
+    
+    {visual_instruction}
     
     RELATO OFICIAL / INSTRUÇÃO EDITORIAL DO USUÁRIO:
     "{notes}"
@@ -939,20 +1059,19 @@ def analyze_media_with_ai(req_data, base_dir, env_api_key=""):
         return mock_res
 
     try:
-        media_data_pure = None
-        if media_data:
-            if ',' in media_data:
-                media_data_pure = media_data.split(',', 1)[1]
-            elif not media_data.startswith(('/api/', 'http://', 'https://', 'blob:', '/uploads/')) and len(media_data) > 100:
-                media_data_pure = media_data
+        # Extrair frames cronológicos reais do vídeo ou imagem
+        visual_frames = extract_visual_frames_for_ai(media_data, req_data, base_dir)
 
-        prompt = build_multimodal_prompt(player_name, team_name, career_type, journalist, media_type, notes, post_author, competition=detected_comp)
+        prompt = build_multimodal_prompt(
+            player_name, team_name, career_type, journalist, media_type, notes, 
+            post_author, competition=detected_comp, num_visual_frames=len(visual_frames)
+        )
         parts = [{"text": prompt}]
-        if media_data_pure:
+        for vf in visual_frames:
             parts.append({
                 "inlineData": {
-                    "mimeType": mime_type,
-                    "data": media_data_pure
+                    "mimeType": vf.get("mimeType", "image/jpeg"),
+                    "data": vf.get("data", "")
                 }
             })
 

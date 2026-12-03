@@ -1,0 +1,20 @@
+{
+  "id": 33,
+  "save_id": "carreira_ativa",
+  "season_year": "2026",
+  "post_type": "tweet_and_news",
+  "author_name": "PVC",
+  "author_handle": "@pvc_comenta",
+  "author_avatar": "/assets/avatars/PVC.jpg",
+  "author_role": "",
+  "headline": "MADUREIRA DE BETO JUNIOR ATROPELA O NOVA IGUAÇU POR 4 A 0 E PÕE PÉ NA FINAL",
+  "content": "Histórico! O Nova Iguaçu vinha de eliminar o Fluminense nas quartas de final, mas o Madureira do técnico Beto Junior simplesmente não tomou conhecimento do adversário e venceu por 4 a 0 na semifinal do Carioca. Uma exibição impecável do Madureira de Beto Junior!",
+  "media_url": "/api/video-stream/Semi_Carioca_Jogo_4x0_vs_Nova%20Igua%C3%A7u",
+  "media_type": "video",
+  "video_start": 0.0,
+  "video_end": 121.0,
+  "stats_json": "{\"likes\": 28400, \"retweets\": 4120, \"comments_count\": 3}",
+  "newspaper_data": "{\"headline\": \"MADUREIRA DE BETO JUNIOR ATROPELA O NOVA IGUA\\u00c7U POR 4 A 0 E P\\u00d5E P\\u00c9 NA FINAL\", \"subtitle\": \"Nova Igua\\u00e7u vinha de eliminar o Fluminense, mas foi engolido pelo Madureira do t\\u00e9cnico Beto Junior no jogo de ida da semifinal.\", \"lead\": \"No confronto de ida das semifinais do Campeonato Carioca, o Madureira do t\\u00e9cnico Beto Junior atropelou o Nova Igua\\u00e7u com uma goleada avassaladora por 4 a 0, garantindo uma vantagem espetacular para a partida de volta.\", \"analysis_paragraph_1\": \"Apesar de o Nova Igua\\u00e7u chegar embalado por ter eliminado o Fluminense nas quartas de final, a estrat\\u00e9gia montada para o Madureira pelo t\\u00e9cnico Beto Junior foi perfeita, anulando as principais pe\\u00e7as do rival e impondo um ritmo fulminante do in\\u00edcio ao fim.\", \"analysis_paragraph_2\": \"Com o el\\u00e1stico placar de 4 a 0, o Madureira de Beto Junior praticamente assegurou seu lugar na grande decis\\u00e3o do Carioca, em mais uma demonstra\\u00e7\\u00e3o de for\\u00e7a do Madureira sob a batuta do t\\u00e9cnico Beto Junior.\", \"journalist\": \"Mauro Cezar\"}",
+  "comments_json": "[{\"name\": \"Vanderlei Luxemburgo\", \"text\": \"O Madureira do t\\u00e9cnico Beto Junior leu o jogo com maestria. Colocou a bola no ch\\u00e3o e fez 4 a 0 no Nova Igua\\u00e7u sem dar chance de rea\\u00e7\\u00e3o.\", \"avatar\": \"/assets/avatars/luxemburgo.png\", \"handle\": \"@prof_luxa\"}, {\"name\": \"Bruno Henrique\", \"text\": \"Atua\\u00e7\\u00e3o em outro patamar do Madureira de Beto Junior nesse 4 a 0 sobre o Nova Igua\\u00e7u! Vit\\u00f3ria mai\\u00fascula do Madureira!\", \"avatar\": \"/assets/avatars/BH_Insta.jpg\", \"handle\": \"@brunoh_27\"}, {\"name\": \"Mauro Cezar\", \"text\": \"O Nova Igua\\u00e7u surpreendeu o Fluminense nas quartas, mas tomou um choque de realidade contra o Madureira do t\\u00e9cnico Beto Junior nesse sonoro 4 a 0.\", \"avatar\": \"/assets/avatars/Mauro_Cezar.jpg\", \"handle\": \"@maurocezar\"}]",
+  "created_at": "2026-10-23 20:11:59"
+}

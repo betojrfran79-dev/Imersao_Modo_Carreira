@@ -1,0 +1,20 @@
+{
+  "id": 22,
+  "save_id": "carreira_ativa",
+  "season_year": "2027",
+  "post_type": "tweet_and_news",
+  "author_name": "Craque Neto",
+  "author_handle": "@10neto",
+  "author_avatar": "/assets/avatars/neto.png",
+  "author_role": "",
+  "headline": "OBRA DE ARTE NO RIO: MADUREIRA DE BETO JUNIOR VENCE COM BICICLETA ANTOLÓGICA",
+  "content": "Diga-se de passagem, que golaço do Thales! O Madureira do Beto Junior jogou o fino hoje! 3 a 1 no Floresta com direito a bicicleta! Cê tá de brincadeira, esse moleque é seleção! Parabéns ao Beto Junior pelo trabalho fantástico!",
+  "media_url": "/uploads/media_1792366905_627.mp4",
+  "media_type": "video",
+  "video_start": 5.0,
+  "video_end": 31.0,
+  "stats_json": "{\"likes\": 25400, \"retweets\": 4200, \"comments_count\": 3}",
+  "newspaper_data": "{\"headline\": \"OBRA DE ARTE NO RIO: MADUREIRA DE BETO JUNIOR VENCE COM BICICLETA ANTOL\\u00d3GICA\", \"subtitle\": \"Thales brilha, Madureira faz 3 a 1 no Floresta e empolga a torcida na S\\u00e9rie C\", \"lead\": \"Em uma tarde inspirada no Rio de Janeiro, o Madureira, comandado por Beto Junior, n\\u00e3o deu chances ao Floresta e venceu por 3 a 1. O confronto, v\\u00e1lido pela S\\u00e9rie C, ficou marcado por um dos gols mais bonitos da temporada: uma bicicleta perfeita de Thales que abriu o caminho para o triunfo.\", \"analysis_paragraph_1\": \"A estrutura t\\u00e1tica montada por Beto Junior permitiu que o Madureira ditasse o ritmo desde o apito inicial. Com um meio-campo criativo e alas agressivos, o Madureira de Beto Junior empurrou o Floresta para o campo de defesa, culminando na finaliza\\u00e7\\u00e3o acrob\\u00e1tica de Thales que deixou o goleiro advers\\u00e1rio est\\u00e1tico.\", \"analysis_paragraph_2\": \"Ap\\u00f3s o gola\\u00e7o inicial, o Madureira de Beto Junior manteve a intensidade e ampliou o placar, sofrendo apenas um gol isolado do Floresta. A vit\\u00f3ria por 3 a 1 consolida o trabalho de Beto Junior na competi\\u00e7\\u00e3o, elevando o moral do grupo e colocando o clube como um dos protagonistas desta fase da S\\u00e9rie C.\", \"journalist\": \"Bruno Formiga\"}",
+  "comments_json": "[{\"name\": \"Vitor Sergio Rodrigues (VSR)\", \"text\": \"A execu\\u00e7\\u00e3o t\\u00e9cnica do Thales no gol de bicicleta \\u00e9 o \\u00e1pice do que o Madureira de Beto Junior vem produzindo. Controle total do jogo contra o Floresta.\", \"avatar\": \"/assets/avatars/VSR.jpg\", \"handle\": \"@vsr_estatisticas\"}, {\"name\": \"Craque Daniel\", \"text\": \"Thales decidiu que a gravidade era meramente opcional hoje. O Madureira de Beto Junior \\u00e9 a prova de que a S\\u00e9rie C respira arte.\", \"avatar\": \"/assets/avatars/craquedaniel.png\", \"handle\": \"@craquedaniel\"}, {\"name\": \"Zico\", \"text\": \"Muito bom ver o Madureira jogando assim. O Beto Junior est\\u00e1 de parab\\u00e9ns pela organiza\\u00e7\\u00e3o da equipe e pela confian\\u00e7a passada ao Thales.\", \"avatar\": \"/assets/avatars/Zico.jpg\", \"handle\": \"@zico_oficial\"}]",
+  "created_at": "2026-10-18 23:43:01"
+}

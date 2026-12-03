@@ -1,0 +1,20 @@
+{
+  "id": 49,
+  "save_id": "carreira_ativa",
+  "season_year": "2026",
+  "post_type": "tweet_and_news",
+  "author_name": "Craque Neto",
+  "author_handle": "@10neto",
+  "author_avatar": "/assets/avatars/neto.png",
+  "author_role": "",
+  "headline": "O SUBÚRBIO EM FESTA: MADUREIRA DE BETO JUNIOR DERRUBA O FLAMENGO NO CLÁSSICO",
+  "content": "Garotinho! É brincadeira o que o Madureira de Beto Junior fez na 11ª rodada do Brasileirão! Ganhar o clássico contra o Flamengo com gol do Richarlyson? Sou fã demais do trabalho do Beto Junior no Madureira! O Madureira veio pra incomodar a turma da rabeira e os gigantes, diga-se de passagem!",
+  "media_url": "/api/video-stream/EA%20SPORTS%20FC%2026%202026-11-19%2019-30-22",
+  "media_type": "video",
+  "video_start": 0.0,
+  "video_end": 31.0,
+  "stats_json": "{\"likes\": 28400, \"retweets\": 4200, \"comments_count\": 3}",
+  "newspaper_data": "{\"headline\": \"O SUB\\u00daRBIO EM FESTA: MADUREIRA DE BETO JUNIOR DERRUBA O FLAMENGO NO CL\\u00c1SSICO\", \"subtitle\": \"Com gol de Richarlyson na 11\\u00aa rodada do Brasileir\\u00e3o, o Madureira do t\\u00e9cnico Beto Junior supera o Flamengo e faz hist\\u00f3ria.\", \"lead\": \"Pela 11\\u00aa rodada do Campeonato Brasileiro, o Madureira conquistou um triunfo memor\\u00e1vel ao vencer o Flamengo no cl\\u00e1ssico carioca. Sob a batuta do t\\u00e9cnico Beto Junior, o Tricolor Suburbano carimbou a vit\\u00f3ria com gol marcado por Richarlyson.\", \"analysis_paragraph_1\": \"A postura t\\u00e1tica do Madureira de Beto Junior foi impec\\u00e1vel do in\\u00edcio ao fim. Neutralizando as principais pe\\u00e7as do Flamengo, o Madureira soube controlar o ritmo da partida e criar chances perigosas, culminando no gol decisivo de Richarlyson.\", \"analysis_paragraph_2\": \"A vit\\u00f3ria na 11\\u00aa rodada reafirma a evolu\\u00e7\\u00e3o do trabalho de Beto Junior \\u00e0 frente do Madureira. Com o resultado emblem\\u00e1tico diante do Flamengo, o Madureira ganha confian\\u00e7a e se consolida como uma for\\u00e7a competitiva na competi\\u00e7\\u00e3o.\", \"journalist\": \"Andr\\u00e9 Rizek\"}",
+  "comments_json": "[{\"name\": \"Vampeta\", \"text\": \"Caiu no cl\\u00e1ssico, a chapa esquenta! O Madureira de Beto Junior deu uma aula no Flamengo. O Richarlyson guardou o dele e a comemora\\u00e7\\u00e3o do Madureira hoje vai longe!\", \"avatar\": \"/assets/avatars/vampeta.png\", \"handle\": \"@velhovamp\"}, {\"name\": \"Vanderlei Luxemburgo\", \"text\": \"O Beto Junior leu o jogo com muita sabedoria no Madureira. Projetou o campo de jogo contra o Flamengo e o Richarlyson decidiu quando teve a oportunidade.\", \"avatar\": \"/assets/avatars/luxemburgo.png\", \"handle\": \"@prof_luxa\"}, {\"name\": \"Milly Lacombe\", \"text\": \"A vit\\u00f3ria do Madureira comandado por Beto Junior sobre o Flamengo na 11\\u00aa rodada traz uma reflex\\u00e3o t\\u00e1tica e simb\\u00f3lica gigante. Destaque absoluto para a entrega de Richarlyson no Madureira.\", \"avatar\": \"/assets/avatars/milly.png\", \"handle\": \"@millylacombe\"}]",
+  "created_at": "2026-11-20 00:51:44"
+}

@@ -1,0 +1,20 @@
+{
+  "id": 20,
+  "save_id": "carreira_ativa",
+  "season_year": "2027",
+  "post_type": "tweet_and_news",
+  "author_name": "Jorge Iggor",
+  "author_handle": "@jorgeiggor",
+  "author_avatar": "/assets/avatars/Jorge_iggor.jpg",
+  "author_role": "Narrador TNT Sports",
+  "headline": "MADUREIRA DE BETO JUNIOR MASSACRA PORTUGUESA COM PINTURA DE JOVEM PROMESSA",
+  "content": "Que cartão de visitas do Madureira de Beto Junior na Série C! Um 5 a 1 categórico e avassalador contra a Portuguesa-RJ! Teve gol de placa, tabela de calcanhar e um domínio tático estrondoso do início ao fim! Esse time joga com fome de título!",
+  "media_url": "/api/media/serve-capture?file=EA%20SPORTS%20FC%2026%202026-10-10%2019-22-01.mp4",
+  "media_type": "video",
+  "video_start": 0.0,
+  "video_end": 28.0,
+  "stats_json": "{\"likes\": 42100, \"retweets\": 8100, \"comments_count\": 520}",
+  "newspaper_data": "{\"headline\": \"MADUREIRA MASSACRA PORTUGUESA COM GOLEADA HIST\\u00d3RICA POR 5 A 1\", \"subtitle\": \"Exibi\\u00e7\\u00e3o de gala consolida o Madureira de Beto Junior na briga pelas primeiras coloca\\u00e7\\u00f5es da S\\u00e9rie C\", \"lead\": \"Uma atua\\u00e7\\u00e3o primorosa de Conselheiro Galv\\u00e3o. O Madureira atropelou a Portuguesa-RJ por 5 a 1 em uma tarde de inspira\\u00e7\\u00e3o total do setor ofensivo, combinando intensidade f\\u00edsica e precis\\u00e3o t\\u00e9cnica.\", \"analysis_paragraph_1\": \"Beto Junior adiantou a marca\\u00e7\\u00e3o e sufocou o rival desde o primeiro minuto. A troca de passes r\\u00e1pida no ter\\u00e7o final desmantelou completamente o esquema t\\u00e1tico advers\\u00e1rio.\", \"analysis_paragraph_2\": \"Com o placar el\\u00e1stico, a torcida fez a festa e o Madureira mandou um recado direto aos concorrentes do acesso: a caminhada rumo \\u00e0 S\\u00e9rie B est\\u00e1 mais viva do que nunca.\", \"journalist\": \"Jorge Iggor\"}",
+  "comments_json": "[{\"name\": \"Bruno Formiga\", \"handle\": \"@brunoformiga\", \"avatar\": \"/assets/avatars/Bruno_Formiga.jpg\", \"text\": \"5 a 1 com repert\\u00f3rio. N\\u00e3o foi s\\u00f3 imposi\\u00e7\\u00e3o f\\u00edsica, foi um banho de bola coletivo com movimenta\\u00e7\\u00f5es ensaiadas.\"}, {\"name\": \"Al\\u00ea Oliveira\", \"handle\": \"@ale_oliveiraoficial\", \"avatar\": \"/assets/avatars/aleoliveira.png\", \"text\": \"DECRETADO! Cinco gols com direito a perfume franc\\u00eas! O Madureira fez a festa suburbana mais linda do ano!\"}, {\"name\": \"Vampeta\", \"handle\": \"@velhovamp\", \"avatar\": \"/assets/avatars/vampeta.png\", \"text\": \"Cinco vira, dez acaba! Velho, o Madureira t\\u00e1 jogando o fino da bola com o Beto Junior!\"}]",
+  "created_at": "2026-10-10 22:36:45"
+}

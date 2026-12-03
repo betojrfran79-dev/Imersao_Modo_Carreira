@@ -1,0 +1,20 @@
+{
+  "id": 40,
+  "save_id": "carreira_ativa",
+  "season_year": "2026",
+  "post_type": "tweet_and_news",
+  "author_name": "Bruno Formiga",
+  "author_handle": "@brunoformiga",
+  "author_avatar": "/assets/avatars/Bruno_Formiga.jpg",
+  "author_role": "",
+  "headline": "O Voo do Tricolor Suburbano: Madureira de Beto Junior aniquila Atlético-GO e coloca uma mão na taça",
+  "content": "É assustadora a regularidade do Madureira de Beto Junior. Vencer o Atlético-GO da forma que venceram só corrobora o abismo tático que o Beto Junior criou nesta Série B. Abrir 17 pontos de vantagem sobre o Juventude em 2028 não é apenas sorte, é projeto e execução de elite. Alguém consegue parar esse Madureira?",
+  "media_url": "/api/video-stream/SerieB_Atletico_GO3x2",
+  "media_type": "video",
+  "video_start": 0.0,
+  "video_end": 198.0,
+  "stats_json": "{\"likes\": 22400, \"retweets\": 3100, \"comments_count\": 3}",
+  "newspaper_data": "{\"headline\": \"O Voo do Tricolor Suburbano: Madureira de Beto Junior aniquila Atl\\u00e9tico-GO e coloca uma m\\u00e3o na ta\\u00e7a\", \"subtitle\": \"Com vit\\u00f3ria categ\\u00f3rica, o Madureira de Beto Junior abre 17 pontos de vantagem sobre o Juventude na S\\u00e9rie B 2028.\", \"lead\": \"Em uma exibi\\u00e7\\u00e3o de gala na temporada de 2028, o Madureira, sob o comando estrat\\u00e9gico de Beto Junior, superou o Atl\\u00e9tico-GO com autoridade, isolando-se ainda mais no topo da tabela da S\\u00e9rie B.\", \"analysis_paragraph_1\": \"A postura t\\u00e1tica do Madureira de Beto Junior foi, mais uma vez, o diferencial da partida. Com uma organiza\\u00e7\\u00e3o defensiva impec\\u00e1vel e transi\\u00e7\\u00f5es velozes, a equipe n\\u00e3o deu chances ao Atl\\u00e9tico-GO, controlando o ritmo do jogo desde o apito inicial. Beto Junior demonstrou por que \\u00e9 o mentor dessa campanha hist\\u00f3rica, anulando as principais pe\\u00e7as do advers\\u00e1rio e mantendo o Madureira em estado de gra\\u00e7a.\", \"analysis_paragraph_2\": \"A repercuss\\u00e3o nacional foca agora na matem\\u00e1tica do acesso. Com impressionantes 17 pontos de dist\\u00e2ncia para o Juventude, o Madureira de Beto Junior parece disputar um campeonato \\u00e0 parte. Os pr\\u00f3ximos passos servem apenas para ratificar o que o campo j\\u00e1 mostrou: o Madureira \\u00e9 a for\\u00e7a dominante de 2028 e o planejamento de Beto Junior colhe frutos que pareciam inimagin\\u00e1veis no in\\u00edcio da jornada.\", \"journalist\": \"Marcelo Bechler\"}",
+  "comments_json": "[{\"name\": \"Craque Neto\", \"text\": \"Garotinho, esse Madureira do Beto Junior \\u00e9 brincadeira! Os caras est\\u00e3o jogando mais que o Real Madrid! 17 pontos na frente do Juventude? Tem que dar o trof\\u00e9u agora pro Beto Junior!\", \"avatar\": \"/assets/avatars/neto.png\", \"handle\": \"@10neto\"}, {\"name\": \"Galv\\u00e3o Bueno\", \"text\": \"Haja cora\\u00e7\\u00e3o! O Madureira de Beto Junior atropela o Atl\\u00e9tico-GO e a dist\\u00e2ncia para o Juventude \\u00e9 uma enormidade! \\u00c9 o Rio de Janeiro no topo da S\\u00e9rie B!\", \"avatar\": \"/assets/avatars/galvao.png\", \"handle\": \"@galvaobueno\"}, {\"name\": \"Mauro Cezar\", \"text\": \"Vit\\u00f3ria pragm\\u00e1tica e incontest\\u00e1vel do Madureira de Beto Junior. O Atl\\u00e9tico-GO n\\u00e3o teve respostas. A dist\\u00e2ncia de 17 pontos para o Juventude reflete a compet\\u00eancia administrativa e t\\u00e9cnica do trabalho do Beto Junior.\", \"avatar\": \"/assets/avatars/Mauro_Cezar.jpg\", \"handle\": \"@maurocezar\"}]",
+  "created_at": "2026-10-30 19:03:08"
+}

@@ -103,6 +103,9 @@ def save_env_var(key, value):
             new_lines.append("\n")
         new_lines.append(f"{key}={value}\n")
         
+    with open(env_path, "w", encoding="utf-8") as f:
+        f.writelines(new_lines)
+        
 def call_gemini_vision(images, prompt, api_key=None):
     if not api_key:
         env_vars = load_env()
@@ -459,6 +462,37 @@ import threading
 
 _import_lock = threading.Lock()
 _last_imported_mtimes = {}
+_scout_sync_lock = threading.Lock()
+_last_scout_sync_mtime = 0
+
+def check_and_auto_sync_scout(save_id="carreira_ativa"):
+    global _last_scout_sync_mtime
+    if not _scout_sync_lock.acquire(blocking=False):
+        return
+    try:
+        uprof = os.environ.get("USERPROFILE", "C:\\Users\\Roberto")
+        cands = [
+            os.path.join(uprof, "Desktop", "Imersao_Modo_Carreira", "SCOUT_LIVE_DATABASE.json"),
+            os.path.join(uprof, "Desktop", "Imersao_Modo_Carreira", "jogadores_contratos.csv"),
+            os.path.join(uprof, "OneDrive", "Desktop", "Imersao_Modo_Carreira", "SCOUT_LIVE_DATABASE.json"),
+            os.path.join(uprof, "OneDrive", "Desktop", "Imersao_Modo_Carreira", "jogadores_contratos.csv"),
+        ]
+        max_mt = 0
+        for p in cands:
+            if os.path.exists(p):
+                try:
+                    max_mt = max(max_mt, os.path.getmtime(p))
+                except Exception:
+                    pass
+        if max_mt > _last_scout_sync_mtime:
+            _last_scout_sync_mtime = max_mt
+            cnt = database.sync_scout_from_contratos_csv(save_id)
+            if cnt > 0:
+                print(f"[Auto-Sync Scout] {cnt} jogadores ao vivo sincronizados com nacionalidade e gênero reais!")
+    except Exception as e:
+        print(f"[Auto-Sync Scout] Aviso: {e}")
+    finally:
+        _scout_sync_lock.release()
 
 def check_and_auto_import_desktop():
     if not _import_lock.acquire(blocking=False):
@@ -474,25 +508,33 @@ def check_and_auto_import_desktop():
             os.path.join(uprof, "Área de Trabalho", "Imersao_Modo_Carreira", "DADOS_CARREIRA.json"),
             os.path.join(BASE_DIR, "DADOS_CARREIRA.json")
         ]
+        existing_files = []
         for fp in search_files:
             if os.path.exists(fp):
                 try:
-                    mt = os.path.getmtime(fp)
-                    last_mt = _last_imported_mtimes.get(fp, 0)
-                    if mt > last_mt:
-                        _last_imported_mtimes[fp] = mt
-                        with open(fp, "r", encoding="utf-8") as f:
-                            payload = json.load(f)
-                        save_id = payload.get("save_id", "carreira_ativa")
-                        database.sync_full_career(save_id, payload)
-                        if payload.get("upcoming_matches") or payload.get("proximos_jogos"):
-                            fixs = payload.get("upcoming_matches") or payload.get("proximos_jogos") or []
-                            database.save_calendar_fixtures(save_id, fixs, payload.get("season_year", "2029"))
-                        database.sync_live_standings_from_json(save_id, payload.get("season_year", "2029"))
-                        print(f"[Auto-Import] Sincronizado automaticamente de {fp}")
-                        break
+                    existing_files.append((os.path.getmtime(fp), fp))
+                except Exception:
+                    pass
+        if existing_files:
+            # Seleciona ESTRITAMENTE o arquivo modificado mais recentemente para evitar sobrescrita por cópias antigas
+            existing_files.sort(key=lambda x: x[0], reverse=True)
+            best_mt, best_fp = existing_files[0]
+            last_mt = _last_imported_mtimes.get("__latest__", 0)
+            if best_mt > last_mt:
+                try:
+                    _last_imported_mtimes["__latest__"] = best_mt
+                    _last_imported_mtimes[best_fp] = best_mt
+                    with open(best_fp, "r", encoding="utf-8") as f:
+                        payload = json.load(f)
+                    save_id = payload.get("save_id", "carreira_ativa")
+                    database.sync_full_career(save_id, payload)
+                    if payload.get("upcoming_matches") or payload.get("proximos_jogos"):
+                        fixs = payload.get("upcoming_matches") or payload.get("proximos_jogos") or []
+                        database.save_calendar_fixtures(save_id, fixs, payload.get("season_year", "2030"))
+                    database.sync_live_standings_from_json(save_id, payload.get("season_year", "2030"))
+                    print(f"[Auto-Import] Sincronizado automaticamente do arquivo mais recente: {best_fp}")
                 except Exception as e:
-                    print(f"[Auto-Import] Erro ao ler {fp}: {e}")
+                    print(f"[Auto-Import] Erro ao ler {best_fp}: {e}")
     finally:
         _import_lock.release()
 
@@ -794,8 +836,9 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
             # 0.2 Divisões de Base & Transição (Lucas Valença)
             if path == "/api/youth/players":
                 try:
+                    check_and_auto_import_desktop()
                     import youth_academy_engine
-                    y_players = youth_academy_engine.load_youth_players()
+                    y_players = youth_academy_engine.load_youth_players(save_id)
                     return self.send_json({"ok": True, "players": y_players, "total": len(y_players)})
                 except Exception as err:
                     return self.send_json({"ok": False, "error": str(err)}, 500)
@@ -967,7 +1010,7 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
                 repo_fallback = os.path.join(REPO_HEADS_DIR, "notfound.png")
                 return self.serve_image(fallback, repo_fallback)
 
-            if path in ["/api/dashboard", "/api/manager", "/api/finances", "/api/sponsorships/dashboard", "/api/match/scout-dossier", "/api/standings/current", "/api/matches/history", "/api/analyze-media", "/api/media/ai-chat"]:
+            if path in ["/api/dashboard", "/api/manager", "/api/finances", "/api/sponsorships/dashboard", "/api/squad-audit", "/api/match/scout-dossier", "/api/standings/current", "/api/projections", "/api/prognosticos", "/api/matches/history", "/api/analyze-media", "/api/media/ai-chat", "/api/transfers", "/api/squad/detailed"]:
                 check_and_auto_import_desktop()
 
             # 4. API Dashboard (Visão do Momento)
@@ -992,17 +1035,21 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
                 cur_team_id = save_data.get("current_team_id", 0)
                 cur_team_name = save_data.get("current_team_name", "Meu Clube")
 
-                # Determinar temporada ativa de forma dinâmica e robusta vinculada ao clube atual
+                # Determinar temporada ativa de forma dinâmica e robusta vinculada ao clube atual e ao JSON mais recente
                 active_season = season_year
                 if not active_season:
+                    ctx_year, _ = database.get_active_career_context(save_id)
                     cur.execute("""
                     SELECT season_year FROM seasons 
                     WHERE save_id = ? AND is_active = 1 AND (team_id = ? OR ? = 0)
                     ORDER BY id DESC LIMIT 1
                     """, (save_id, cur_team_id, cur_team_id))
                     s_row = cur.fetchone()
-                    if s_row and s_row[0]:
-                        active_season = s_row[0]
+                    db_active = str(s_row[0]) if (s_row and s_row[0]) else ""
+                    if ctx_year and (not db_active or (db_active.isdigit() and int(ctx_year) > int(db_active))):
+                        active_season = str(ctx_year)
+                    elif db_active:
+                        active_season = db_active
                     else:
                         cur.execute("""
                         SELECT MAX(season_year) FROM matches 
@@ -1049,21 +1096,23 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
 
                 manager_stats = database.get_manager_career_stats(save_id)
 
+                # Só exibir Destaques da Temporada Atual se já houver partidas jogadas na temporada ativa
                 cur.execute("""
-                SELECT player_id, player_name, position, overall_rating, potential, market_value, appearances, goals, assists, avg_rating
-                FROM player_season_stats
-                WHERE save_id = ? AND competition_name = 'Geral' AND season_year = ?
-                ORDER BY goals DESC, assists DESC LIMIT 6
+                SELECT COUNT(*) FROM matches
+                WHERE save_id = ? AND season_year = ? AND is_user_match = 1
                 """, (save_id, active_season))
-                top_scorers = [dict(r) for r in cur.fetchall()]
-                if not top_scorers:
+                active_season_games = cur.fetchone()[0] or 0
+
+                if active_season_games > 0:
                     cur.execute("""
                     SELECT player_id, player_name, position, overall_rating, potential, market_value, appearances, goals, assists, avg_rating
                     FROM player_season_stats
-                    WHERE save_id = ? AND competition_name = 'Geral'
-                    ORDER BY goals DESC, assists DESC LIMIT 6
-                    """, (save_id,))
+                    WHERE save_id = ? AND competition_name = 'Geral' AND season_year = ? AND appearances > 0
+                    ORDER BY goals DESC, assists DESC, avg_rating DESC LIMIT 6
+                    """, (save_id, active_season))
                     top_scorers = [dict(r) for r in cur.fetchall()]
+                else:
+                    top_scorers = []
 
                 for p in top_scorers:
                     p["position"] = database.translate_position(p.get("position"))
@@ -1550,6 +1599,8 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
                             full_d = os.path.join(root, d)
                             if os.path.isdir(full_d):
                                 d_lower = d.lower()
+                                if any(skip in d_lower for skip in ["backup", "antig", "arquivo", "old"]):
+                                    continue
                                 if any(k in d_lower for k in ["imer", "modo", "carreira", "fc", "dado"]):
                                     for fname in candidate_filenames:
                                         cand = os.path.join(full_d, fname)
@@ -1727,6 +1778,7 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
 
             if path == "/api/scout/search":
                 save_id_req = query.get("save_id", ["carreira_ativa"])[0]
+                check_and_auto_sync_scout(save_id_req)
                 source_req = query.get("source", ["auto"])[0].strip().lower()
                 
                 search_params = {
@@ -2072,9 +2124,11 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
             # --- DIVISÕES DE BASE & TRANSIÇÃO (LUCAS VALENÇA) ---
             if path == "/api/youth/compare":
                 try:
+                    check_and_auto_import_desktop()
                     import youth_academy_engine
                     y_id = payload.get("youth_player_id")
-                    res = youth_academy_engine.compare_youth_with_first_team(y_id)
+                    y_save_id = payload.get("save_id") or save_id
+                    res = youth_academy_engine.compare_youth_with_first_team(y_id, y_save_id)
                     return self.send_json(res)
                 except Exception as err:
                     return self.send_json({"ok": False, "error": str(err)}, 500)
@@ -2237,10 +2291,12 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
 
             # Limpeza Total do Banco (Purge)
             if path == "/api/database/purge":
-                database.purge_all_mock_data(save_id)
+                backup_dir = database.purge_all_mock_data(save_id)
+                _last_imported_mtimes.clear()
                 return self.send_json({
                     "status": "success",
-                    "message": "Banco de dados limpo com sucesso!"
+                    "message": "Banco de dados e arquivos antigos limpos com sucesso! Backup salvo automaticamente.",
+                    "backup_dir": backup_dir
                 })
 
             # Salvar Chaves de IA e Configurações no .env
@@ -2503,6 +2559,7 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
                 })
 
             if path == "/api/scout/chat":
+                check_and_auto_sync_scout(save_id)
                 user_msg = payload.get("message", "")
                 persona_id = payload.get("persona_id", "carlos")
                 language = str(payload.get("language", "pt")).lower()

@@ -1,0 +1,20 @@
+{
+  "id": 38,
+  "save_id": "carreira_ativa",
+  "season_year": "2026",
+  "post_type": "tweet_and_news",
+  "author_name": "Mauro Cezar",
+  "author_handle": "@maurocezar",
+  "author_avatar": "/assets/avatars/Mauro_Cezar.jpg",
+  "author_role": "",
+  "headline": "HISTÓRIA EM CONSELHEIRO GALVÃO: O MADUREIRA DE BETO JUNIOR ELIMINA O PALMEIRAS!",
+  "content": "Vexame do rival e aula tática do Madureira de Beto Junior! Após buscar o empate na Nubank Arena no jogo de ida, o Madureira de Beto Junior carimbou a vaga em Conselheiro Galvão e eliminou o Palmeiras nas quartas da Copa do Brasil. Beto Junior faz um trabalho histórico à frente do Madureira!",
+  "media_url": "/api/video-stream/Quartas_CpB_Palmeiras_Jogo2",
+  "media_type": "video",
+  "video_start": 0.0,
+  "video_end": 116.0,
+  "stats_json": "{\"likes\": 28400, \"retweets\": 4200, \"comments_count\": 3}",
+  "newspaper_data": "{\"headline\": \"HIST\\u00d3RIA EM CONSELHEIRO GALV\\u00c3O: O MADUREIRA DE BETO JUNIOR ELIMINA O PALMEIRAS!\", \"subtitle\": \"Ap\\u00f3s empate heroico na Nubank Arena, o Madureira de Beto Junior vence no jogo da volta e avan\\u00e7a \\u00e0s semifinais da Copa do Brasil.\", \"lead\": \"Em uma noite inesquec\\u00edvel para o futebol carioca, o Madureira de Beto Junior garantiu sua vaga nas semifinais da Copa do Brasil ao eliminar o Palmeiras. Ap\\u00f3s um empate estrat\\u00e9gico no jogo de ida na Nubank Arena, o Madureira sob o comando de Beto Junior imp\\u00f4s sua for\\u00e7a em Conselheiro Galv\\u00e3o para fechar o confronto e despachar o gigante paulista.\", \"analysis_paragraph_1\": \"O plano de jogo desenhado por Beto Junior para o Madureira funcionou com perfei\\u00e7\\u00e3o ao longo dos 180 minutos. No primeiro embate, o Madureira de Beto Junior resistiu \\u00e0 press\\u00e3o na Nubank Arena e conquistou um resultado fundamental. Na decis\\u00e3o em Conselheiro Galv\\u00e3o, Beto Junior ajustou a marca\\u00e7\\u00e3o do Madureira e explorou com maestria os espa\\u00e7os defensivos do Palmeiras.\", \"analysis_paragraph_2\": \"A classifica\\u00e7\\u00e3o do Madureira de Beto Junior consolida uma das campanhas mais emblem\\u00e1ticas da hist\\u00f3ria recente do torneio. Agora, Beto Junior e o Madureira chegam \\u00e0s semifinais fortalecidos e respeitados nacionalmente, mostrando que o Madureira de Beto Junior tem estrutura e futebol para brigar pelo t\\u00edtulo da Copa do Brasil.\", \"journalist\": \"Bruno Formiga\"}",
+  "comments_json": "[{\"name\": \"Vampeta\", \"text\": \"Cravou demais! O Madureira de Beto Junior colocou os caras no bolso! Empatou na Nubank Arena e depois em Conselheiro Galv\\u00e3o o Madureira de Beto Junior despachou o Palmeiras. \\u00c9 festa do Madureira!\", \"avatar\": \"/assets/avatars/vampeta.png\", \"handle\": \"@velhovamp\"}, {\"name\": \"Craque Daniel\", \"text\": \"A sensacional trajet\\u00f3ria do Madureira de Beto Junior prova a magia do futebol. Arrancar o empate fora de casa e depois eliminar o favorito em Conselheiro Galv\\u00e3o \\u00e9 uma obra de arte de Beto Junior no Madureira.\", \"avatar\": \"/assets/avatars/craquedaniel.png\", \"handle\": \"@craquedaniel\"}, {\"name\": \"Vitor Sergio Rodrigues (VSR)\", \"text\": \"Leitura t\\u00e1tica impec\\u00e1vel de Beto Junior! O Madureira de Beto Junior soube sofrer na Nubank Arena e foi cir\\u00fargico em Conselheiro Galv\\u00e3o para eliminar o Palmeiras na Copa do Brasil.\", \"avatar\": \"/assets/avatars/VSR.jpg\", \"handle\": \"@vsr_estatisticas\"}]",
+  "created_at": "2026-10-30 01:35:38"
+}

@@ -257,12 +257,12 @@ def evaluate_club_historical_context(save_id="carreira_ativa"):
     """, (save_id, save_id, save_id))
     all_seasons = [str(r[0]) for r in cur.fetchall() if str(r[0]).isdigit()]
     if not all_seasons:
-        all_seasons = ["2026", "2027", "2028", "2029", "2030"]
+        all_seasons = ["2026"]
 
     active_season = all_seasons[-1]
     prev_season = all_seasons[-2] if len(all_seasons) >= 2 else active_season
 
-    # 1. Buscar a data real mais atualizada do jogo (DADOS_CARREIRA.json, saves ou última partida)
+    # 1. Buscar a data real mais atualizada do jogo (DADOS_CARREIRA.json mais recente, saves ou última partida)
     career_date_obj = None
     try:
         import database
@@ -270,8 +270,16 @@ def evaluate_club_historical_context(save_id="carreira_ativa"):
         if c_dt:
             career_date_obj = c_dt
             cur_date = f"{c_dt.day:02d}/{c_dt.month:02d}/{c_dt.year}"
+            if str(c_dt.year) not in all_seasons and c_dt.year >= int(active_season):
+                all_seasons.append(str(c_dt.year))
+                prev_season = active_season
+                active_season = str(c_dt.year)
+            elif c_dt.year >= 2025:
+                active_season = str(c_dt.year)
     except Exception:
         pass
+
+    is_first_season = (len(all_seasons) <= 1)
 
     # Se não temos a data extraída do calendário do jogo pelo Live Editor, busca a última partida.
     # Mas se já temos a data do calendário do jogo (ex: Julho/Agosto sem jogos), NÃO sobrescreve por uma partida antiga!
@@ -312,30 +320,82 @@ def evaluate_club_historical_context(save_id="carreira_ativa"):
     except Exception:
         month_num = 1
 
-    # Janela de reunião da diretoria & patrocínios:
-    # - Janeiro/Fevereiro (Início de Temporada)
-    # - Julho e Agosto (Meio de Temporada • Permanece aberta até o fim de Agosto!)
-    # - Dezembro (Fim de Temporada)
-    if month_num in (1, 2):
+    # Verificar se há pendências de planejamento da virada de ano (TV não assinada ou contrato elegível a Recall/vago)
+    has_new_year_pending = False
+    if month_num == 1 and not is_first_season:
+        try:
+            cur.execute("SELECT 1 FROM club_tv_rights WHERE save_id = ? AND season_year = ? LIMIT 1", (save_id, active_season))
+            tv_done = bool(cur.fetchone())
+            cur.execute("SELECT COUNT(*) FROM club_sponsorships WHERE save_id = ? AND status = 'ACTIVE'", (save_id,))
+            active_sp_cnt = cur.fetchone()[0] or 0
+            cur.execute("""
+                SELECT 1 FROM club_sponsorships
+                WHERE save_id = ? AND status = 'ACTIVE'
+                  AND CAST(COALESCE(start_season, '2026') AS INTEGER) < CAST(? AS INTEGER)
+                  AND COALESCE(last_recall_season, '') != ?
+                LIMIT 1
+            """, (save_id, active_season, active_season))
+            has_recall_pending = bool(cur.fetchone())
+            has_new_year_pending = (not tv_done) or (active_sp_cnt < 3) or has_recall_pending
+        except Exception:
+            has_new_year_pending = True
+
+    # Janelas Oficiais de Reunião de Planejamento & Patrocínios (seguindo rigorosamente o calendário do app):
+    # - 1ª Temporada do Modo Carreira: Janeiro (mês 1) — Reunião de Planejamento Inicial
+    # - Meio de Temporada (todos os anos): Julho e Agosto (meses 7 e 8) — Avaliação de Desempenho & 2ª Parcela do Patrocínio
+    # - Fim de Temporada / Virada de Ano: Dezembro (mês 12) — e Janeiro se o planejamento do novo ano (TV/Recall/Patrocínios) ainda estiver pendente
+    if is_first_season and month_num == 1:
         window_state = "INICIO_TEMPORADA"
-        window_label = "Janela de Abertura & Pré-Temporada (Janeiro/Fevereiro)"
+        window_label = f"Reunião de Planejamento — Início da Carreira (Janeiro/{active_season})"
         window_open = True
     elif month_num in (7, 8):
+        mes_nome = "Agosto" if month_num == 8 else "Julho"
         window_state = "MEIO_TEMPORADA"
-        window_label = "Janela de Meio de Temporada & Revisão Semestral (Julho e Agosto • Aberto até 31/08)"
+        window_label = f"Reunião de Meio de Temporada & 2ª Parcela ({mes_nome}/{active_season} • Aberto Jul-Ago)"
         window_open = True
     elif month_num == 12:
         window_state = "FIM_TEMPORADA"
-        window_label = "Janela de Fim de Temporada (Dezembro - Avaliação de Metas & Virada de Ano)"
+        window_label = f"Reunião de Planejamento & Fim de Temporada (Dezembro/{active_season})"
+        window_open = True
+    elif month_num == 1 and has_new_year_pending:
+        window_state = "FIM_TEMPORADA"
+        window_label = f"Reunião de Planejamento & Virada de Temporada (Janeiro/{active_season} • Pendências de {active_season})"
         window_open = True
     else:
         window_state = "FORA_DE_EPOCA"
-        window_label = f"Período de Competições em Andamento (Mês {month_num:02d}/{active_season} • Mercado Blindado)"
+        prox_janela = "Julho/Agosto (2ª Parcela)" if month_num < 7 else "Dezembro (Planejamento)"
+        window_label = f"Competições em Andamento ({cur_date} • Próxima: {prox_janela})"
         window_open = False
 
     # Construir linha do tempo contínua de todas as temporadas (Memória Histórica)
     cur.execute("SELECT * FROM season_competitions WHERE save_id = ? ORDER BY season_year ASC, id ASC", (save_id,))
     all_comps = [dict(r) for r in cur.fetchall()]
+
+    # Também consultar standings e calendar_fixtures (essencial na 1ª temporada ou início de ano antes do 1º jogo!)
+    standings_comps_by_season = {}
+    try:
+        cur.execute("""
+            SELECT DISTINCT season_year, competition_name
+            FROM standings
+            WHERE save_id = ? AND competition_name IS NOT NULL AND competition_name != ''
+        """, (save_id,))
+        for r in cur.fetchall():
+            sy = str(r["season_year"])
+            standings_comps_by_season.setdefault(sy, []).append(str(r["competition_name"]))
+    except Exception:
+        pass
+
+    try:
+        cur.execute("""
+            SELECT DISTINCT season_year, competition_name
+            FROM calendar_fixtures
+            WHERE save_id = ? AND competition_name IS NOT NULL AND competition_name != ''
+        """, (save_id,))
+        for r in cur.fetchall():
+            sy = str(r["season_year"])
+            standings_comps_by_season.setdefault(sy, []).append(str(r["competition_name"]))
+    except Exception:
+        pass
 
     cur.execute("SELECT * FROM manager_awards WHERE save_id = ? ORDER BY season_year ASC, id ASC", (save_id,))
     all_awards = [dict(r) for r in cur.fetchall()]
@@ -364,25 +424,37 @@ def evaluate_club_historical_context(save_id="carreira_ativa"):
     is_defending_cup_champ = False
     prev_season_league_pos = "Campeão (1º)"
 
+    last_known_div = "D"
+    won_libertadores_career = any("libertadores" in t.lower() for t in all_career_titles)
+    won_intercontinental_career = any("intercontinental" in t.lower() or "mundial" in t.lower() for t in all_career_titles)
+    serie_a_titles_count = sum(1 for t in all_career_titles if "série a" in t.lower() or "brasileirão série a" in t.lower())
+
     for s_yr in all_seasons:
         s_comps = [c for c in all_comps if str(c["season_year"]) == s_yr]
         s_trophies = [a["title"] for a in all_awards if str(a["season_year"]) == s_yr and a.get("award_type") == "TROPHY"]
-        div_detected = "D"
-        for c in s_comps:
-            cn = c["competition_name"].lower()
-            if "série a" in cn or cn == "brasileirão":
+        div_detected = None
+        comp_names_for_yr = [c["competition_name"] for c in s_comps] + standings_comps_by_season.get(s_yr, [])
+        for raw_cn in comp_names_for_yr:
+            cn = str(raw_cn or "").lower()
+            if "série a" in cn or "serie a" in cn or cn == "brasileirão":
                 div_detected = "A"
-            elif "série b" in cn and div_detected not in ("A",):
+            elif ("série b" in cn or "serie b" in cn) and div_detected not in ("A",):
                 div_detected = "B"
-            elif "série c" in cn and div_detected not in ("A", "B"):
+            elif ("série c" in cn or "serie c" in cn) and div_detected not in ("A", "B"):
                 div_detected = "C"
-            elif "série d" in cn and div_detected not in ("A", "B", "C"):
+            elif ("série d" in cn or "serie d" in cn) and div_detected not in ("A", "B", "C"):
                 div_detected = "D"
             if s_yr in (active_season, prev_season):
                 if "libertadores" in cn:
                     playing_libertadores = True
-                elif "sul-americana" in cn:
+                elif "sul-americana" in cn or "sulamericana" in cn:
                     playing_sulamericana = True
+
+        # Se o novo ano (ex: Janeiro/2031) ainda não tem partidas/competições gravadas, herda a divisão da temporada anterior!
+        if div_detected is None:
+            div_detected = last_known_div
+        else:
+            last_known_div = div_detected
 
         if div_detected == "A":
             seasons_in_a += 1
@@ -394,10 +466,16 @@ def evaluate_club_historical_context(save_id="carreira_ativa"):
                 cn = c["competition_name"].lower()
                 if "série a" in cn:
                     prev_season_league_pos = c["final_position"]
-                    if c["status"] == "CAMPEÃO" or "campeão" in c["final_position"].lower() and "vice" not in c["final_position"].lower():
+                    if c["status"] == "CAMPEÃO" or ("campeão" in str(c.get("final_position") or "").lower() and "vice" not in str(c.get("final_position") or "").lower()):
                         is_defending_serie_a_champ = True
-                if "copa do brasil" in cn and c["status"] == "CAMPEÃO":
+                if "copa do brasil" in cn and (c["status"] == "CAMPEÃO" or "campeão" in str(c.get("final_position") or "").lower()):
                     is_defending_cup_champ = True
+            if any("série a" in t.lower() for t in prev_season_titles):
+                is_defending_serie_a_champ = True
+            if any("copa do brasil" in t.lower() for t in prev_season_titles):
+                is_defending_cup_champ = True
+            if any("libertadores" in t.lower() for t in prev_season_titles):
+                playing_libertadores = True
 
         f_row = fin_by_season.get(s_yr, {})
         tr_row = transfers_by_season.get(s_yr, {"sales": 0.0, "spend": 0.0})
@@ -428,9 +506,16 @@ def evaluate_club_historical_context(save_id="carreira_ativa"):
         elif any(k in t_lower for k in ["athletico", "fortaleza", "bragantino", "vasco", "vitória", "vitoria"]):
             tier_num = 2
         else:
-            # Regra Contínua para clube emergente (ex: Madureira):
-            # Começa no Tier 3 ao subir, mas se foi Campeão da Série A no ano anterior ou tem títulos nacionais + Libertadores, sobe para o Tier 2!
-            if is_defending_serie_a_champ or (seasons_in_a >= 2 and len(all_career_titles) >= 4):
+            # Progressão Contínua por Mérito Histórico Acumulado (nunca zera a cada temporada!):
+            # - Tier 0 (Super-Elite): Campeão Mundial/Intercontinental + Libertadores, ou Bicampeão Série A + Libertadores
+            # - Tier 1 (Gigantes): Campeão da Libertadores, ou Bicampeão da Série A, ou Série A + Copa do Brasil
+            # - Tier 2 (Consolidados): Campeão da Série A ou >= 2 anos na Série A com >= 4 títulos
+            # - Tier 3 (Emergentes): Recém-chegado à Série A
+            if (won_intercontinental_career and won_libertadores_career) or (serie_a_titles_count >= 2 and won_libertadores_career):
+                tier_num = 0
+            elif won_libertadores_career or serie_a_titles_count >= 2 or (is_defending_serie_a_champ and is_defending_cup_champ):
+                tier_num = 1
+            elif is_defending_serie_a_champ or (seasons_in_a >= 2 and len(all_career_titles) >= 4):
                 tier_num = 2
             else:
                 tier_num = 3
@@ -460,12 +545,18 @@ def evaluate_club_historical_context(save_id="carreira_ativa"):
 
     tier_cfg = TIER_FINANCIAL_MATRIX.get(current_division, TIER_FINANCIAL_MATRIX["A"]).get(tier_num, TIER_FINANCIAL_MATRIX["A"][3])
 
-    # Multiplicador de Exposição de Marca pelos feitos do ano anterior (Continuidade Histórica!)
+    # Multiplicador de Exposição de Marca pelos feitos acumulados e da temporada anterior (Continuidade Histórica!)
     exposure_mult = 1.0
     exposure_reasons = [f"Base {tier_cfg['label']}"]
+    if won_intercontinental_career or any("intercontinental" in t.lower() or "mundial" in t.lower() for t in prev_season_titles):
+        exposure_mult += 0.40
+        exposure_reasons.append(f"+40% Campeão da Copa Intercontinental / Mundial")
+    if won_libertadores_career or any("libertadores" in t.lower() for t in prev_season_titles):
+        exposure_mult += 0.35
+        exposure_reasons.append(f"+35% Campeão da CONMEBOL Libertadores")
     if is_defending_serie_a_champ:
         exposure_mult += 0.35
-        exposure_reasons.append("+35% Atual Campeão do Brasileirão Série A (2029)")
+        exposure_reasons.append(f"+35% Atual Campeão do Brasileirão Série A ({prev_season})")
     if is_defending_cup_champ or any("copa do brasil" in t.lower() for t in all_career_titles):
         exposure_mult += 0.15
         exposure_reasons.append("+15% Campeão Recente da Copa do Brasil")
@@ -475,9 +566,9 @@ def evaluate_club_historical_context(save_id="carreira_ativa"):
     elif playing_sulamericana:
         exposure_mult += 0.12
         exposure_reasons.append("+12% Vitrine CONMEBOL Sul-Americana")
-    if any("supercopa" in t.lower() or "carioc" in t.lower() for t in all_career_titles[-3:]):
+    if any(k in t.lower() for t in all_career_titles[-3:] for k in ("supercopa", "carioc", "pernambucan", "paulist", "mineir", "gaúch", "gauch", "baian", "cearens", "paranaens", "catarinens", "goian", "nordeste", "estadual")):
         exposure_mult += 0.10
-        exposure_reasons.append("+10% Campeão Estadual / Supercopa Recente")
+        exposure_reasons.append("+10% Campeão Estadual / Regional / Supercopa Recente")
 
     # Calcular Aproveitamento Geral do Técnico para Reuniões com a Diretoria
     cur.execute("""
@@ -516,6 +607,7 @@ def evaluate_club_historical_context(save_id="carreira_ativa"):
         "prev_season": prev_season,
         "in_game_date": cur_date,
         "month_num": month_num,
+        "is_first_season": is_first_season,
         "window_state": window_state,
         "window_label": window_label,
         "window_open": window_open,
@@ -732,49 +824,89 @@ def get_tv_rights_status(save_id="carreira_ativa"):
         return {"signed": True, "contract": dict(existing), "offers": []}
 
     base_tv = float(ctx["tier_config"]["tv_base"])
-    # 40% Fixo, 30% Apelo/Torcida, 30% Desempenho do Ano Anterior (Histórico Contínuo!)
+    div = str(ctx.get("division") or "C").upper()
+
+    # 45% Fixo, 25% Apelo/Torcida, 30% Desempenho do Ano Anterior
     fixed_part = round((base_tv * 0.45) / 10000.0) * 10000.0
     fan_part = round((base_tv * 0.25 * min(ctx["exposure_multiplier"], 1.35)) / 10000.0) * 10000.0
     perf_mult = 1.40 if ctx["is_defending_serie_a_champ"] else (1.20 if len(ctx["prev_season_titles"]) > 0 else 1.0)
     perf_part = round((base_tv * 0.30 * perf_mult) / 10000.0) * 10000.0
-
     total_ref = fixed_part + fan_part + perf_part
 
-    offers = [
-        {
-            "broadcaster_id": "globo_premiere",
-            "broadcaster_name": "Grupo Globo (TV Aberta + SporTV + Premiere)",
-            "broadcaster_channel": "TV Aberta & Pay-Per-View Nacional",
-            "badge": "MAIOR COTA FIXA GARANTIDA",
-            "base_quota": fixed_part,
-            "fan_appeal_bonus": fan_part,
-            "prev_season_bonus": perf_part,
-            "total_quota": total_ref,
-            "description": f"Cota integral de transmissão calculada sobre a campanha histórica de {ctx['prev_season']} ({ctx['prev_season_league_pos']}). Creditada 100% à vista em Janeiro."
-        },
-        {
-            "broadcaster_id": "cazetv_livemode",
-            "broadcaster_name": "CazéTV & LiveMode (YouTube / Streaming Aberto)",
-            "broadcaster_channel": "Streaming Digital & Engajamento Jovem",
-            "badge": "BÔNUS DE ENGAJAMENTO & VITRINE",
-            "base_quota": round(fixed_part * 0.95),
-            "fan_appeal_bonus": round(fan_part * 1.15),
-            "prev_season_bonus": round(perf_part * 1.05),
-            "total_quota": round((fixed_part * 0.95 + fan_part * 1.15 + perf_part * 1.05) / 10000.0) * 10000.0,
-            "description": "Transmissão multiplataforma com alta exposição para patrocinadores de camisa e bônus de audiência digital."
-        },
-        {
-            "broadcaster_id": "prime_video",
-            "broadcaster_name": "Amazon Prime Video & Pacote Internacional",
-            "broadcaster_channel": "Streaming Global & Copas",
-            "badge": "VITRINE SUL-AMERICANA",
-            "base_quota": round(fixed_part * 1.02),
-            "fan_appeal_bonus": fan_part,
-            "prev_season_bonus": round(perf_part * 1.08),
-            "total_quota": round((fixed_part * 1.02 + fan_part + perf_part * 1.08) / 10000.0) * 10000.0,
-            "description": "Acordo premium valorizando clubes classificados para torneios continentais e fases agudas da Copa do Brasil."
-        }
-    ]
+    def _round10k(val):
+        return max(50000.0, round(float(val) / 10000.0) * 10000.0)
+
+    xsport_offer = {
+        "broadcaster_id": "xsport_tv",
+        "broadcaster_name": "XSport (Transmissão Regional / Básica)",
+        "broadcaster_channel": "Canal Esportivo Básico & Streaming Regional",
+        "badge": "PACOTE BÁSICO / ENTRADA",
+        "base_quota": _round10k(fixed_part * 0.72),
+        "fan_appeal_bonus": _round10k(fan_part * 0.70),
+        "prev_season_bonus": _round10k(perf_part * 0.70),
+        "total_quota": _round10k(total_ref * (0.85 if div == "D" else 0.72)),
+        "description": f"Contrato de entrada da XSport para a Série {div}: cota básica garantida à vista no início da temporada."
+    }
+
+    prime_offer = {
+        "broadcaster_id": "prime_video",
+        "broadcaster_name": "Amazon Prime Video" + (" & Pacote Internacional" if div == "A" else f" (Streaming Série {div})"),
+        "broadcaster_channel": "Streaming Global & Copas" if div == "A" else "Streaming Nacional sob Demanda",
+        "badge": "VITRINE SUL-AMERICANA" if div == "A" else "STREAMING NACIONAL",
+        "base_quota": _round10k(fixed_part * (1.02 if div == "A" else 0.96)),
+        "fan_appeal_bonus": fan_part,
+        "prev_season_bonus": _round10k(perf_part * (1.08 if div == "A" else 1.0)),
+        "total_quota": _round10k(total_ref * (1.04 if div == "A" else (0.94 if div == "B" else 0.98))),
+        "description": (
+            "Acordo premium valorizando clubes classificados para torneios continentais e fases agudas da Copa do Brasil."
+            if div == "A"
+            else f"Transmissão nacional via streaming para a Série {div}, com pagamento integral à vista."
+        )
+    }
+
+    caze_mult = 1.02 if div == "A" else (0.98 if div == "B" else 0.88)
+    caze_offer = {
+        "broadcaster_id": "cazetv_livemode",
+        "broadcaster_name": "CazéTV & LiveMode (YouTube)" if div in ("A", "B") else "CazéTV (YouTube • Série C)",
+        "broadcaster_channel": "Streaming Digital & Engajamento Jovem",
+        "badge": "BÔNUS DE ENGAJAMENTO & VITRINE" if div in ("A", "B") else "ALCANCE DIGITAL (SÉRIE C)",
+        "base_quota": _round10k(fixed_part * caze_mult * 0.92),
+        "fan_appeal_bonus": _round10k(fan_part * caze_mult * 1.15),
+        "prev_season_bonus": _round10k(perf_part * caze_mult),
+        "total_quota": _round10k(total_ref * caze_mult),
+        "description": (
+            "Transmissão multiplataforma com alta exposição para patrocinadores de camisa e bônus de audiência digital."
+            if div in ("A", "B")
+            else "Pacote especial da CazéTV para clubes de massa da Série C com valor enxuto e forte exposição digital."
+        )
+    }
+
+    globo_offer = {
+        "broadcaster_id": "globo_premiere",
+        "broadcaster_name": "Grupo Globo (TV Aberta + SporTV + Premiere)" if div == "A" else "Grupo Globo (SporTV + Premiere • Série B)",
+        "broadcaster_channel": "TV Aberta & Pay-Per-View Nacional" if div == "A" else "TV Fechada & Pay-Per-View Nacional",
+        "badge": "MAIOR COTA FIXA GARANTIDA",
+        "base_quota": fixed_part,
+        "fan_appeal_bonus": fan_part,
+        "prev_season_bonus": perf_part,
+        "total_quota": _round10k(total_ref),
+        "description": f"Cota integral de transmissão da Série {div} creditada 100% à vista no início da temporada."
+    }
+
+    # Filtrar emissoras realisticamente conforme a divisão atual do clube:
+    # - Série D: apenas XSport (mais básica/barata)
+    # - Série C: XSport (básica), CazéTV (valor mais baixo Série C) e Amazon Prime Video (sem Globo)
+    # - Série B: Grupo Globo (valores Série B), CazéTV e Amazon Prime Video
+    # - Série A: Grupo Globo (valores Série A), CazéTV e Amazon Prime Video
+    if div == "D":
+        offers = [xsport_offer]
+    elif div == "C":
+        offers = [xsport_offer, caze_offer, prime_offer]
+    elif div == "B":
+        offers = [globo_offer, caze_offer, prime_offer]
+    else:
+        offers = [globo_offer, caze_offer, prime_offer]
+
     return {"signed": False, "contract": None, "offers": offers}
 
 
@@ -1003,6 +1135,38 @@ end
     return deployed_paths[0] if deployed_paths else "APLICAR_VERBA_DIRETORIA.lua", deployed_paths, lua_code
 
 
+def deploy_accumulated_season_budget_script(save_id="carreira_ativa"):
+    """
+    Acumula TODOS os contratos imediatos assinados na temporada ativa
+    (1ª parcela dos patrocínios de uniforme + Cota de TV) em UM ÚNICO script
+    APLICAR_VERBA_DIRETORIA.lua para que o usuário execute o F9 apenas 1 vez!
+    """
+    ensure_sponsorship_tables()
+    ctx = evaluate_club_historical_context(save_id)
+    s_year = str(ctx["active_season"])
+    active_deals = get_active_sponsorships(save_id)
+    tv_state = get_tv_rights_status(save_id)
+
+    parts_desc = []
+    total_immediate = 0.0
+    for d in active_deals:
+        if d.get("status") == "ACTIVE":
+            amt = float(d.get("upfront_amount") or 0.0)
+            total_immediate += amt
+            parts_desc.append(f"{d['brand_name']} (${amt:,.0f})")
+
+    if tv_state.get("signed") and tv_state.get("contract"):
+        tv_c = tv_state["contract"]
+        tv_amt = float(tv_c.get("total_quota") or 0.0)
+        total_immediate += tv_amt
+        parts_desc.append(f"TV {tv_c['broadcaster_name']} (${tv_amt:,.0f})")
+
+    ev_title = f"Pacote Acumulado {s_year}: " + (" + ".join(parts_desc) if parts_desc else "Contratos")
+    ref_key = f"PACOTE_INICIAL_{s_year}_{int(round(total_immediate))}"
+    script_file, all_deployed, lua_code = deploy_lua_budget_script(save_id, total_immediate, ev_title, ref_key)
+    return total_immediate, script_file, all_deployed, lua_code
+
+
 def _credit_budget_in_db(save_id, season_year, amount_delta, category="SPONSOR"):
     """
     Atualiza de forma contínua o orçamento de transferências e a receita correspondente
@@ -1181,24 +1345,26 @@ def sign_sponsorship_contract(save_id, payload):
     ev_title = f"Assinatura {SLOT_SHARES[slot_type]['name']}: {prop['brand_name']} (1ª Parcela À Vista)"
     ev_desc = f"Contrato {s_year}-{end_season} firmado com {prop['brand_name']}. {buyout_note}".strip()
 
-    script_file, all_deployed, lua_code = deploy_lua_budget_script(save_id, net_cash_injected, ev_title, ref_key)
-
     cur.execute("""
         INSERT INTO board_financial_events (
             save_id, season_year, in_game_date, event_type, reference_key,
             title, description, amount, status, script_path
-        ) VALUES (?, ?, ?, 'SPONSOR_UPFRONT', ?, ?, ?, ?, 'SCRIPT_READY', ?)
-    """, (save_id, s_year, in_game_date, ref_key, ev_title, ev_desc, net_cash_injected, script_file))
+        ) VALUES (?, ?, ?, 'SPONSOR_UPFRONT', ?, ?, ?, ?, 'SCRIPT_READY', 'APLICAR_VERBA_DIRETORIA.lua')
+    """, (save_id, s_year, in_game_date, ref_key, ev_title, ev_desc, net_cash_injected))
 
     conn.commit()
     conn.close()
 
     _credit_budget_in_db(save_id, s_year, net_cash_injected, category="SPONSOR")
 
+    # Gera UM ÚNICO script Lua acumulado somando todos os patrocínios imediatos + Cota de TV já assinados!
+    total_acc, script_file, all_deployed, lua_code = deploy_accumulated_season_budget_script(save_id)
+
     return {
         "status": "success",
-        "message": f"Contrato assinado com {prop['brand_name']}! Aporte líquido de $ {net_cash_injected:,.0f} liberado e script APLICAR_VERBA_DIRETORIA.lua atualizado no Live Editor.",
+        "message": f"Contrato assinado com {prop['brand_name']} (+$ {net_cash_injected:,.0f})! Script único F9 atualizado com o TOTAL ACUMULADO de +$ {total_acc:,.0f} — termine de assinar os demais e rode o F9 uma única vez.",
         "amount_injected": net_cash_injected,
+        "accumulated_total": total_acc,
         "buyout_note": buyout_note,
         "script_path": script_file,
         "lua_code": lua_code
@@ -1229,12 +1395,12 @@ def trigger_midseason_or_recall(save_id, sponsorship_id, action_type="MIDSEASON"
             conn.close()
             return {"status": "error", "message": "A 2ª parcela semestral deste contrato já foi liberada nesta temporada!"}
 
-        # Trava Estrita de Calendário: A 2ª parcela só pode ser liberada a partir de Julho (mês 7)
-        if ctx.get("month_num", 1) < 7:
+        # Trava Estrita de Calendário: A 2ª parcela só pode ser liberada na janela de Meio de Temporada (Julho e Agosto)
+        if ctx.get("month_num", 1) not in (7, 8):
             conn.close()
             return {
                 "status": "error",
-                "message": f"Liberação bloqueada pela governança! A data atual do save é {ctx['in_game_date']} (Mês {ctx['month_num']:02d}). A 2ª parcela semestral só pode ser liberada na Janela do Meio de Ano a partir de 01/07/{s_year}, mediante a avaliação semestral das metas esportivas da temporada."
+                "message": f"Liberação bloqueada pela governança! A data atual do save é {ctx['in_game_date']} (Mês {ctx['month_num']:02d}). A 2ª parcela semestral só pode ser liberada na Reunião de Meio de Temporada (Julho e Agosto), mediante avaliação do desempenho da equipe."
             }
 
         amount = float(deal["midseason_bonus_amount"])
@@ -1243,16 +1409,17 @@ def trigger_midseason_or_recall(save_id, sponsorship_id, action_type="MIDSEASON"
         ev_title = f"2ª Parcela Semestral (Metas em Dia): {deal['brand_name']}"
         ev_desc = f"Diretoria e {deal['brand_name']} aprovaram o encaminhamento das metas esportivas ({deal['goal_description']})."
     else:
-        # Recall de Janeiro (2º ano de contrato vigente)
+        # Recall / Planejamento Anual (Dezembro no fim da temporada, ou Janeiro na 1ª temporada)
         if str(deal.get("last_recall_season")) == str(s_year):
             conn.close()
             return {"status": "error", "message": f"O Recall e reajuste anual de {s_year} já foi aplicado para {deal['brand_name']}!"}
 
-        if ctx.get("month_num", 1) not in (1, 2, 12):
+        is_planning_window = ctx.get("window_state") in ("FIM_TEMPORADA", "INICIO_TEMPORADA")
+        if not is_planning_window:
             conn.close()
             return {
                 "status": "error",
-                "message": f"Recall anual bloqueado! A data atual do save é {ctx['in_game_date']}. O reajuste anual só pode ser aplicado nas Janelas Oficiais de Virada/Pré-Temporada (Dezembro a Fevereiro)."
+                "message": f"Recall anual bloqueado! A data atual do save é {ctx['in_game_date']}. O planejamento anual e reajuste de patrocínios ocorre na janela de planejamento (Dezembro / Virada de Temporada)."
             }
 
         boost_pct = 0.45 if ctx["is_defending_serie_a_champ"] else (0.30 if len(ctx["prev_season_titles"]) > 0 else 0.20)
@@ -1308,10 +1475,10 @@ def trigger_all_midseason_installments(save_id="carreira_ativa"):
     ctx = evaluate_club_historical_context(save_id)
     s_year = ctx["active_season"]
 
-    if ctx.get("month_num", 1) < 7:
+    if ctx.get("month_num", 1) not in (7, 8):
         return {
             "status": "error",
-            "message": f"Liberação bloqueada pela governança! A data atual do save é {ctx['in_game_date']} (Mês {ctx['month_num']:02d}). A 2ª parcela semestral só pode ser liberada na Janela do Meio de Ano a partir de 01/07/{s_year}."
+            "message": f"Liberação bloqueada pela governança! A data atual do save é {ctx['in_game_date']} (Mês {ctx['month_num']:02d}). A 2ª parcela semestral só pode ser liberada na Janela de Meio de Temporada (Julho e Agosto)."
         }
 
     conn = get_db()
@@ -1430,22 +1597,25 @@ def sign_tv_rights_contract(save_id, broadcaster_id):
     ev_desc = offer["description"]
     amount = float(offer["total_quota"])
 
-    script_file, _, lua_code = deploy_lua_budget_script(save_id, amount, ev_title, ref_key)
     cur.execute("""
         INSERT OR REPLACE INTO board_financial_events (
             save_id, season_year, in_game_date, event_type, reference_key,
             title, description, amount, status, script_path
-        ) VALUES (?, ?, ?, 'TV_QUOTA', ?, ?, ?, ?, 'SCRIPT_READY', ?)
-    """, (save_id, s_year, ctx["in_game_date"], ref_key, ev_title, ev_desc, amount, script_file))
+        ) VALUES (?, ?, ?, 'TV_QUOTA', ?, ?, ?, ?, 'SCRIPT_READY', 'APLICAR_VERBA_DIRETORIA.lua')
+    """, (save_id, s_year, ctx["in_game_date"], ref_key, ev_title, ev_desc, amount))
 
     conn.commit()
     conn.close()
     _credit_budget_in_db(save_id, s_year, amount, category="TV")
 
+    # Gera UM ÚNICO script Lua acumulado somando Patrocínios (1ª parcela) + Cota de TV!
+    total_acc, script_file, _, lua_code = deploy_accumulated_season_budget_script(save_id)
+
     return {
         "status": "success",
-        "message": f"Acordo de Transmissão fechado com {offer['broadcaster_name']}! Cota de $ {amount:,.0f} liberada no caixa e script pronto para o F9.",
+        "message": f"Acordo de TV fechado com {offer['broadcaster_name']} (+$ {amount:,.0f})! Script único F9 atualizado com o TOTAL ACUMULADO de +$ {total_acc:,.0f} — rode o F9 uma única vez!",
         "amount_injected": amount,
+        "accumulated_total": total_acc,
         "script_path": script_file,
         "lua_code": lua_code
     }
@@ -1660,22 +1830,27 @@ def get_full_sponsorship_dashboard(save_id="carreira_ativa", allow_negotiation=F
         active_slot = next((d for d in active_deals if d["slot_type"] == slot_key), None)
         can_recall = False
         if active_slot and str(active_slot.get("start_season")) < str(ctx["active_season"]) and str(active_slot.get("last_recall_season")) != str(ctx["active_season"]):
-            if ctx.get("month_num", 1) in (1, 2, 12):
+            if ctx.get("window_state") in ("FIM_TEMPORADA", "INICIO_TEMPORADA"):
                 can_recall = True
 
-        # Se há contrato ativo, o contrato fica 100% BLINDADO fora de janela ou se o usuário não pediu para abrir negociação.
-        # Propostas concorrentes para quebra de contrato (Mesa de Rescisão / Buyout) SÓ são geradas se:
-        # 1. A Janela de Deliberações estiver aberta (Julho/Agosto no meio do ano ou Dezembro/Janeiro/Fevereiro); E
-        # 2. O usuário deliberadamente acionou a mesa de rescisão (allow_negotiation == True).
-        # Fora de janela oficial ou sem autorização, o retorno de propostas é ESTRITAMENTE VAZIO ([]).
+        # Regra oficial:
+        # - Espaço VAGO: gera as 3 propostas para assinatura.
+        # - Contrato ATIVO: fica 100% travado durante a temporada (nunca abre rescisão logo após assinar!).
+        # - SOMENTE no Fim de Temporada (Dezembro ou virada de ano p/ contratos de temporada anterior),
+        #   o clube pode abrir a Mesa de Rescisão se pedir explicitamente (allow_negotiation=True) para avaliar propostas melhores.
         is_active = bool(active_slot and active_slot.get("status") == "ACTIVE")
+        can_year_end_rescission = bool(
+            is_active
+            and ctx.get("window_state") == "FIM_TEMPORADA"
+            and (ctx.get("month_num", 1) == 12 or str(active_slot.get("start_season")) < str(ctx["active_season"]))
+        )
         if is_active:
-            if not ctx.get("window_open", False) or not allow_negotiation:
-                slot_proposals = []
-                is_locked = True
-            else:
+            if can_year_end_rescission and allow_negotiation:
                 slot_proposals = generate_slot_proposals(save_id, slot_key)
                 is_locked = False
+            else:
+                slot_proposals = []
+                is_locked = True
         else:
             # Espaço vago: gera as 3 propostas normais da categoria
             slot_proposals = generate_slot_proposals(save_id, slot_key)
@@ -1692,6 +1867,7 @@ def get_full_sponsorship_dashboard(save_id="carreira_ativa", allow_negotiation=F
             "slot_name": SLOT_SHARES[slot_key]["name"],
             "active_contract": active_slot,
             "is_contract_locked": is_locked,
+            "can_open_year_end_rescission": can_year_end_rescission,
             "can_recall_january": can_recall,
             "can_claim_midseason": can_claim_mid,
             "midseason_target_date": f"01/07/{ctx['active_season']}",
@@ -1739,30 +1915,59 @@ def get_full_sponsorship_dashboard(save_id="carreira_ativa", allow_negotiation=F
     prev_titles_str = ", ".join(ctx["prev_season_titles"]) if ctx["prev_season_titles"] else f"a campanha de {ctx['prev_season']} ({ctx['prev_season_league_pos']})"
     if ctx["window_state"] == "INICIO_TEMPORADA":
         board_greeting = (
-            f"\"Professor, bem-vindo à Reunião Magna de Abertura da Temporada {ctx['active_season']}! "
-            f"Nossa auditoria contínua preservou todo o seu histórico desde {ctx['historical_timeline'][0]['season_year']}: "
-            f"graças a {prev_titles_str}, o {ctx['team_name']} atingiu o {ctx['tier_label']} com multiplicador comercial de {ctx['exposure_multiplier']}x. "
-            f"Temos na mesa as propostas oficiais para os 3 espaços do uniforme e a Cota de Transmissão de TV para injetar agora no caixa de verão!\""
+            f"\"Professor, bem-vindo à Reunião de Planejamento Inicial da Carreira ({ctx['in_game_date']})! "
+            f"O {ctx['team_name']} inicia sua jornada no {ctx['tier_label']} com multiplicador comercial de {ctx['exposure_multiplier']}x. "
+            f"Temos na mesa as propostas oficiais para os 3 espaços do uniforme e a Cota de Transmissão de TV para estruturar o orçamento da 1ª temporada!\""
         )
     elif ctx["window_state"] == "MEIO_TEMPORADA":
         board_greeting = (
-            f"\"Professor, convocamos a Reunião Semestral de Inverno ({ctx['in_game_date']}). "
-            f"Analisamos como as coisas estão se encaminhando na temporada {ctx['active_season']}: "
-            f"os patrocinadores atuais estão prontos para liberar a 2ª parcela semestral de $ {total_midseason_pending:,.0f} mediante avaliação das metas.\""
+            f"\"Professor, convocamos a Reunião de Meio de Temporada ({ctx['in_game_date']} • Julho/Agosto). "
+            f"Estamos avaliando o andamento das metas esportivas de {ctx['active_season']}: "
+            f"os patrocinadores atuais estão prontos para liberar a 2ª parcela semestral de $ {total_midseason_pending:,.0f} mediante aprovação do desempenho.\""
+        )
+    elif ctx["window_state"] == "FIM_TEMPORADA":
+        board_greeting = (
+            f"\"Professor, chegamos à Reunião de Planejamento & Fim de Temporada (Dezembro • {ctx['in_game_date']})! "
+            f"Com o encerramento do ano esportivo de {ctx['active_season']}, a janela de planejamento está ABERTA para balanço geral, "
+            f"reajustes/renovações de patrocínio e definição do orçamento para a temporada {int(ctx['active_season']) + 1} "
+            f"(premiações acumuladas: $ {total_prizes_accumulated_2031:,.0f}).\""
         )
     else:
-        board_greeting = (
-            f"\"O Conselho Deliberativo informa que a janela ordinária de deliberações comerciais encontra-se encerrada na data atual ({ctx['in_game_date']}). "
-            f"As verbas de início de ano (1ª parcela e TV) já foram integradas no orçamento pelo jogo. "
-            f"O próximo aporte financeiro programado é a 2ª Parcela Semestral de Meio de Ano (prevista para 01/07/{ctx['active_season']} no valor total de $ {total_midseason_pending:,.0f}). "
-            f"As premiações esportivas conquistadas em {ctx['active_season']} estão sendo retidas e somadas internamente (Total: $ {total_prizes_accumulated_2031:,.0f}) para compor o orçamento inicial da temporada {int(ctx['active_season']) + 1}.\""
+        prox_texto = (
+            f"O próximo compromisso oficial é a Reunião de Meio de Temporada em Julho/Agosto (liberação da 2ª parcela de $ {total_midseason_pending:,.0f})."
+            if ctx.get("month_num", 1) < 7
+            else f"O próximo compromisso oficial é a Reunião de Planejamento de Fim de Temporada em Dezembro/{ctx['active_season']}."
         )
+        board_greeting = (
+            f"\"O Conselho Deliberativo informa que estamos em período de competições na data atual ({ctx['in_game_date']}). "
+            f"{prox_texto} "
+            f"As premiações esportivas conquistadas em {ctx['active_season']} estão sendo somadas internamente (Total: $ {total_prizes_accumulated_2031:,.0f}) para compor o orçamento da temporada {int(ctx['active_season']) + 1}.\""
+        )
+
+    # Resumo Financeiro Explícito dos Contratos Assinados (Imediato Agora vs 2ª Parcela Metade do Ano)
+    sponsors_upfront_total = sum(float(d.get("upfront_amount") or 0.0) for d in active_deals if d.get("status") == "ACTIVE")
+    sponsors_midseason_total = sum(float(d.get("midseason_bonus_amount") or 0.0) for d in active_deals if d.get("status") == "ACTIVE")
+    sponsors_midseason_paid = sum(float(d.get("midseason_bonus_amount") or 0.0) for d in active_deals if d.get("status") == "ACTIVE" and int(d.get("midseason_paid") or 0) == 1)
+    tv_immediate_total = float(tv_status["contract"].get("total_quota") or 0.0) if (tv_status.get("signed") and tv_status.get("contract")) else 0.0
+    total_immediate_now = sponsors_upfront_total + tv_immediate_total
+    total_annual_contracted = total_immediate_now + sponsors_midseason_total
 
     return {
         "context": ctx,
-        "allow_negotiation": allow_negotiation,
+        "allow_negotiation": False,
         "board_greeting": board_greeting,
         "governance_goals": get_board_governance_goals(save_id),
+        "financial_summary": {
+            "sponsors_upfront": round(sponsors_upfront_total, 2),
+            "tv_immediate": round(tv_immediate_total, 2),
+            "total_immediate_now": round(total_immediate_now, 2),
+            "midseason_total": round(sponsors_midseason_total, 2),
+            "midseason_pending": round(total_midseason_pending, 2),
+            "midseason_paid": round(sponsors_midseason_paid, 2),
+            "total_annual": round(total_annual_contracted, 2),
+            "active_sponsors_count": len(active_deals),
+            "tv_signed": bool(tv_status.get("signed")),
+        },
         "slots": slots_data,
         "tv_rights": tv_status,
         "claimable_prizes": prizes,

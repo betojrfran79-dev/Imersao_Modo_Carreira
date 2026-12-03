@@ -77,36 +77,10 @@ local function IdentifyCompetitionStage(comp_obj_id, total_clubes, teams_list, m
 
     -- 1. Confronto Eliminatório (Mata-Mata de 2 times)
     if total_clubes == 2 then
-        local opp = ''
-        for _, tname in ipairs(teams_list) do
-            if not tname:lower():find('portuguesa') then
-                opp = tname
-                break
-            end
+        if raw_name ~= '' and not raw_name:find('^COBJ') and not raw_name:find('^cobj') then
+            return 'MATA_MATA', raw_name, 'Mata-Mata'
         end
-        if opp == '' then opp = 'Adversário' end
-        local opp_lower = opp:lower()
-        
-        -- Classificação inteligente por contexto do adversário
-        local rj_teams = {'flamengo', 'vasco', 'botafogo', 'fluminense', 'bangu', 'boavista', 'madureira', 'maric', 'nova igua', 'sampaio corr', 'volta redonda', 'audax', 'cabofriense', 'american'}
-        local is_rj = false
-        for _, rjt in ipairs(rj_teams) do
-            if opp_lower:find(rjt) then is_rj = true; break; end
-        end
-        if is_rj then
-            return 'MATA_MATA', 'Cariocão', 'Mata-Mata'
-        end
-        
-        local ss_teams = {'figueirense', 'coritiba', 'itabirito', 'juventude', 'portuguesa', 'novo hamburgo', 'crici', 'chapeco', 'avai', 'avaí'}
-        local is_ss = false
-        for _, sst in ipairs(ss_teams) do
-            if opp_lower:find(sst) then is_ss = true; break; end
-        end
-        if is_ss then
-            return 'MATA_MATA', 'Copa Sul-Sudeste', 'Mata-Mata'
-        end
-        
-        return 'MATA_MATA', 'Copa do Brasil', 'Mata-Mata'
+        return 'MATA_MATA', 'Copa / Mata-Mata', 'Mata-Mata'
     end
 
     -- 2. Pool Geral de Cadastro de Torneios (Copa do Brasil master pool > 20 times)
@@ -1435,7 +1409,7 @@ function ExtractAndSyncFullCareer(is_silent)
                             end
                         end)
 
-                        if (user_team_id > 0 and team_id == user_team_id) or (team_name:lower():find("madureira") ~= nil) then
+                        if user_team_id > 0 and team_id == user_team_id then
                             user_comps[comp_obj_id] = comp_name
                         end
 
@@ -1466,7 +1440,7 @@ function ExtractAndSyncFullCareer(is_silent)
                             goals_for = gp,
                             goals_against = gc,
                             goal_diff = sg,
-                            is_user = (team_id == user_team_id or (team_name:lower():find("madureira") ~= nil))
+                            is_user = (user_team_id > 0 and team_id == user_team_id)
                         })
                     end
                 end

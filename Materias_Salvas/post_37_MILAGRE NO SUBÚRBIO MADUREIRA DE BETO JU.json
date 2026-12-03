@@ -1,0 +1,20 @@
+{
+  "id": 37,
+  "save_id": "carreira_ativa",
+  "season_year": "2026",
+  "post_type": "tweet_and_news",
+  "author_name": "Jorge Iggor",
+  "author_handle": "@jorgeiggor",
+  "author_avatar": "/assets/avatars/Jorge_iggor.jpg",
+  "author_role": "",
+  "headline": "MILAGRE NO SUBÚRBIO: MADUREIRA DE BETO JUNIOR REAGE E EMPATA COM O PALMEIRAS",
+  "content": "É A FORÇA DO SUBÚRBIO! O Madureira de Beto Junior parecia derrotado perdendo de 2 a 0 pro Palmeiras nessas quartas da Copa do Brasil, mas buscou um empate HISTÓRICO! E no finalzinho, a zaga palmeirense entregou e o atacante Shade NÃO PERDOOU! QUE JOGO SENSACIONAL!",
+  "media_url": "/api/video-stream/EA%20SPORTS%20FC%2026%202026-10-29%2010-27-10",
+  "media_type": "video",
+  "video_start": 0.0,
+  "video_end": 31.0,
+  "stats_json": "{\"likes\": 28400, \"retweets\": 4120, \"comments_count\": 3}",
+  "newspaper_data": "{\"headline\": \"MILAGRE NO SUB\\u00daRBIO: MADUREIRA DE BETO JUNIOR REAGE E EMPATA COM O PALMEIRAS\", \"subtitle\": \"Ap\\u00f3s estar perdendo por 2 a 0 nas quartas da Copa do Brasil, o Madureira aproveitou falha zagueiral e Shade decretou o 2 a 2.\", \"lead\": \"Em uma noite inesquec\\u00edvel pelas quartas de final da Copa do Brasil, o Madureira de Beto Junior mostrou um poder de rea\\u00e7\\u00e3o espetacular diante do Palmeiras. Depois de sofrer 2 a 0, o Tricolor Suburbano reagiu e buscou o empate por 2 a 2, coroado por um gol do atacante Shade ap\\u00f3s uma falha bizarra da zaga advers\\u00e1ria.\", \"analysis_paragraph_1\": \"Mesmo em desvantagem de dois gols, a postura do Madureira comandado por Beto Junior n\\u00e3o se abalou. A equipe manteve as linhas subidas no segundo tempo e imp\\u00f4s uma marca\\u00e7\\u00e3o press\\u00e3o que for\\u00e7ou o erro decisivo da defesa do Palmeiras, aproveitado com extrema frieza pelo atacante Shade.\", \"analysis_paragraph_2\": \"O resultado de 2 a 2 d\\u00e1 uma enorme inje\\u00e7\\u00e3o de \\u00e2nimo para o Madureira do t\\u00e9cnico Beto Junior na sequ\\u00eancia do confronto. A vaga nas semifinais da Copa do Brasil permanece totalmente em aberto, com o Madureira provando que pode bater de frente contra qualquer gigante do futebol nacional.\", \"journalist\": \"Fred Caldeira\"}",
+  "comments_json": "[{\"name\": \"Casimiro (Caz\\u00e9 TV)\", \"text\": \"Mano, papo reto! O Palmeiras vacilou pesado na zaga e o Shade meteu pra dentro sem d\\u00f3! O Madureira do Beto Junior \\u00e9 gigante demais, que joga\\u00e7o absurdo!\", \"avatar\": \"/assets/avatars/casimiro.png\", \"handle\": \"@casimiro\"}, {\"name\": \"Galv\\u00e3o Bueno\", \"text\": \"Haja cora\\u00e7\\u00e3o! Buscar um 2 a 2 contra o Palmeiras nas quartas de final da Copa do Brasil \\u00e9 feito para poucos! O Madureira de Beto Junior acreditou at\\u00e9 o fim!\", \"avatar\": \"/assets/avatars/galvao.png\", \"handle\": \"@galvaobueno\"}, {\"name\": \"Andr\\u00e9 Rizek\", \"text\": \"Resultado moral enorme para o Madureira. Beto Junior teve leitura de jogo para pressionar e provocar a falha da zaga alviverde. O gol do Shade deixa o confronto totalmente aberto.\", \"avatar\": \"/assets/avatars/AndreRizek.jpg\", \"handle\": \"@andrerizek\"}]",
+  "created_at": "2026-10-29 13:43:35"
+}

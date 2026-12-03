@@ -926,8 +926,87 @@ def build_multimodal_prompt(player_name, team_name, career_type, journalist, med
     rec_sign = ", ".join([f"{s.get('player_name')} (R$ {s.get('fee', 0)/1e6:.1f}M ex-{s.get('from_team_name')})" for s in c_ctx.get("record_signings", [])[:2]])
     rec_sale = ", ".join([f"{s.get('player_name')} (R$ {s.get('fee', 0)/1e6:.1f}M p/ {s.get('to_team_name')})" for s in c_ctx.get("record_sales", [])[:2]])
 
+    # Busca aprofundada de atletas mencionados no relato do usuário (mesmo que não estejam no top 12)
+    notes_lower = (notes or "").lower()
+    focus_player_info = []
+    try:
+        import database
+        conn = database.get_db()
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT DISTINCT player_name, position, overall_rating, appearances, goals, assists, avg_rating, season_year, team_name
+            FROM player_season_stats
+            WHERE save_id = ?
+        """, (c_ctx.get("save_id", "carreira_ativa"),))
+        all_db_players = [dict(r) for r in cur.fetchall()]
+        
+        players_map = {}
+        for row in all_db_players:
+            p_n = row["player_name"]
+            if p_n not in players_map:
+                players_map[p_n] = {
+                    "name": p_n,
+                    "position": row["position"],
+                    "current_ovr": row["overall_rating"],
+                    "seasons": [],
+                    "total_apps": 0,
+                    "total_goals": 0,
+                    "total_assists": 0,
+                    "ratings": []
+                }
+            players_map[p_n]["total_apps"] += row.get("appearances", 0) or 0
+            players_map[p_n]["total_goals"] += row.get("goals", 0) or 0
+            players_map[p_n]["total_assists"] += row.get("assists", 0) or 0
+            if row.get("avg_rating"):
+                players_map[p_n]["ratings"].append(row["avg_rating"])
+            players_map[p_n]["seasons"].append(f"{row.get('season_year')}: {row.get('appearances', 0)}J, {row.get('goals', 0)}G, nota {row.get('avg_rating', 7.0)}")
+
+        for p_name, p_stats in players_map.items():
+            name_parts = [part.lower() for part in p_name.split() if len(part) >= 4]
+            if p_name.lower() in notes_lower or any(part in notes_lower for part in name_parts):
+                cur.execute("""
+                    SELECT from_team_name, to_team_name, fee, transfer_date, transfer_type, season_year
+                    FROM transfers
+                    WHERE save_id = ? AND player_name = ?
+                    ORDER BY id DESC
+                """, (c_ctx.get("save_id", "carreira_ativa"), p_name))
+                t_history = [dict(r) for r in cur.fetchall()]
+                
+                cur.execute("""
+                    SELECT award_type, award_title, season_year, stat_value
+                    FROM player_awards
+                    WHERE save_id = ? AND player_name = ?
+                """, (c_ctx.get("save_id", "carreira_ativa"), p_name))
+                awards = [dict(r) for r in cur.fetchall()]
+                
+                avg_r = round(sum(p_stats["ratings"]) / len(p_stats["ratings"]), 2) if p_stats["ratings"] else 7.0
+                t_desc = []
+                for t in t_history:
+                    if t.get("transfer_type") == "BUY" or t.get("to_team_name") == team_name:
+                        t_desc.append(f"Chegou em {t.get('transfer_date') or t.get('season_year')} vindo do {t.get('from_team_name')} por R$ {t.get('fee', 0)/1e6:.1f}M")
+                    elif t.get("transfer_type") == "SALE":
+                        t_desc.append(f"Vendido para o {t.get('to_team_name')} em {t.get('transfer_date') or t.get('season_year')} por R$ {t.get('fee', 0)/1e6:.1f}M")
+                
+                award_desc = [f"{a.get('award_type')} ({a.get('season_year')}: {a.get('stat_value')})" for a in awards]
+                
+                focus_player_info.append(
+                    f"DOSSIÊ COMPLETO DO ATLETA CITADO PELO USUÁRIO ('{p_name}'):\n"
+                    f"  * Posição: {p_stats['position']} | OVR: {p_stats['current_ovr']}\n"
+                    f"  * Chegada / Transferência: {'; '.join(t_desc) if t_desc else 'Atleta formado ou contratado pelo clube'}\n"
+                    f"  * Total Histórico no Clube: {p_stats['total_apps']} partidas, {p_stats['total_goals']} gols, {p_stats['total_assists']} assistências, Nota média acumulada: {avg_r}\n"
+                    f"  * Histórico por Temporada: {'; '.join(p_stats['seasons'])}\n"
+                    f"  * Prêmios / Destaques: {'; '.join(award_desc) if award_desc else 'Nenhum'}"
+                )
+        conn.close()
+    except Exception as e:
+        print("[MediaEngine] Erro ao buscar dossiê de atleta focado:", e)
+
+    focus_player_block = ""
+    if focus_player_info:
+        focus_player_block = "\n".join(focus_player_info) + "\n\nATENÇÃO OBRIGATÓRIA AO ATLETA EM FOCO:\nO usuário solicitou uma matéria/análise focada no(s) jogador(es) acima. Você DEVE OBRIGATORIAMENTE citar na matéria esses dados históricos concretos: de onde ele veio e quanto custou, quantas partidas e gols já tem pelo clube, seus números nesta temporada e a nota média de atuação!\n"
+
     squad_details = []
-    for p in squad_list[:12]:
+    for p in squad_list[:14]:
         orig = f", vindo do {p.get('arrival_from')} por R$ {p.get('arrival_fee', 0)/1e6:.1f}M" if p.get('arrival_from') else ""
         squad_details.append(f"{p.get('name')} ({p.get('position')} OVR {p.get('overall_rating')} - {p.get('appearances', 0)}J/{p.get('goals', 0)}G na temp, total no clube: {p.get('career_appearances', 0)}J/{p.get('career_goals', 0)}G{orig})")
     squad_str = "; ".join(squad_details) if squad_details else "Elenco completo do Madureira"
@@ -963,6 +1042,8 @@ def build_multimodal_prompt(player_name, team_name, career_type, journalist, med
     - Jogos e Resultados Recentes: {recent_str}
     - Próximos Confrontos no Calendário: {upcoming_str}
     
+    {focus_player_block}
+
     {visual_instruction}
     
     RELATO OFICIAL / INSTRUÇÃO EDITORIAL DO USUÁRIO:

@@ -1,0 +1,20 @@
+{
+  "id": 44,
+  "save_id": "carreira_ativa",
+  "season_year": "2026",
+  "post_type": "tweet_and_news",
+  "author_name": "Vitor Sergio Rodrigues (VSR)",
+  "author_handle": "@vsr_estatisticas",
+  "author_avatar": "/assets/avatars/VSR.jpg",
+  "author_role": "",
+  "headline": "MADUREIRA HISTÓRICO! JOÃO VITOR MARCA E LEVA O MADUREIRA DE BETO JUNIOR À SEMIFINAL DA COPA DO BRASIL",
+  "content": "QUE MOMENTO HISTÓRICO! O Madureira de Beto Junior segue fazendo história! João Vitor aproveita a oportunidade, marca o gol da vaga e coloca o Madureira nas semifinais da Copa do Brasil! Feito monumental do Madureira comandado por Beto Junior, que agora vai enfrentar o Cruzeiro!",
+  "media_url": "/api/video-stream/EA%20SPORTS%20FC%2026%202026-11-14%2009-56-52",
+  "media_type": "video",
+  "video_start": 0.0,
+  "video_end": 31.0,
+  "stats_json": "{\"likes\": 24500, \"retweets\": 3800, \"comments_count\": 3}",
+  "newspaper_data": "{\"headline\": \"MADUREIRA HIST\\u00d3RICO! JO\\u00c3O VITOR MARCA E LEVA O MADUREIRA DE BETO JUNIOR \\u00c0 SEMIFINAL DA COPA DO BRASIL\", \"subtitle\": \"Com gol decisivo de Jo\\u00e3o Vitor, o Madureira comandado por Beto Junior garante vaga in\\u00e9dita na semifinal e projeta confronto contra o Cruzeiro.\", \"lead\": \"A hist\\u00f3ria continua sendo escrita em letras douradas! O Madureira, sob a batuta estrat\\u00e9gica do t\\u00e9cnico Beto Junior, carimbou seu passaporte para as semifinais da Copa do Brasil. O her\\u00f3i da classifica\\u00e7\\u00e3o foi Jo\\u00e3o Vitor, que aproveitou a oportunidade para balan\\u00e7ar as redes e garantir a vit\\u00f3ria inesquec\\u00edvel do Madureira de Beto Junior.\", \"analysis_paragraph_1\": \"A postura t\\u00e1tica implementada pelo treinador Beto Junior no Madureira foi irretoc\\u00e1vel. Com extrema disciplina e poder de rea\\u00e7\\u00e3o, o Madureira soube administrar os ritmos da partida at\\u00e9 que Jo\\u00e3o Vitor aparecesse com precis\\u00e3o cir\\u00fargica para assinar o tento da classifica\\u00e7\\u00e3o.\", \"analysis_paragraph_2\": \"A celebra\\u00e7\\u00e3o toma conta do vesti\\u00e1rio do Madureira e da comiss\\u00e3o de Beto Junior. Agora, o Madureira do t\\u00e9cnico Beto Junior vira a chave e foca total aten\\u00e7\\u00e3o no Cruzeiro, o pr\\u00f3ximo obst\\u00e1culo no caminho rumo \\u00e0 grande final do torneio nacional.\", \"journalist\": \"Andr\\u00e9 Rizek\"}",
+  "comments_json": "[{\"name\": \"Zico\", \"text\": \"Parab\\u00e9ns ao Madureira e ao t\\u00e9cnico Beto Junior! O gol do Jo\\u00e3o Vitor mostrou muita frieza. Chegar \\u00e0 semifinal da Copa do Brasil \\u00e9 uma conquista gigante para o Madureira de Beto Junior.\", \"avatar\": \"/assets/avatars/Zico.jpg\", \"handle\": \"@zico_oficial\"}, {\"name\": \"Al\\u00ea Oliveira\", \"text\": \"O Jo\\u00e3o Vitor guardou na rede e o Madureira de Beto Junior t\\u00e1 que t\\u00e1! Semifinal da Copa do Brasil no Madureira \\u00e9 de tirar o chap\\u00e9u. O Cruzeiro que se prepare para o Madureira do Beto Junior!\", \"avatar\": \"/assets/avatars/aleoliveira.png\", \"handle\": \"@ale_oliveiraoficial\"}, {\"name\": \"Maestro Junior\", \"text\": \"Leitura perfeita do jogo pelo Madureira do treinador Beto Junior. Jo\\u00e3o Vitor foi decisivo no momento certo e consagrou a campanha do Madureira, que vem embalado para pegar o Cruzeiro.\", \"avatar\": \"/assets/avatars/junior.png\", \"handle\": \"@maestrojunior\"}]",
+  "created_at": "2026-11-14 13:25:19"
+}

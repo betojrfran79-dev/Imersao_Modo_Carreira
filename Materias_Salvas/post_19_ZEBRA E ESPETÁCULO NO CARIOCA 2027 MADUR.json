@@ -1,0 +1,20 @@
+{
+  "id": 19,
+  "save_id": "carreira_ativa",
+  "season_year": "2027",
+  "post_type": "tweet_and_news",
+  "author_name": "Casimiro (Cazé TV)",
+  "author_handle": "@casimiro",
+  "author_avatar": "/assets/avatars/casimiro.png",
+  "author_role": "Cazé TV",
+  "headline": "ZEBRA E ESPETÁCULO NO CARIOCA 2027: MADUREIRA DE BETO JUNIOR VENCE BOTAFOGO COM GOLAÇO DE ÊNIO",
+  "content": "Mano, simplesmente inacreditável! O Madureira do professor Beto Junior meteu 1 a 0 no Botafogo com uma pintura de placa do Ênio! O cara chapou no ângulo, bizarro de lindo! O Madureira tá gigante em 2027, aceita que dói menos!",
+  "media_url": "/api/media/serve-capture?file=EA%20SPORTS%20FC%2026%202026-10-10%2019-20-01.mp4",
+  "media_type": "video",
+  "video_start": 0.0,
+  "video_end": 28.0,
+  "stats_json": "{\"likes\": 39500, \"retweets\": 6800, \"comments_count\": 480}",
+  "newspaper_data": "{\"headline\": \"ZEBRA E ESPET\\u00c1CULO NO CARIOCA 2027: MADUREIRA VENCE BOTAFOGO\", \"subtitle\": \"Gola\\u00e7o de \\u00canio decreta triunfo \\u00e9pico de Beto Junior contra o rival da elite estadual\", \"lead\": \"Em uma tarde memor\\u00e1vel para o futebol suburbano, o Madureira superou o Botafogo pelo placar m\\u00ednimo, sacramentado por uma finaliza\\u00e7\\u00e3o antol\\u00f3gica de \\u00canio no \\u00e2ngulo superior direito.\", \"analysis_paragraph_1\": \"A proposta defensiva armada por Beto Junior foi impec\\u00e1vel: duas linhas de quatro compactas que tiraram o \\u00edmpeto criativo alvinegro e exploraram com veneno a transi\\u00e7\\u00e3o veloz pelos lados do campo.\", \"analysis_paragraph_2\": \"A vit\\u00f3ria consolida a ascens\\u00e3o do Madureira entre as for\\u00e7as do estado, mostrando que o projeto para 2027 possui casca e identidade vencedora.\", \"journalist\": \"Casimiro Miguel\"}",
+  "comments_json": "[{\"name\": \"Andr\\u00e9 Rizek\", \"handle\": \"@andrerizek\", \"avatar\": \"/assets/avatars/AndreRizek.jpg\", \"text\": \"Triunfo mai\\u00fasculo do Madureira. Organiza\\u00e7\\u00e3o defensiva de manual e um gola\\u00e7o que ficar\\u00e1 na hist\\u00f3ria do Carioca.\"}, {\"name\": \"Craque Neto\", \"handle\": \"@10neto\", \"avatar\": \"/assets/avatars/neto.png\", \"text\": \"\\u00canio jogou de terno! Que pancada no \\u00e2ngulo! Botafogo n\\u00e3o viu a cor da bola!\"}, {\"name\": \"Jorge Iggor\", \"handle\": \"@jorgeiggor\", \"avatar\": \"/assets/avatars/Jorge_iggor.jpg\", \"text\": \"EXPLODIU CONSELHEIRO GALV\\u00c3O! Narra\\u00e7\\u00e3o \\u00e9pica para um gol que merece todos os aplausos!\"}]",
+  "created_at": "2026-10-10 20:36:12"
+}

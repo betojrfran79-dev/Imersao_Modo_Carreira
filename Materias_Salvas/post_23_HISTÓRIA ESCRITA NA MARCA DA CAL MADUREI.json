@@ -1,0 +1,20 @@
+{
+  "id": 23,
+  "save_id": "carreira_ativa",
+  "season_year": "2027",
+  "post_type": "tweet_and_news",
+  "author_name": "Jorge Iggor",
+  "author_handle": "@jorgeiggor",
+  "author_avatar": "/assets/avatars/Jorge_iggor.jpg",
+  "author_role": "",
+  "headline": "HISTÓRIA ESCRITA NA MARCA DA CAL: MADUREIRA DE BETO JUNIOR SUPERA O GRÊMIO NOS PÊNALTIS E VAI À SEMIFINAL",
+  "content": "É HISTÓRICO! É PRA GUARDAR NA MEMÓRIA! O Grêmio devolveu o 1 a 0 no tempo normal, mas nos pênaltis a estrela brilhou e o Madureira de Beto Junior cravou uma vaga inesquecível nas semifinais da Copa do Brasil! Que feito monumental do Madureira! Agora o desafio será contra o temido Flamengo!",
+  "media_url": "/uploads/media_1792412916_378.mp4",
+  "media_type": "video",
+  "video_start": 0.0,
+  "video_end": 31.0,
+  "stats_json": "{\"likes\": 38400, \"retweets\": 6100, \"comments_count\": 3}",
+  "newspaper_data": "{\"headline\": \"HIST\\u00d3RIA ESCRITA NA MARCA DA CAL: MADUREIRA DE BETO JUNIOR SUPERA O GR\\u00caMIO NOS P\\u00caNALTIS E VAI \\u00c0 SEMIFINAL\", \"subtitle\": \"Mesmo com vit\\u00f3ria do Gr\\u00eamio por 1 a 0 no tempo regulamentar, o Madureira brilhou nas penalidades e avan\\u00e7a para enfrentar o Flamengo.\", \"lead\": \"Em uma noite de puro drama nas quartas de final da Copa do Brasil, o Gr\\u00eamio conseguiu devolver o placar de 1 a 0, mas a frieza e o brilho do Madureira do t\\u00e9cnico Beto Junior prevaleceram na disputa por p\\u00eanaltis para selar uma classifica\\u00e7\\u00e3o hist\\u00f3rica.\", \"analysis_paragraph_1\": \"Sob a comiss\\u00e3o t\\u00e9cnica de Beto Junior, o Madureira demonstrou enorme resili\\u00eancia t\\u00e1tica para suportar a press\\u00e3o gremista durante os 90 minutos. Embora tenha sofrido o gol que igualou o confronto agregado, a prepara\\u00e7\\u00e3o mental imposta por Beto Junior fez a diferen\\u00e7a na hora das cobran\\u00e7as decisivas.\", \"analysis_paragraph_2\": \"A vaga semifinal representa o \\u00e1pice da trajet\\u00f3ria do Madureira no torneio nacional. Agora, o Madureira de Beto Junior vira a chave e se prepara para o gigantesco desafio diante do poderoso Flamengo na pr\\u00f3xima fase.\", \"journalist\": \"Milly Lacombe\"}",
+  "comments_json": "[{\"name\": \"Andr\\u00e9 Rizek\", \"text\": \"Classifica\\u00e7\\u00e3o monumental do Madureira comandado por Beto Junior! Perder por 1 a 0 no tempo normal e ter a frieza de vencer nos p\\u00eanaltis mostra o tamanho desse feito.\", \"avatar\": \"/assets/avatars/AndreRizek.jpg\", \"handle\": \"@andrerizek\"}, {\"name\": \"Ronaldinho Ga\\u00facho\", \"text\": \"Que momento lindo do Madureira! P\\u00eanalti \\u00e9 muita frieza e estrela, parab\\u00e9ns ao treinador Beto Junior e a todo o elenco do Madureira por essa vaga hist\\u00f3rica!\", \"avatar\": \"/assets/avatars/Ronaldinho_gaucho.jpg\", \"handle\": \"@ronaldinho\"}, {\"name\": \"Vanderlei Luxemburgo\", \"text\": \"Decis\\u00e3o em penalidades exige trabalho mental forte! O Madureira de Beto Junior soube suportar o 1 a 0 do Gr\\u00eamio e teve frieza na hora decisiva. Trabalho fant\\u00e1stico do Madureira!\", \"avatar\": \"/assets/avatars/luxemburgo.png\", \"handle\": \"@prof_luxa\"}]",
+  "created_at": "2026-10-19 12:29:59"
+}

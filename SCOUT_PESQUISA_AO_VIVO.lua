@@ -244,10 +244,15 @@ pcall(function()
                 local p_foot = p_tbl:GetRecordFieldValue(r, "preferredfoot") or 1
                 local w_foot = p_tbl:GetRecordFieldValue(r, "weakfootabilitytypecode") or 3
                 local s_moves = p_tbl:GetRecordFieldValue(r, "skillmoves") or 3
+                local nat_id = p_tbl:GetRecordFieldValue(r, "nationality") or 0
+                local gender_id = p_tbl:GetRecordFieldValue(r, "gender") or 0
 
                 table.insert(players_list, {
                     player_id = pid,
                     name = pname,
+                    nationality = nat_id,
+                    nationality_id = nat_id,
+                    gender = gender_id,
                     position = pos1,
                     position2 = pos2,
                     position3 = pos3,

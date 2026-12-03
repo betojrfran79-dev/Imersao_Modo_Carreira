@@ -4,6 +4,7 @@
 
 const API_BASE = "/api";
 let currentSaveId = "carreira_ativa";
+let currentSeasonYear = "";
 let allSeasonsList = [];
 let cachedDashboardData = null;
 let currentStandingsComp = null;
@@ -199,8 +200,8 @@ function initTabsNavigation() {
       // Atualiza dados conforme a aba acessada
       if (tabTarget === "transfers") loadTransfersData();
       if (tabTarget === "finances") loadFinancesData();
-      if (tabTarget === "squad") { loadSquadData(); if (!cachedBoardMeetingReport) loadBoardMeetingData(false); }
-      if (tabTarget === "manager") { loadManagerData(); if (!cachedBoardMeetingReport) loadBoardMeetingData(false); }
+      if (tabTarget === "squad") { loadSquadData(); loadBoardMeetingData(false); }
+      if (tabTarget === "manager") { loadManagerData(); loadBoardMeetingData(false); }
       if (tabTarget === "seasons") loadSeasonsList();
       if (tabTarget === "calendar") loadCalendarData();
       if (tabTarget === "hall-of-fame" || tabTarget === "halloffame") loadHallOfFameData();
@@ -279,7 +280,10 @@ async function loadDashboardData() {
     // 1. Top Bar
     const managerName = data.save.manager_name || "Técnico";
     const teamName = data.save.current_team_name || "Meu Clube";
-    const seasonYear = data.active_season || data.save.season_year || "2027";
+    const seasonYear = String(data.active_season || data.save.season_year || "");
+    if (seasonYear) {
+      currentSeasonYear = seasonYear;
+    }
     document.getElementById("topClubName").textContent = teamName;
     document.getElementById("topManagerName").textContent = `Técnico: ${managerName}`;
     const topSeasonEl = document.getElementById("topSeasonActive");
@@ -481,11 +485,15 @@ let selectedStandingsComp = null;
 
 async function loadStandings(seasonYear = null) {
   try {
-    const sYear = seasonYear || currentSeasonYear || "2029";
-    const res = await fetch(`${API_BASE}/standings/current?save_id=${currentSaveId}&season_year=${sYear}`);
+    const sYear = seasonYear || (typeof currentSeasonYear !== "undefined" && currentSeasonYear ? currentSeasonYear : "");
+    const yearParam = sYear ? `&season_year=${encodeURIComponent(sYear)}` : "";
+    const res = await fetch(`${API_BASE}/standings/current?save_id=${encodeURIComponent(currentSaveId)}${yearParam}&_t=${Date.now()}`);
     if (!res.ok) throw new Error("Erro na resposta do servidor");
     
     currentStandingsData = await res.json();
+    if (currentStandingsData && currentStandingsData.season_year && !seasonYear) {
+      currentSeasonYear = String(currentStandingsData.season_year);
+    }
     populateStandingsCompDropdown();
     renderSelectedCompetitionStandings();
     renderDashboardMiniStandings();
@@ -602,7 +610,7 @@ function renderSelectedCompetitionStandings() {
 
   const comps = currentStandingsData.competitions || {};
   const knockouts = currentStandingsData.knockouts || {};
-  const seasonYear = currentStandingsData.season_year || "2030";
+  const seasonYear = currentStandingsData.season_year || currentSeasonYear || "";
 
   const rows = comps[compName] || [];
   let koStages = knockouts[compName] || null;
@@ -651,17 +659,21 @@ function renderSelectedCompetitionStandings() {
     clubsCountEl.textContent = rows.length > 0 ? (isLibertadores ? "4 (Grupo)" : rows.length) : (koStages ? "Mata-Mata" : "0");
   }
   if (leaderEl) {
+    const activeTid = Number(cachedDashboardData?.save?.current_team_id || 0);
+    const activeTName = cachedDashboardData?.save?.current_team_name || "Meu Clube";
     if (rows.length > 0) {
       leaderEl.textContent = `${rows[0].team_name} (${rows[0].points} pts)`;
     } else if (koStages && koStages["Final"]) {
       const finalMatch = koStages["Final"][0];
-      leaderEl.textContent = finalMatch && finalMatch.winner_team_id === 112810 ? "Madureira (Campeão)" : (finalMatch ? finalMatch.home_team_name : "--");
+      leaderEl.textContent = finalMatch && activeTid > 0 && Number(finalMatch.winner_team_id) === activeTid ? `${activeTName} (Campeão)` : (finalMatch ? finalMatch.home_team_name : "--");
     } else {
       leaderEl.textContent = "--";
     }
   }
 
-  const userRow = rows.find(r => r.is_user_team === 1 || (r.team_name && r.team_name.toLowerCase().includes("madureira")));
+  const activeUserTid = Number(cachedDashboardData?.save?.current_team_id || 0);
+  const activeUserTName = (cachedDashboardData?.save?.current_team_name || "").toLowerCase().trim();
+  const userRow = rows.find(r => r.is_user_team === 1 || (activeUserTid > 0 && Number(r.team_id) === activeUserTid) || (activeUserTName && r.team_name && r.team_name.toLowerCase().includes(activeUserTName)));
   if (userPosEl) {
     if (userRow) {
       userPosEl.textContent = `${userRow.position}º Lugar (${userRow.points} pts)`;
@@ -711,7 +723,7 @@ function renderSelectedCompetitionStandings() {
       const totalTeams = rows.length;
 
       tbody.innerHTML = rows.map(r => {
-        const isUser = r.is_user_team === 1 || (r.team_name && r.team_name.toLowerCase().includes("madureira"));
+        const isUser = r.is_user_team === 1 || (activeUserTid > 0 && Number(r.team_id) === activeUserTid) || (activeUserTName && r.team_name && r.team_name.toLowerCase().includes(activeUserTName));
         const nextOppId = currentStandingsData?.next_opponent_id || cachedCalendarData?.proximos_jogos?.[0]?.adversario_id || null;
         const nextOppName = (currentStandingsData?.next_opponent_name || cachedCalendarData?.proximos_jogos?.[0]?.adversario || "").toLowerCase();
         const isOpponent = (nextOppId && r.team_id === nextOppId) || (nextOppName && r.team_name && r.team_name.toLowerCase() === nextOppName);
@@ -855,7 +867,7 @@ function renderSelectedCompetitionStandings() {
             </h4>
             <div class="ko-matches-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 0.75rem;">
               ${matches.map(m => {
-                const isUser = m.is_user_match === 1 || (m.home_team_name?.toLowerCase().includes("madureira") || m.away_team_name?.toLowerCase().includes("madureira"));
+                const isUser = m.is_user_match === 1 || (activeUserTid > 0 && (Number(m.home_team_id) === activeUserTid || Number(m.away_team_id) === activeUserTid)) || (activeUserTName && (m.home_team_name?.toLowerCase().includes(activeUserTName) || m.away_team_name?.toLowerCase().includes(activeUserTName)));
                 const homeWon = m.winner_team_id && m.winner_team_id === m.home_team_id;
                 const awayWon = m.winner_team_id && m.winner_team_id === m.away_team_id;
 
@@ -910,8 +922,10 @@ function renderDashboardMiniStandings() {
   const rows = comps[compKey] || [];
   if (rows.length === 0) return;
 
+  const miniUserTid = Number(cachedDashboardData?.save?.current_team_id || 0);
+  const miniUserTName = (cachedDashboardData?.save?.current_team_name || "").toLowerCase().trim();
   const top4 = rows.slice(0, 4);
-  const userIdx = rows.findIndex(r => r.is_user_team === 1 || (r.team_name && r.team_name.toLowerCase().includes("madureira")));
+  const userIdx = rows.findIndex(r => r.is_user_team === 1 || (miniUserTid > 0 && Number(r.team_id) === miniUserTid) || (miniUserTName && r.team_name && r.team_name.toLowerCase().includes(miniUserTName)));
 
   let displayRows = [...top4];
   if (userIdx >= 4) {
@@ -930,7 +944,7 @@ function renderDashboardMiniStandings() {
         if (r.isDivider) {
           return '<div style="text-align: center; color: #64748b; font-size: 0.75rem; padding: 2px 0;">• • •</div>';
         }
-        const isUser = r.is_user_team === 1 || (r.team_name && r.team_name.toLowerCase().includes("madureira"));
+        const isUser = r.is_user_team === 1 || (miniUserTid > 0 && Number(r.team_id) === miniUserTid) || (miniUserTName && r.team_name && r.team_name.toLowerCase().includes(miniUserTName));
         const crest = r.crest_url || `/assets/crest/l${r.team_id}.png`;
         const zoneColor = r.position <= 4 ? '#22c55e' : (r.position >= 17 ? '#ef4444' : '#64748b');
 
@@ -1740,6 +1754,8 @@ function renderTransfersTableRows(transfersList) {
       const badgeClass = getTransferBadgeClass(t.transfer_type);
       const rawFee = Number(t.fee || 0);
 
+      const posLabel = t.position && t.position !== '-' ? formatPosition(t.position) : '-';
+
       return `
         <tr>
           <td>
@@ -1748,6 +1764,7 @@ function renderTransfersTableRows(transfersList) {
               <span class="font-bold">${escapeHtml(t.player_name)}</span>
             </div>
           </td>
+          <td class="text-center"><span class="badge-tag">${escapeHtml(posLabel)}</span></td>
           <td>
             <select class="transfer-type-badge-select ${badgeClass}" onchange="changeTransferType(${t.id}, this.value, this)" title="Clique para alterar o tipo de negociação">
               <option value="BUY" ${t.transfer_type === 'BUY' ? 'selected' : ''}>🔵 Compra</option>
@@ -1788,7 +1805,7 @@ function renderTransfersTableRows(transfersList) {
       `;
     }).join('');
   } else {
-    tbody.innerHTML = `<tr><td colspan="9" class="text-center empty-hint">Nenhuma transferência encontrada para o filtro selecionado.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="10" class="text-center empty-hint">Nenhuma transferência encontrada para o filtro selecionado.</td></tr>`;
   }
 }
 
@@ -3680,6 +3697,8 @@ async function refreshAllData() {
       loadSquadData(),
       loadTransfersData(),
       loadFinancesData(),
+      loadBoardMeetingData(false),
+      loadSponsorshipDashboardData(false),
       loadHallOfFameData(),
       loadOpponentsList(),
       loadScoutHubData(),
@@ -3974,6 +3993,7 @@ async function refreshAllData() {
   await loadSquadData(currentSquadComp);
   await loadTransfersData();
   await loadFinancesData();
+  await loadBoardMeetingData(false);
   await loadHallOfFameData();
   await loadOpponentsList();
 }
@@ -6834,8 +6854,8 @@ function navigateToTab(tabName) {
     if (tabName === "calendar") loadCalendarData();
     if (tabName === "standings") loadStandings();
     if (tabName === "h2h") loadOpponentsList();
-    if (tabName === "squad") { loadSquadData(); if (!cachedBoardMeetingReport) loadBoardMeetingData(false); }
-    if (tabName === "manager") { loadManagerData(); if (!cachedBoardMeetingReport) loadBoardMeetingData(false); }
+    if (tabName === "squad") { loadSquadData(); loadBoardMeetingData(false); }
+    if (tabName === "manager") { loadManagerData(); loadBoardMeetingData(false); }
     initLucideIcons();
   }
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -8164,9 +8184,9 @@ function switchTab(tabTarget) {
   if (tabTarget === "setup") loadSetupStatus();
   if (tabTarget === "transfers") loadTransfersData();
   if (tabTarget === "finances") loadFinancesData();
-  if (tabTarget === "squad") { loadSquadData(); if (!cachedBoardMeetingReport) loadBoardMeetingData(false); }
+  if (tabTarget === "squad") { loadSquadData(); loadBoardMeetingData(false); }
   if (tabTarget === "youth" && typeof window.reloadYouthAcademyData === "function") window.reloadYouthAcademyData();
-  if (tabTarget === "manager") { loadManagerData(); if (!cachedBoardMeetingReport) loadBoardMeetingData(false); }
+  if (tabTarget === "manager") { loadManagerData(); loadBoardMeetingData(false); }
   if (tabTarget === "seasons") loadSeasonsList();
   if (tabTarget === "calendar") loadCalendarData();
   if (tabTarget === "hall-of-fame" || tabTarget === "halloffame") loadHallOfFameData();
@@ -9254,7 +9274,8 @@ window.currentProjectionsFilter = "all";
 
 async function loadPrognosticosDashboard() {
   try {
-    const res = await fetch("/api/projections");
+    const yearParam = currentSeasonYear ? `&year=${encodeURIComponent(currentSeasonYear)}` : "";
+    const res = await fetch(`${API_BASE}/projections?save_id=${encodeURIComponent(currentSaveId)}${yearParam}&_t=${Date.now()}`);
     if (!res.ok) throw new Error("Erro na requisição dos prognósticos");
     const data = await res.json();
     if (data.error) {
@@ -9262,6 +9283,9 @@ async function loadPrognosticosDashboard() {
       return;
     }
 
+    if (data.season_year && !currentSeasonYear) {
+      currentSeasonYear = String(data.season_year);
+    }
     window.projectionsData = data;
 
     // 1. Badge de Modelo e Rodada
@@ -9349,7 +9373,9 @@ async function loadPrognosticosDashboard() {
 
     const cDesc = document.getElementById("progCutOffDesc");
     if (cDesc) {
-      cDesc.textContent = `Linhas móveis na ${data.current_round}ª rodada calculadas com base nas posições de fronteira do campeonato.`;
+      cDesc.textContent = data.current_round > 0
+        ? `Linhas móveis na ${data.current_round}ª rodada calculadas com base nas posições de fronteira do campeonato.`
+        : `Pré-temporada ${data.season_year} (aguardando 1ª rodada): linhas de corte baseadas no histórico da Série A.`;
     }
 
     // 4. Renderizar Tabela
@@ -9495,7 +9521,7 @@ function switchManagerSubtab(subtab) {
   if (profPane) profPane.classList.toggle("active", subtab === "profile");
   if (boardPane) boardPane.classList.toggle("active", subtab === "board");
 
-  if (subtab === "board" && !cachedBoardMeetingReport) {
+  if (subtab === "board") {
     loadBoardMeetingData(false);
   }
   initLucideIcons();
@@ -9513,7 +9539,7 @@ function switchSquadSubtab(subtab) {
   if (tblPane) tblPane.classList.toggle("active", subtab === "table");
   if (auditPane) auditPane.classList.toggle("active", subtab === "audit");
 
-  if (subtab === "audit" && !cachedBoardMeetingReport) {
+  if (subtab === "audit") {
     loadBoardMeetingData(false);
   }
   initLucideIcons();
@@ -9522,13 +9548,11 @@ function switchSquadSubtab(subtab) {
 function openManagerBoardReview() {
   switchTab("manager");
   switchManagerSubtab("board");
-  if (!cachedBoardMeetingReport) loadBoardMeetingData(false);
 }
 
 function openSquadAuditMatrix() {
   switchTab("squad");
   switchSquadSubtab("audit");
-  if (!cachedBoardMeetingReport) loadBoardMeetingData(false);
 }
 
 function getMatrixPosGroup(posStr) {
@@ -9559,7 +9583,7 @@ function initMatrixPositionFilters() {
 async function loadBoardMeetingData(showToastFeedback = false) {
   initMatrixPositionFilters();
   try {
-    const res = await fetch(`${API_BASE}/squad-audit?save_id=${encodeURIComponent(currentSaveId)}`);
+    const res = await fetch(`${API_BASE}/squad-audit?save_id=${encodeURIComponent(currentSaveId)}&_t=${Date.now()}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const report = await res.json();
     cachedBoardMeetingReport = report;
@@ -9629,7 +9653,8 @@ function renderBoardMeetingView(report) {
 
   const subEl = document.getElementById("bmSubtitle");
   if (subEl) {
-    subEl.textContent = `${report.team_name || "Clube"} • Temporada ${report.season_year || ""} • Técnico: ${report.manager_name || "Manager"}`;
+    const datePart = report.current_date ? ` • Data no Save: ${report.current_date}` : "";
+    subEl.textContent = `${report.team_name || "Clube"} • Temporada ${report.season_year || ""}${datePart} • Técnico: ${report.manager_name || "Manager"}`;
   }
 
   const genEl = document.getElementById("bmGeneratedAt");
@@ -9840,7 +9865,7 @@ let currentSponsorshipModalTab = "MASTER";
 
 async function loadSponsorshipDashboardData(allowNegotiation = false) {
   try {
-    const res = await fetch(`${API_BASE}/sponsorships/dashboard?save_id=${currentSaveId}&allow_negotiation=${allowNegotiation}`);
+    const res = await fetch(`${API_BASE}/sponsorships/dashboard?save_id=${encodeURIComponent(currentSaveId)}&allow_negotiation=${allowNegotiation}&_t=${Date.now()}`);
     if (!res.ok) return null;
     const data = await res.json();
     cachedSponsorshipDashboard = data;
@@ -9888,34 +9913,14 @@ function renderSponsorshipDashboard(data) {
     fDesc.innerHTML = `<b>Fatores Históricos Contínuos:</b> ${ctx.exposure_reasons.map(r => escapeHtml(r)).join(" • ")}`;
   }
 
-  // 2.5 Banner de Verbas Restantes de Meio de Ano (Julho)
+  // 2.5 Resumo Financeiro Explícito (Recebimento Imediato Agora vs 2ª Parcela Metade do Ano)
   const midBanner = document.getElementById("finMidseasonSummaryBanner");
-  if (midBanner && data.midseason_summary) {
-    const ms = data.midseason_summary;
-    midBanner.innerHTML = `
-      <div style="background: rgba(15, 23, 42, 0.75); border: 1px solid rgba(245, 158, 11, 0.35); border-radius: 12px; padding: 0.9rem 1.15rem; margin-bottom: 1rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.85rem;">
-        <div style="display: flex; align-items: center; gap: 12px;">
-          <div style="width: 40px; height: 40px; border-radius: 10px; background: rgba(245, 158, 11, 0.15); display: flex; align-items: center; justify-content: center; color: #fbbf24; font-size: 1.25rem; flex-shrink: 0;">
-            ⏳
-          </div>
-          <div>
-            <div style="font-size: 0.74rem; color: #fbbf24; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em;">Orçamento 2030 • Verbas Restantes de Meio de Ano (Julho)</div>
-            <div style="font-size: 1.18rem; font-weight: 800; color: #f8fafc;">
-              +${formatCurrency(ms.total_pending)} <span style="font-size: 0.78rem; font-weight: 600; color: #94a3b8;">(Total da 2ª Parcela dos 3 Patrocínios Ativos)</span>
-            </div>
-            <div style="font-size: 0.74rem; color: #94a3b8; margin-top: 2px;">
-              Valores de início de ano (1ª parcela e TV) já integrados pelo jogo. Liberação programada para <b>${ms.target_date}</b>.
-            </div>
-          </div>
-        </div>
-        <div>
-          <span class="badge-tag ${ms.is_unlocked ? 'green' : 'blue'}" style="font-size: 0.76rem; padding: 6px 12px;">
-            ${ms.is_unlocked ? '🔓 Janela Semestral Aberta' : '🔒 Prevista para 01/07/' + data.context.active_season}
-          </span>
-        </div>
-      </div>
-    `;
+  if (midBanner) {
+    midBanner.innerHTML = buildSponsorshipTotalsCardsHtml(data);
   }
+
+  // Atualizar também o resumo e checkmarks do modal se estiver aberto
+  updateSponsorshipModalSummary(data);
 
   // 3. Renderizar os 3 Slots Oficiais de Uniforme
   const slotsGrid = document.getElementById("finSponsorshipSlotsGrid");
@@ -10203,9 +10208,8 @@ async function openBoardroomDialogue(customType) {
     stream.innerHTML = `<div style="text-align: center; padding: 2.5rem 1rem; color: #94a3b8;"><div style="font-size: 1.8rem; margin-bottom: 0.5rem;">🏛️</div>Conectando ao Conselho Deliberativo...</div>`;
   }
   
-  if (!cachedSponsorshipDashboard) {
-    await loadSponsorshipDashboardData();
-  }
+  // Sempre recarrega os dados mais atuais do calendário e do save ao abrir a sala
+  await loadSponsorshipDashboardData();
   const data = cachedSponsorshipDashboard;
   if (!data || !data.context) {
     if (stream) {
@@ -10219,19 +10223,29 @@ async function openBoardroomDialogue(customType) {
 
   const titleEl = document.getElementById("bmDialogueTitle");
 
-  if (ctx.window_state === "MEIO_TEMPORADA" || customType === "julho_review") {
-    if (titleEl) {
-      const mesNome = ctx.month_num === 8 ? 'Agosto' : 'Julho';
-      titleEl.innerHTML = `<i data-lucide="calendar-check" style="color: #fbbf24;"></i> Reunião Semestral (${mesNome}) • Aberta até 31/08 • Avaliação de Metas &amp; 2ª Parcela`;
-    }
-    startJulhoReviewDialogue(data);
-  } else if (customType === "buyout") {
+  if (customType === "buyout") {
     if (titleEl) {
       titleEl.innerHTML = `<i data-lucide="handshake" style="color: #fbbf24;"></i> Mesa de Rescisão &amp; Propostas Concorrentes`;
     }
     startBuyoutBoardDialogue(data);
+  } else if (ctx.window_state === "MEIO_TEMPORADA" || customType === "julho_review") {
+    if (titleEl) {
+      const mesNome = ctx.month_num === 8 ? 'Agosto' : 'Julho';
+      titleEl.innerHTML = `<i data-lucide="calendar-check" style="color: #fbbf24;"></i> Reunião de Meio de Temporada (${mesNome}/${ctx.active_season}) • Avaliação &amp; 2ª Parcela`;
+    }
+    startJulhoReviewDialogue(data);
+  } else if (ctx.window_state === "FIM_TEMPORADA") {
+    if (titleEl) {
+      titleEl.innerHTML = `<i data-lucide="calendar-check" style="color: #34d399;"></i> Reunião de Planejamento &amp; Fim de Temporada (Dezembro/${ctx.active_season})`;
+    }
+    startPlanningMeetingDialogue(data, "FIM_TEMPORADA");
+  } else if (ctx.window_state === "INICIO_TEMPORADA") {
+    if (titleEl) {
+      titleEl.innerHTML = `<i data-lucide="calendar-check" style="color: #34d399;"></i> Reunião de Planejamento Inicial (Janeiro/${ctx.active_season})`;
+    }
+    startPlanningMeetingDialogue(data, "INICIO_TEMPORADA");
   } else {
-    // Fora de janela comercial (ex: Abril/2030)
+    // Fora de janela oficial de planejamento/revisão
     if (titleEl) {
       titleEl.innerHTML = `<i data-lucide="clock" style="color: #38bdf8;"></i> Conselho Deliberativo • Sessão Ordinária (${ctx.in_game_date})`;
     }
@@ -10240,25 +10254,85 @@ async function openBoardroomDialogue(customType) {
   initLucideIcons();
 }
 
+function startPlanningMeetingDialogue(data, mode) {
+  const ctx = data.context;
+  const prizesNext = data.prizes_rollover_summary?.total_accumulated ?? 0;
+  const nextYear = parseInt(ctx.active_season) + 1;
+  const isStart = mode === "INICIO_TEMPORADA";
+
+  addDialogueBubble("president", "Dr. Flávio Brandão (Presidente)",
+    isStart
+      ? `Bem-vindo à <b>Reunião de Planejamento Inicial (${ctx.in_game_date})</b>! Estamos dando o pontapé inicial na sua primeira temporada no comando do <b>${escapeHtml(ctx.team_name)}</b>. A janela comercial está <b>ABERTA</b> para fecharmos os patrocínios do uniforme e a cota de TV.`
+      : `Boa tarde, professor! Chegamos oficialmente à <b>Reunião de Planejamento de Fim de Temporada (Dezembro • ${ctx.in_game_date})</b>! A janela de planejamento do Conselho está <b>ABERTA</b> para avaliarmos o encerramento de ${ctx.active_season}, renegociar/renovar patrocínios e estruturar o orçamento da temporada <b>${nextYear}</b>.`);
+
+  setTimeout(() => {
+    addDialogueBubble("president", "Eduardo Silveira (Diretor Comercial)",
+      `Nosso clube está classificado no <b>${escapeHtml(ctx.tier_label)}</b> com multiplicador de exposição <b>${ctx.exposure_multiplier}x</b>.
+      <br><br>
+      📌 <b>Pauta da Reunião de Planejamento (${ctx.in_game_date}):</b>
+      <ul>
+        <li><b>Patrocínios &amp; TV:</b> Janela aberta para assinar contratos vagos e revisar/reajustar contratos ativos na virada de temporada.</li>
+        <li><b>Premiações Esportivas Acumuladas:</b> <b>+${formatCurrency(prizesNext)}</b> mapeados para compor o caixa da próxima temporada (${nextYear}).</li>
+        <li><b>Próxima Avaliação Semestral:</b> Em <b>Julho/Agosto</b> avaliaremos o andamento da campanha para liberar a 2ª parcela dos patrocínios.</li>
+      </ul>
+      Como deseja prosseguir na reunião de planejamento?`);
+
+    setBoardroomChoices([
+      {
+        text: "Abrir Patrocínios e Cota de TV agora.",
+        tag: "Janela Aberta",
+        action: () => {
+          closeBoardroomDialogueModal();
+          openSponsorshipMeetingModal(false, "MASTER", false);
+        }
+      },
+      {
+        text: "Ver a Avaliação Completa do Elenco e Diretoria (Squad Matrix).",
+        tag: "Comitê de Elenco",
+        action: () => {
+          closeBoardroomDialogueModal();
+          openManagerBoardReview();
+        }
+      },
+      {
+        text: "Solicitar verba orçamentária extraordinária para o planejamento.",
+        tag: "Verba Extra",
+        action: () => {
+          closeBoardroomDialogueModal();
+          openExtraFundsRequestModal();
+        }
+      },
+      {
+        text: "Encerrar esta sessão por enquanto.",
+        action: () => closeBoardroomDialogueModal()
+      }
+    ]);
+  }, 450);
+}
+
 function startClosedSessionDialogue(data) {
   const ctx = data.context;
-  const midPending = data.midseason_summary?.total_pending || 10715000;
-  const prizes2031 = data.prizes_rollover_summary?.total_accumulated || 3100000;
+  const midPending = data.midseason_summary?.total_pending ?? 0;
+  const prizes2031 = data.prizes_rollover_summary?.total_accumulated ?? 0;
+  const mNum = Number(ctx.month_num || 1);
+  const nextWindowText = mNum < 7
+    ? `<b>Julho/Agosto/${ctx.active_season}</b> (avaliação de desempenho e liberação da 2ª parcela de <b>${formatCurrency(midPending)}</b>)`
+    : `<b>Dezembro/${ctx.active_season}</b> (Reunião de Planejamento de Fim de Temporada)`;
 
   addDialogueBubble("president", "Dr. Flávio Brandão (Presidente)", 
-    `Boa tarde, professor Beto Junior! Convocamos esta sessão ordinária para alinhar o cronograma da temporada. Na data atual de <b>${ctx.in_game_date}</b>, o mercado publicitário encontra-se <b>BLINDADO</b> conforme o estatuto do clube.`);
+    `Boa tarde, professor! Na data atual do calendário do save (<b>${ctx.in_game_date}</b>), estamos em período de competições e fora das janelas oficiais de deliberação comercial.`);
 
   setTimeout(() => {
     addDialogueBubble("president", "Eduardo Silveira (Diretor Comercial)", 
-      `Exatamente, treinador. Nossos três contratos vigentes (<b>Samsung</b> no máster, <b>Unimed</b> nas mangas e <b>Uber</b> no calção) estão em pleno cumprimento. 
+      `Nossos contratos vigentes estão em andamento normal.
       <br><br>
-      📌 <b>Cronograma da Governança:</b>
+      📌 <b>Cronograma Oficial do Conselho (Calendário do App):</b>
       <ul>
-        <li>A <b>2ª Parcela Semestral de Meio de Ano (+${formatCurrency(midPending)})</b> será liberada na Janela de Meio de Ano (aberta em <b>Julho e Agosto • até 31/08</b>), mediante avaliação do atingimento das metas esportivas.</li>
-        <li>As <b>Premiações Oficiais de 2030 (+${formatCurrency(prizes2031)})</b> estão retidas e acumuladas internamente para compor o orçamento inicial da virada de temporada (${parseInt(ctx.active_season)+1}).</li>
-        <li>Propostas de quebra de contrato de marcas concorrentes só são apreciadas na Janela de Meio de Ano (Julho e Agosto).</li>
+        <li><b>Meio de Temporada (Julho e Agosto):</b> Reunião de avaliação do desempenho para liberar a <b>2ª Parcela do Patrocínio</b> (${midPending > 0 ? '+' + formatCurrency(midPending) + ' pendente' : 'já quitada nesta temporada'}).</li>
+        <li><b>Fim de Temporada (Dezembro):</b> Reunião de Planejamento anual, renovações/novos patrocínios e premiações acumuladas (<b>+${formatCurrency(prizes2031)}</b> para ${parseInt(ctx.active_season)+1}).</li>
+        <li><b>Próxima janela no calendário:</b> ${nextWindowText}.</li>
       </ul>
-      Como você avalia o encaminhamento da equipe até aqui?`);
+      Como deseja proceder?`);
 
     setBoardroomChoices([
       {
@@ -10267,7 +10341,7 @@ function startClosedSessionDialogue(data) {
         action: () => {
           setTimeout(() => {
             addDialogueBubble("president", "Dr. Flávio Brandão (Presidente)", 
-              `Tudo sob controle, professor. O clube está financeiramente saudável. Quando seu save chegar em <b>01/07/${ctx.active_season}</b>, volte a esta sala para avaliarmos as metas e liberarmos a 2ª parcela!`);
+              `Tudo sob controle, professor. Assim que o calendário chegar em ${nextWindowText}, volte a esta sala para deliberarmos!`);
             setBoardroomChoices([
               { text: "Combinado, presidente. Vamos focar nos próximos jogos!", action: () => closeBoardroomDialogueModal() }
             ]);
@@ -10289,19 +10363,6 @@ function startClosedSessionDialogue(data) {
           closeBoardroomDialogueModal();
           openExtraFundsRequestModal();
         }
-      },
-      {
-        text: "Nosso foco está 100% no campo. Vamos manter os patrocinadores blindados e atingir todas as metas em Julho!",
-        tag: "Foco Total nas Competições",
-        action: () => {
-          setTimeout(() => {
-            addDialogueBubble("president", "Dr. Flávio Brandão (Presidente)", 
-              `Essa é a atitude de um comandante vitorioso! O Conselho confia no seu trabalho e estaremos com a 2ª parcela pronta no dia 01/07.`);
-            setBoardroomChoices([
-              { text: "Obrigado pela confiança. Até a reunião de Julho!", action: () => closeBoardroomDialogueModal() }
-            ]);
-          }, 450);
-        }
       }
     ]);
   }, 500);
@@ -10309,81 +10370,151 @@ function startClosedSessionDialogue(data) {
 
 function startJulhoReviewDialogue(data) {
   const ctx = data.context;
-  const midPending = data.midseason_summary?.total_pending || 10715000;
+  const midPending = Number(data.midseason_summary?.total_pending || 0);
+  const activeBrands = ["MASTER", "SLEEVE", "SHORTS"]
+    .map(k => data.slots?.[k]?.active_contract?.brand_name)
+    .filter(Boolean);
+  const brandsLabel = activeBrands.length ? activeBrands.join(" • ") : "Patrocinadores Ativos";
+  const mgrName = ctx.manager_name || "Professor";
 
   addDialogueBubble("president", "Dr. Flávio Brandão (Presidente)", 
-    `Boa tarde, professor Beto Junior! Chegamos oficialmente à <b>Janela Semestral de Inverno (${ctx.in_game_date})</b>! 
-    Convocamos esta Reunião Magna de Meio de Ano para avaliar o cumprimento das metas acordadas e deliberar os repasses contratuais.`);
+    `Boa tarde, ${escapeHtml(mgrName)}! Chegamos oficialmente à <b>Reunião de Meio de Temporada (${ctx.in_game_date})</b>! 
+    Vamos avaliar o andamento das metas de ${ctx.active_season} e deliberar a liberação da <b>2ª Parcela Semestral</b>.`);
 
   setTimeout(() => {
     addDialogueBubble("president", "Eduardo Silveira (Diretor Comercial)", 
-      `E o balanço é espetacular, professor! O desempenho esportivo nas competições de ${ctx.active_season} cumpriu com folga as metas mínimas contratuais.
-      <br><br>
-      Com isso, o Conselho deliberou a aprovação imediata da <b>2ª Parcela Semestral dos Patrocínios</b>:
+      `O balanço do 1º semestre foi aprovado! Com isso, está liberada a <b>2ª Parcela Semestral dos Patrocínios</b>:
       <div class="chat-sponsor-card">
-        <img src="/assets/sponsors/samsung.png" class="csc-logo" onerror="this.src='/assets/sponsors/default.png'">
         <div class="csc-info">
-          <h5>Samsung &bull; Unimed &bull; Uber (Tranche de Julho)</h5>
-          <p><b>+${formatCurrency(midPending)}</b> prontos para injeção orçamentária no FC 26!</p>
-          <p style="color: #10b981;">Status: Metas semestrais atingidas com louvor!</p>
+          <h5>${escapeHtml(brandsLabel)} (2ª Parcela — Julho/Agosto)</h5>
+          <p><b>+${formatCurrency(midPending)}</b> prontos para entrar no orçamento do ${escapeHtml(ctx.team_name)}!</p>
+          <p style="color: #10b981;">Status: Contratos vigentes mantidos normalmente até o fim da temporada (revisão anual em Dezembro).</p>
         </div>
       </div>
-      Além disso, como o time está em destaque nacional, marcas concorrentes nos procuraram querendo pagar multas rescisórias para assumir o uniforme. Como deseja proceder?`);
+      Como deseja proceder?`);
 
     setBoardroomChoices([
       {
-        text: "Excelente! Liberem os valores da 2ª parcela no orçamento e vamos também ouvir as propostas concorrentes!",
-        tag: `Liberar +${formatCurrency(midPending)} & Mesa Aberta`,
+        text: `Liberar a 2ª parcela semestral agora (+${formatCurrency(midPending)}).`,
+        tag: "Liberar 2ª Parcela",
         action: async () => {
           await triggerAllMidseasonInstallments();
           setTimeout(() => {
             addDialogueBubble("president", "Dr. Flávio Brandão (Presidente)", 
-              `Aprovado por unanimidade! A 2ª parcela semestral de <b>+${formatCurrency(midPending)}</b> foi liberada no orçamento e o script do Live Editor (F9) foi atualizado! Agora a mesa está aberta para deliberarmos propostas concorrentes.`);
+              `Aprovado! A 2ª parcela semestral de <b>+${formatCurrency(midPending)}</b> foi liberada e o script do Live Editor (F9) foi atualizado. Em Dezembro faremos a revisão anual dos contratos!`);
             setBoardroomChoices([
-              {
-                text: "Vamos analisar as propostas de marcas concorrentes na Mesa de Rescisão.",
-                tag: "Ver Concorrentes",
-                action: () => {
-                  closeBoardroomDialogueModal();
-                  openSponsorshipMeetingModal(false, "MASTER", true);
-                }
-              },
-              {
-                text: "Perfeito, presidente. Vamos manter os contratos atuais sem quebras.",
-                tag: "Encerrar Reunião",
-                action: () => closeBoardroomDialogueModal()
-              }
+              { text: "Perfeito, presidente! Vamos focar no 2º semestre.", action: () => closeBoardroomDialogueModal() }
             ]);
-          }, 600);
+          }, 500);
         }
       },
       {
-        text: "Autorizo a liberação da 2ª parcela semestral, mas não quero quebrar contratos. Manteremos os parceiros atuais até o fim!",
-        tag: `Apenas Liberar 2ª Parcela (+${formatCurrency(midPending)})`,
-        action: async () => {
-          await triggerAllMidseasonInstallments();
-          setTimeout(() => {
-            addDialogueBubble("president", "Dr. Flávio Brandão (Presidente)", 
-              `Muito nobre da sua parte, treinador. A 2ª parcela de <b>+${formatCurrency(midPending)}</b> já está creditada para a janela de inverno e nossos parceiros continuam prestigiados e blindados.`);
-            setBoardroomChoices([
-              { text: "Obrigado, presidente. Vamos ao mercado de inverno!", action: () => closeBoardroomDialogueModal() }
-            ]);
-          }, 600);
+        text: "Ver resumo dos contratos ativos e valores.",
+        tag: "Ver Contratos",
+        action: () => {
+          closeBoardroomDialogueModal();
+          openSponsorshipMeetingModal(false, "MASTER", false);
         }
       },
       {
-        text: "Prefiro aguardar mais algumas semanas antes de liberar essa verba.",
-        tag: "Postergar Liberação",
+        text: "Encerrar esta reunião por enquanto.",
         action: () => closeBoardroomDialogueModal()
       }
     ]);
-  }, 500);
+  }, 450);
 }
 
 window.openBoardroomDialogue = openBoardroomDialogue;
 window.closeBoardroomDialogueModal = closeBoardroomDialogueModal;
 
-// --- MODAL 1: REUNIÃO EXECUTIVA DE PATROCÍNIOS, TV & MESA DE RESCISÃO ---
+// --- RESUMO FINANCEIRO CLARO (IMEDIATO AGORA VS 2ª PARCELA METADE DO ANO) ---
+function buildSponsorshipTotalsCardsHtml(data) {
+  if (!data || !data.context) return "";
+  const ctx = data.context;
+  const fs = data.financial_summary || {};
+  const sYr = ctx.active_season || "2026";
+
+  // Fallback seguro caso o backend ainda não retorne financial_summary
+  const activeContracts = ["MASTER", "SLEEVE", "SHORTS"]
+    .map(k => data.slots?.[k]?.active_contract)
+    .filter(Boolean);
+  const sponsorsUpfront = fs.sponsors_upfront !== undefined
+    ? Number(fs.sponsors_upfront)
+    : activeContracts.reduce((acc, d) => acc + Number(d.upfront_amount || 0), 0);
+  const tvImmediate = fs.tv_immediate !== undefined
+    ? Number(fs.tv_immediate)
+    : (data.tv_rights?.signed && data.tv_rights?.contract ? Number(data.tv_rights.contract.total_quota || 0) : 0);
+  const totalImmediateNow = fs.total_immediate_now !== undefined
+    ? Number(fs.total_immediate_now)
+    : (sponsorsUpfront + tvImmediate);
+  const midPending = fs.midseason_pending !== undefined
+    ? Number(fs.midseason_pending)
+    : Number(data.midseason_summary?.total_pending || 0);
+  const midTotal = fs.midseason_total !== undefined
+    ? Number(fs.midseason_total)
+    : activeContracts.reduce((acc, d) => acc + Number(d.midseason_bonus_amount || 0), 0);
+  const totalAnnual = fs.total_annual !== undefined
+    ? Number(fs.total_annual)
+    : (totalImmediateNow + midTotal);
+  const activeCount = fs.active_sponsors_count !== undefined ? fs.active_sponsors_count : activeContracts.length;
+  const tvSigned = fs.tv_signed !== undefined ? fs.tv_signed : Boolean(data.tv_rights?.signed);
+
+  const midPaidAll = midTotal > 0 && midPending <= 0;
+
+  return `
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 0.75rem; margin-bottom: 0.9rem;">
+      <div style="background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.45); border-radius: 10px; padding: 0.85rem 1rem;">
+        <div style="font-size: 0.7rem; color: #34d399; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em;">💵 Recebimento Imediato (Script F9 Único)</div>
+        <div style="font-size: 1.45rem; font-weight: 900; color: #ecfdf5; margin: 3px 0;">+${formatCurrency(totalImmediateNow)}</div>
+        <div style="font-size: 0.73rem; color: #a7f3d0;">
+          Patrocínios (1ª Parc.): <b>${formatCurrency(sponsorsUpfront)}</b> &bull; TV: <b>${formatCurrency(tvImmediate)}</b>
+        </div>
+        ${totalImmediateNow > 0 ? `<div style="font-size: 0.69rem; color: #6ee7b7; margin-top: 3px;">⚡ Tudo somado em 1 único script F9 — assine tudo e rode F9 só 1 vez.</div>` : ''}
+      </div>
+
+      <div style="background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.4); border-radius: 10px; padding: 0.85rem 1rem;">
+        <div style="font-size: 0.7rem; color: #fbbf24; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em;">⏳ 2ª Parcela (Metade do Ano • Jul/Ago)</div>
+        <div style="font-size: 1.45rem; font-weight: 900; color: #fffbeb; margin: 3px 0;">
+          ${midPaidAll ? 'Quitada ✅' : '+' + formatCurrency(midPending)}
+        </div>
+        <div style="font-size: 0.73rem; color: #fde68a;">
+          ${midPaidAll
+            ? `Total de ${formatCurrency(midTotal)} já liberado em ${sYr}`
+            : (midPending > 0 ? `Liberação na avaliação de Julho/Agosto/${sYr}` : `Assine os espaços do uniforme abaixo`)}
+        </div>
+      </div>
+
+      <div style="background: rgba(56, 189, 248, 0.09); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 10px; padding: 0.85rem 1rem;">
+        <div style="font-size: 0.7rem; color: #38bdf8; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em;">📊 Total Anual Contratado (${escapeHtml(String(sYr))})</div>
+        <div style="font-size: 1.45rem; font-weight: 900; color: #f0f9ff; margin: 3px 0;">${formatCurrency(totalAnnual)}</div>
+        <div style="font-size: 0.73rem; color: #bae6fd;">
+          Uniforme: <b>${activeCount}/3</b> assinados &bull; Cota de TV: <b>${tvSigned ? 'Assinada ✅' : 'Pendente'}</b>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function updateSponsorshipModalSummary(data) {
+  if (!data || !data.context) return;
+  const greetBox = document.getElementById("smBoardGreetingBox");
+  if (greetBox) {
+    greetBox.innerHTML = buildSponsorshipTotalsCardsHtml(data);
+  }
+  // Atualizar checkmarks das 4 abas do modal
+  const tabDefs = [
+    { id: "btnSmTabMaster", label: "👕 1. Máster (Peito)", done: Boolean(data.slots?.MASTER?.active_contract) },
+    { id: "btnSmTabSleeve", label: "💪 2. Mangas", done: Boolean(data.slots?.SLEEVE?.active_contract) },
+    { id: "btnSmTabShorts", label: "🩳 3. Calção & Barra", done: Boolean(data.slots?.SHORTS?.active_contract) },
+    { id: "btnSmTabTv", label: "📺 4. Cota de TV", done: Boolean(data.tv_rights?.signed) },
+  ];
+  tabDefs.forEach(t => {
+    const btn = document.getElementById(t.id);
+    if (btn) btn.textContent = t.done ? `${t.label} ✅` : t.label;
+  });
+}
+
+// --- MODAL 1: PATROCÍNIOS & COTA DE TV ---
 let currentSponsorshipAllowNegotiation = false;
 
 async function openSponsorshipMeetingModal(checkCalendar = true, initialTab = "MASTER", allowNegotiation = false) {
@@ -10399,55 +10530,9 @@ async function openSponsorshipMeetingModal(checkCalendar = true, initialTab = "M
   if (!modal) return;
 
   document.getElementById("smModalTierTag").textContent = `${ctx.tier_label} (${ctx.exposure_multiplier}x)`;
-  document.getElementById("smModalWindowTag").textContent = ctx.window_label;
-  
-  const greetBox = document.getElementById("smBoardGreetingBox");
-  if (greetBox) {
-    greetBox.innerHTML = `
-      <div style="display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap;">
-        <div style="display: flex; align-items: center; gap: 10px; background: rgba(0,0,0,0.3); padding: 8px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.08);">
-          <img src="/uploads/manager_carreira_ativa.png" onerror="this.src='/assets/avatars/sigalapelotanews.png'" style="width: 44px; height: 44px; border-radius: 8px; object-fit: cover; border: 1px solid #facc15;" alt="Beto Junior">
-          <div>
-            <div style="font-size: 0.75rem; color: #facc15; font-weight: 800; text-transform: uppercase;">Treinador Presente</div>
-            <div style="font-weight: 800; font-size: 0.95rem; color: #fff;">Beto Junior</div>
-          </div>
-        </div>
-        <div style="flex: 1; min-width: 280px;">
-          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
-            <span style="font-size: 0.74rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: ${ctx.window_open ? '#34d399' : '#f59e0b'};">
-              ${ctx.window_state === 'MEIO_TEMPORADA'
-                ? '🏛️ REUNIÃO SEMESTRAL DE MEIO DE ANO (JULHO E AGOSTO • ABERTO ATÉ 31/08) • DELIBERAÇÃO DE METAS & RESCISÃO'
-                : (ctx.window_open
-                    ? '🏛️ REUNIÃO MAGNA ABERTA • DELIBERAÇÃO COMERCIAL'
-                    : `🔒 SESSÃO ORDINÁRIA • CONSELHO FECHADO (Próxima Janela: Julho e Agosto/${ctx.active_season})`)}
-            </span>
-            <span style="font-size: 0.7rem; color: #94a3b8; font-family: monospace;">Data do Save: ${ctx.in_game_date}</span>
-          </div>
-          <div style="font-size: 0.88rem; line-height: 1.55; color: #f1f5f9; margin-bottom: 8px;">
-            ${data.board_greeting}
-          </div>
-          <div style="margin-bottom: 10px; padding: 7px 12px; background: rgba(0,0,0,0.35); border-radius: 8px; border: 1px solid rgba(255,255,255,0.08); font-size: 0.77rem;">
-            <span style="color: #fbbf24; font-weight: 700; font-size: 0.72rem; text-transform: uppercase; display: flex; align-items: center; gap: 5px;">
-              <i data-lucide="target" style="width: 13px; height: 13px;"></i> Metas Estabelecidas com o Conselho (${ctx.active_season}):
-            </span>
-            <div style="color: #cbd5e1; margin-top: 3px; line-height: 1.45;">
-              ${data.governance_goals?.active_goals?.length ? data.governance_goals.active_goals.map(g => `<span style="display: inline-block; margin-right: 14px;">&bull; <b style="color: #38bdf8;">${escapeHtml(g.source)}:</b> ${escapeHtml(g.goal)} <span style="color: #facc15;">(${escapeHtml(g.status)})</span></span>`).join("") : 'Manter campanha competitiva na divisão'}
-            </div>
-          </div>
-          <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-            <button type="button" class="btn-primary btn-xs" onclick="openBoardroomDialogue()" style="background: linear-gradient(135deg, #f59e0b, #d97706); border: none; color: #0f172a; font-weight: 800; padding: 6px 12px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; border-radius: 6px;">
-              <i data-lucide="messages-square" style="width: 14px; height: 14px;"></i> Abrir Diálogo Interativo com o Conselho
-            </button>
-            ${ctx.window_open ? `
-              <button type="button" class="btn-secondary btn-xs" onclick="openSponsorshipMeetingModal(false, currentSponsorshipModalTab, !currentSponsorshipAllowNegotiation)" style="border: 1px solid ${currentSponsorshipAllowNegotiation ? '#f87171' : '#fbbf24'}; color: ${currentSponsorshipAllowNegotiation ? '#f87171' : '#fbbf24'}; padding: 6px 12px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; border-radius: 6px;">
-                <i data-lucide="handshake" style="width: 14px; height: 14px;"></i> ${currentSponsorshipAllowNegotiation ? 'Ver Contratos Atuais' : '⚠️ Mesa de Rescisão & Propostas Concorrentes'}
-              </button>
-            ` : ''}
-          </div>
-        </div>
-      </div>
-    `;
-  }
+  document.getElementById("smModalWindowTag").textContent = `${ctx.in_game_date}`;
+
+  updateSponsorshipModalSummary(data);
 
   currentSponsorshipModalTab = initialTab;
   switchSponsorshipModalSlot(initialTab);
@@ -10536,77 +10621,78 @@ function switchSponsorshipModalSlot(slotKey) {
   const activeDeal = slotObj.active_contract;
   const proposals = slotObj.proposals || [];
 
-  // Se há contrato ativo e NÃO estamos na Mesa de Rescisão/Concorrentes (propostas vazias)
+  // Se há contrato ativo e NÃO abriu a revisão de fim de ano (propostas vazias)
   if (activeDeal && proposals.length === 0) {
+    const upfrontVal = Number(activeDeal.upfront_amount ?? activeDeal.upfront_paid ?? 0);
+    const midVal = Number(activeDeal.midseason_bonus_amount ?? activeDeal.midseason_bonus ?? 0);
     bodyEl.innerHTML = `
-      <div class="glass-card" style="padding: 1.5rem; background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(16, 185, 129, 0.4); border-radius: 12px; margin-bottom: 1rem;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.15rem; flex-wrap: wrap; gap: 0.75rem;">
-          <span class="badge-tag green" style="font-size: 0.8rem; font-weight: 800; display: flex; align-items: center; gap: 5px;">
-            <i data-lucide="shield-check" style="width: 14px; height: 14px;"></i> CONTRATO ATIVO E BLINDADO
+      <div class="glass-card" style="padding: 1.35rem; background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(16, 185, 129, 0.4); border-radius: 12px; margin-bottom: 1rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.75rem;">
+          <span class="badge-tag green" style="font-size: 0.78rem; font-weight: 800; display: flex; align-items: center; gap: 5px;">
+            <i data-lucide="shield-check" style="width: 14px; height: 14px;"></i> CONTRATO ASSINADO E VIGENTE
           </span>
-          <span class="badge-tag blue" style="font-size: 0.8rem; font-weight: 700;">
-            Vigência Contratual: ${activeDeal.start_season}–${activeDeal.end_season}
+          <span class="badge-tag blue" style="font-size: 0.78rem; font-weight: 700;">
+            Vigência: ${activeDeal.start_season}–${activeDeal.end_season}
           </span>
         </div>
 
-        <div style="display: flex; align-items: center; gap: 1.25rem; background: rgba(255,255,255,0.04); padding: 1.1rem 1.25rem; border-radius: 10px; margin-bottom: 1.25rem; border: 1px solid rgba(255,255,255,0.08);">
-          <div style="width: 90px; height: 65px; background: #ffffff; border-radius: 8px; padding: 6px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; box-shadow: 0 4px 12px rgba(0,0,0,0.35);">
-            <img src="${activeDeal.logo_url || '/assets/sponsors/default.png'}" alt="${escapeHtml(activeDeal.brand_name)}" style="max-width: 100%; max-height: 100%; object-fit: contain;">
+        <div style="display: flex; align-items: center; gap: 1.15rem; background: rgba(255,255,255,0.04); padding: 1rem 1.15rem; border-radius: 10px; margin-bottom: 1rem; border: 1px solid rgba(255,255,255,0.08);">
+          <div style="width: 82px; height: 58px; background: #ffffff; border-radius: 8px; padding: 6px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+            <img src="${activeDeal.logo_url || '/assets/sponsors/default.png'}" alt="${escapeHtml(activeDeal.brand_name)}" style="max-width: 100%; max-height: 100%; object-fit: contain;" onerror="this.style.display='none'">
           </div>
           <div>
-            <h3 style="margin: 0; font-size: 1.4rem; color: #f8fafc; font-weight: 800;">${escapeHtml(activeDeal.brand_name)}</h3>
-            <span style="font-size: 0.85rem; color: #38bdf8; font-weight: 700;">Espaço Oficial: ${escapeHtml(slotObj.slot_name)}</span>
-            <p style="margin: 4px 0 0 0; font-size: 0.8rem; color: #94a3b8; font-style: italic;">"${escapeHtml(activeDeal.slogan || 'Patrocinador Oficial do Clube')}"</p>
+            <h3 style="margin: 0; font-size: 1.3rem; color: #f8fafc; font-weight: 800;">${escapeHtml(activeDeal.brand_name)}</h3>
+            <span style="font-size: 0.82rem; color: #38bdf8; font-weight: 700;">${escapeHtml(slotObj.slot_name)}</span>
+            ${activeDeal.goal_description ? `<p style="margin: 4px 0 0 0; font-size: 0.78rem; color: #cbd5e1;">🎯 <b>Meta:</b> ${escapeHtml(activeDeal.goal_description)}</p>` : ''}
           </div>
         </div>
 
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 1rem; background: rgba(255,255,255,0.03); padding: 1.1rem; border-radius: 10px; margin-bottom: 1.25rem;">
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0.85rem; background: rgba(255,255,255,0.03); padding: 1rem; border-radius: 10px; margin-bottom: 1rem;">
           <div>
-            <span style="color: #94a3b8; font-size: 0.76rem; display: block; font-weight: 600; text-transform: uppercase;">Valor Total Anual:</span>
-            <strong style="color: #f8fafc; font-size: 1.15rem;">${formatCurrency(activeDeal.annual_value)} / ano</strong>
+            <span style="color: #94a3b8; font-size: 0.72rem; display: block; font-weight: 700; text-transform: uppercase;">1ª Parcela (Imediata):</span>
+            <strong style="color: #34d399; font-size: 1.15rem;">+${formatCurrency(upfrontVal)} ✅</strong>
           </div>
           <div>
-            <span style="color: #94a3b8; font-size: 0.76rem; display: block; font-weight: 600; text-transform: uppercase;">Entrada À Vista (Paga):</span>
-            <strong style="color: #34d399; font-size: 1.15rem;">+${formatCurrency(activeDeal.upfront_paid)}</strong>
-          </div>
-          <div>
-            <span style="color: #94a3b8; font-size: 0.76rem; display: block; font-weight: 600; text-transform: uppercase;">2ª Parcela (Julho / Metas):</span>
+            <span style="color: #94a3b8; font-size: 0.72rem; display: block; font-weight: 700; text-transform: uppercase;">2ª Parcela (Metade do Ano):</span>
             <strong style="color: ${activeDeal.midseason_paid ? '#34d399' : '#fbbf24'}; font-size: 1.15rem;">
-              ${activeDeal.midseason_paid ? 'Creditada ✅' : formatCurrency(activeDeal.midseason_bonus)}
+              ${activeDeal.midseason_paid ? formatCurrency(midVal) + ' (Paga ✅)' : '+' + formatCurrency(midVal) + ' (Jul/Ago)'}
             </strong>
+          </div>
+          <div>
+            <span style="color: #94a3b8; font-size: 0.72rem; display: block; font-weight: 700; text-transform: uppercase;">Valor Total Anual:</span>
+            <strong style="color: #f8fafc; font-size: 1.15rem;">${formatCurrency(activeDeal.annual_value)} / ano</strong>
           </div>
         </div>
 
         <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center;">
           ${slotObj.can_claim_midseason ? `
             <button type="button" class="btn-primary" onclick="triggerSponsorInstallment('${activeDeal.id}', 'MIDSEASON')" style="background: linear-gradient(135deg, #10b981, #059669); border: none; font-weight: 800; cursor: pointer; display: flex; align-items: center; gap: 6px; padding: 0.6rem 1.2rem;">
-              <i data-lucide="dollar-sign"></i> Liberar 2ª Parcela de Julho (+${formatCurrency(activeDeal.midseason_bonus)})
+              <i data-lucide="dollar-sign"></i> Liberar 2ª Parcela (+${formatCurrency(midVal)})
             </button>
           ` : (activeDeal.midseason_paid ? `
             <span class="badge-tag green" style="padding: 6px 12px; font-size: 0.78rem;">
               ✅ 2ª Parcela Semestral Creditada
             </span>
           ` : `
-            <span class="badge-tag blue" style="padding: 6px 12px; font-size: 0.78rem;" title="Data do save: ${cachedSponsorshipDashboard.context.in_game_date}">
-              🔒 2ª Parcela Bloqueada (Prevista para Julho/${cachedSponsorshipDashboard.context.active_season})
+            <span class="badge-tag blue" style="padding: 6px 12px; font-size: 0.78rem;">
+              ⏳ 2ª Parcela prevista para Julho/Agosto/${cachedSponsorshipDashboard.context.active_season}
             </span>
           `)}
 
           ${slotObj.can_recall_january ? `
             <button type="button" class="btn-primary" onclick="triggerSponsorInstallment('${activeDeal.id}', 'RECALL_JAN')" style="background: linear-gradient(135deg, #38bdf8, #0284c7); border: none; font-weight: 800; cursor: pointer; display: flex; align-items: center; gap: 6px; padding: 0.6rem 1.2rem;">
-              <i data-lucide="refresh-cw"></i> Resgatar Aporte da Temporada (+${formatCurrency(activeDeal.upfront_paid)})
+              <i data-lucide="refresh-cw"></i> Revisão Anual &amp; Reajuste (${cachedSponsorshipDashboard.context.active_season})
             </button>
           ` : ''}
 
-          ${cachedSponsorshipDashboard.context.window_open ? `
-            <button type="button" class="btn-secondary" onclick="openSponsorshipMeetingModal(false, '${slotKey}', true)" style="border: 1px solid rgba(245, 158, 11, 0.5); color: #fbbf24; font-size: 0.8rem; padding: 6px 14px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;">
-              <i data-lucide="handshake" style="width: 14px; height: 14px;"></i> ⚠️ Abrir Mesa de Rescisão &amp; Concorrentes (Janela Oficial Aberta)
+          ${slotObj.can_open_year_end_rescission ? `
+            <button type="button" class="btn-secondary" onclick="openSponsorshipMeetingModal(false, '${slotKey}', true)" style="border: 1px solid rgba(245, 158, 11, 0.5); color: #fbbf24; font-size: 0.8rem; padding: 6px 14px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; margin-left: auto;">
+              <i data-lucide="handshake" style="width: 14px; height: 14px;"></i> Mesa de Rescisão &amp; Propostas Melhores (Fim de Ano)
             </button>
           ` : `
-            <div style="font-size: 0.82rem; color: #94a3b8; display: flex; align-items: center; gap: 8px; margin-left: auto;">
-              <i data-lucide="shield-check" style="color: #34d399; width: 16px; height: 16px;"></i>
-              <span>Contrato blindado • Propostas concorrentes bloqueadas fora das janelas de Julho e Dezembro</span>
-            </div>
+            <span style="font-size: 0.78rem; color: #94a3b8; margin-left: auto;">
+              Propostas concorrentes e revisão anual liberadas apenas no fim da temporada (Dezembro/${cachedSponsorshipDashboard.context.active_season}).
+            </span>
           `}
         </div>
       </div>
@@ -10616,22 +10702,19 @@ function switchSponsorshipModalSlot(slotKey) {
   }
 
   let activeBannerHtml = "";
-  if (activeDeal) {
+  if (activeDeal && proposals.length > 0) {
     const termFee = proposals[0] ? proposals[0].termination_fee : (activeDeal.annual_value * 0.4);
     activeBannerHtml = `
-      <div style="margin-bottom: 1rem; padding: 0.9rem 1.1rem; border-radius: 10px; background: rgba(239, 68, 68, 0.08); border: 1px solid rgba(239, 68, 68, 0.35); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
+      <div style="margin-bottom: 1rem; padding: 0.85rem 1.1rem; border-radius: 10px; background: rgba(245, 158, 11, 0.09); border: 1px solid rgba(245, 158, 11, 0.4); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
         <div>
-          <strong style="color: #f87171; font-size: 0.9rem;">⚠️ MESA DE RESCISÃO CONTRATUAL ABERTA (${escapeHtml(slotObj.slot_name)})</strong>
-          <p style="margin: 3px 0 0 0; font-size: 0.8rem; color: #cbd5e1;">
-            Contrato vigente com <b>${escapeHtml(activeDeal.brand_name)}</b> (${activeDeal.start_season}–${activeDeal.end_season}). Multa rescisória de quebra (40%): <b style="color: #fbbf24;">${formatCurrency(termFee)}</b>.
-            Você pode escolher abaixo entre <b>o novo patrocinador pagar 100% da multa</b> (contrato de 2 anos + meta rígida) ou <b>o clube bancar a multa</b>.
+          <strong style="color: #fbbf24; font-size: 0.88rem;">📅 MESA DE RESCISÃO — FIM DE TEMPORADA (${escapeHtml(slotObj.slot_name)})</strong>
+          <p style="margin: 3px 0 0 0; font-size: 0.79rem; color: #cbd5e1;">
+            Contrato atual: <b>${escapeHtml(activeDeal.brand_name)}</b> (${formatCurrency(activeDeal.annual_value)}/ano). Multa rescisória: <b style="color: #fbbf24;">${formatCurrency(termFee)}</b>.
           </p>
         </div>
-        <div>
-          <button type="button" class="btn-secondary btn-xs" onclick="openSponsorshipMeetingModal(false, '${slotKey}', false)" style="border: 1px solid rgba(255,255,255,0.2); font-size: 0.75rem; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;">
-            <i data-lucide="arrow-left" style="width: 13px; height: 13px;"></i> Voltar ao Contrato Vigente
-          </button>
-        </div>
+        <button type="button" class="btn-secondary btn-xs" onclick="openSponsorshipMeetingModal(false, '${slotKey}', false)" style="border: 1px solid rgba(255,255,255,0.2); font-size: 0.75rem; cursor: pointer;">
+          ← Voltar ao Contrato Vigente
+        </button>
       </div>
     `;
   }

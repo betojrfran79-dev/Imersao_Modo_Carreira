@@ -35,13 +35,37 @@ def get_squad_audit_report(save_id="carreira_ativa", season_year=None):
     user_team_name = save_info.get("current_team_name", "Madureira")
     manager_name = save_info.get("manager_name", "Professor")
 
+    # Descobrir todas as temporadas da carreira para saber se estamos na 1ª temporada
+    cur.execute("""
+        SELECT DISTINCT season_year FROM (
+            SELECT season_year FROM season_competitions WHERE save_id = ?
+            UNION
+            SELECT season_year FROM finances WHERE save_id = ?
+            UNION
+            SELECT season_year FROM matches WHERE save_id = ?
+        ) WHERE season_year IS NOT NULL AND season_year != '' AND season_year != '57053'
+        ORDER BY CAST(season_year AS INTEGER) ASC
+    """, (save_id, save_id, save_id))
+    career_seasons_list = [str(r[0]) for r in cur.fetchall() if str(r[0]).isdigit()]
+    is_first_season = (len(career_seasons_list) <= 1)
+
     if not season_year:
-        cur.execute("""
-        SELECT MAX(season_year) FROM matches 
-        WHERE save_id = ? AND season_year NOT IN ('57053')
-        """, (save_id,))
-        m_row = cur.fetchone()
-        season_year = m_row[0] if m_row and m_row[0] else "2029"
+        try:
+            c_yr_init, c_dt_init = database.get_active_career_context(save_id)
+            if c_dt_init and c_dt_init.year >= 2025:
+                season_year = str(c_dt_init.year)
+        except Exception:
+            pass
+    if not season_year:
+        if career_seasons_list:
+            season_year = career_seasons_list[-1]
+        else:
+            cur.execute("""
+            SELECT MAX(season_year) FROM matches 
+            WHERE save_id = ? AND season_year NOT IN ('57053')
+            """, (save_id,))
+            m_row = cur.fetchone()
+            season_year = m_row[0] if m_row and m_row[0] else "2030"
 
     # 2. Carregar estatísticas do elenco na temporada (Geral)
     cur.execute("""
@@ -67,6 +91,29 @@ def get_squad_audit_report(save_id="carreira_ativa", season_year=None):
         ORDER BY appearances DESC, avg_rating DESC
         """, (save_id, season_year))
         players_stats = [dict(r) for r in cur.fetchall()]
+
+    # Remover atletas já vendidos ou emprestados para fora do clube (última movimentação = saída)
+    try:
+        cur.execute("""
+            SELECT player_id, from_team_id, to_team_id, transfer_type
+            FROM transfers
+            WHERE save_id = ? AND (from_team_id = ? OR to_team_id = ?)
+            ORDER BY id ASC
+        """, (save_id, user_team_id, user_team_id))
+        last_moves = {}
+        for tr in cur.fetchall():
+            if tr["player_id"]:
+                last_moves[int(tr["player_id"])] = dict(tr)
+        departed_ids = {
+            pid for pid, mv in last_moves.items()
+            if mv.get("from_team_id") == user_team_id
+            and mv.get("to_team_id") != user_team_id
+            and str(mv.get("transfer_type") or "").upper() in ("SALE", "LOAN_OUT")
+        }
+        if departed_ids:
+            players_stats = [p for p in players_stats if int(p.get("player_id") or 0) not in departed_ids]
+    except Exception:
+        pass
 
     # 3. Cruzar com idades e contratos reais de jogadores_contratos.csv ou DADOS_CARREIRA.json
     player_extra = {}
@@ -183,13 +230,13 @@ def get_squad_audit_report(save_id="carreira_ativa", season_year=None):
         """, (save_id, season_year, user_team_id))
         st_row = cur.fetchone()
         user_standings = dict(st_row) if st_row else {
-            "position": 1, "played": 20, "wins": 11, "draws": 6, "losses": 3, "points": 39, "goal_diff": 23
+            "position": 0, "played": 0, "wins": 0, "draws": 0, "losses": 0, "points": 0, "goal_diff": 0
         }
 
-    cur_pos = int(user_standings.get("position") or 1)
-    cur_played = int(user_standings.get("played") or 20)
-    cur_pts = int(user_standings.get("points") or 39)
-    cur_wins = int(user_standings.get("wins") or 11)
+    cur_pos = int(user_standings.get("position") or 0)
+    cur_played = int(user_standings.get("played") or 0)
+    cur_pts = int(user_standings.get("points") or 0)
+    cur_wins = int(user_standings.get("wins") or 0)
 
     current_date_str = str(save_info.get("current_date") or "")
     cur_month = 0
@@ -213,148 +260,255 @@ def get_squad_audit_report(save_id="carreira_ativa", season_year=None):
         except Exception:
             cur_month = 0
 
-    # Janelas de Reunião da Diretoria (Comitê de Avaliação de Gestão & Treinador):
-    # - Fim de Temporada: Novembro e Dezembro (mês 11, 12) ou rodadas finais (>= 34)
-    # - Meio de Temporada: Julho e Agosto (mês 6, 7 ou 8 • Aberto até o fim de Agosto!) OU metade das rodadas (17 a 23)
-    if cur_played >= 34 or cur_month in (11, 12):
-        meeting_period = "Reunião de Fim de Temporada"
+    # Janelas Oficiais de Reunião de Planejamento & Avaliação da Diretoria (seguindo o calendário real do app):
+    # - 1ª Temporada: Janeiro (mês 1) — Planejamento Inicial
+    # - Anos seguintes: Dezembro (mês 12) — Fim de Temporada / Planejamento do Próximo Ano
+    #   (e Janeiro na virada de ano enquanto o Brasileirão do novo ano ainda está em pré-temporada / 0 jogos)
+    # - Meio de Temporada (todos os anos): Julho e Agosto (meses 7 e 8) — Avaliação de Desempenho & 2ª Parcela do Patrocínio
+    if is_first_season and cur_month == 1:
+        meeting_period = f"Reunião de Planejamento — Início da Carreira (Janeiro/{season_year})"
         meeting_trigger_active = True
-    elif cur_month in (6, 7, 8) or (17 <= cur_played <= 23):
-        meeting_period = "Comitê de Meio de Temporada"
+    elif cur_month == 12:
+        meeting_period = f"Reunião de Planejamento & Fim de Temporada (Dezembro/{season_year})"
+        meeting_trigger_active = True
+    elif cur_month == 1 and cur_played == 0:
+        meeting_period = f"Reunião de Planejamento & Pré-Temporada (Janeiro/{season_year})"
+        meeting_trigger_active = True
+    elif cur_month in (7, 8):
+        mes_txt = "Agosto" if cur_month == 8 else "Julho"
+        meeting_period = f"Reunião de Meio de Temporada ({mes_txt}/{season_year} • Avaliação & 2ª Parcela)"
         meeting_trigger_active = True
     else:
-        meeting_period = "Auditoria Contínua do Comitê"
+        prox_janela = "Julho/Agosto (Meio de Temporada)" if cur_month < 7 else "Dezembro (Fim de Temporada)"
+        meeting_period = f"Acompanhamento Contínuo ({current_date_str or season_year} • Próxima: {prox_janela})"
         meeting_trigger_active = False
 
-    # 1.1 Consultar histórico de glórias e títulos recentes (Crédito do Treinador com a Diretoria)
+    # 1.1 Consultar histórico CUMULATIVO completo de glórias e títulos (Memória Contínua — NUNCA zera a cada ano)
     prev_year = str(int(season_year) - 1) if season_year and str(season_year).isdigit() else "2029"
+    next_year = str(int(season_year) + 1) if season_year and str(season_year).isdigit() else "2031"
     cur.execute("""
     SELECT season_year, award_type, title, team_name FROM manager_awards 
     WHERE save_id = ? AND (team_name LIKE ? OR ? LIKE '%' || team_name || '%')
-    ORDER BY season_year DESC
+    ORDER BY CAST(season_year AS INTEGER) ASC, id ASC
     """, (save_id, f"%{user_team_name[:6]}%", user_team_name))
     awards_rows = [dict(r) for r in cur.fetchall()]
-    
-    prev_year_titles = [r["title"] for r in awards_rows if str(r["season_year"]) == prev_year]
-    curr_year_titles = [r["title"] for r in awards_rows if str(r["season_year"]) == str(season_year)]
-    all_titles = [r["title"] for r in awards_rows]
 
-    was_champion_serie_a = any("Série A" in t or "Brasileirão Série A" in t for t in prev_year_titles)
-    was_champion_carioca = any("Carioc" in t for t in prev_year_titles)
-    won_supercopa = any("Supercopa" in t for t in curr_year_titles)
-    is_defending_champion = was_champion_serie_a
+    # Complementar com season_competitions do ano vigente caso algum título ainda não tenha sido duplicado em manager_awards
+    cur.execute("""
+    SELECT season_year, competition_name, final_position, games_played, wins, draws, losses
+    FROM season_competitions
+    WHERE save_id = ?
+    ORDER BY CAST(season_year AS INTEGER) ASC, id ASC
+    """, (save_id,))
+    all_season_comps = [dict(r) for r in cur.fetchall()]
 
-    # Cálculo calibrado da nota do treinador (0.0 a 10.0)
-    # Considera:
-    # 1. Colocação atual na liga
-    # 2. Histórico recente glorioso (Crédito com o Conselho: Atual Campeão Brasileiro e Carioca)
-    # 3. Títulos já conquistados no ano vigente (ex: Supercopa do Brasil)
-    base_score = 9.8 if cur_pos == 1 else (9.5 if cur_pos <= 4 else (8.8 if cur_pos <= 8 else (7.5 if cur_pos <= 14 else 6.0)))
-    
-    # Bônus de Prestígio e Crédito Histórico da Diretoria
-    prestige_bonus = 0.0
-    if is_defending_champion:
-        prestige_bonus += 0.4  # Atual Campeão Brasileiro
-    if was_champion_carioca:
-        prestige_bonus += 0.2  # Campeão Estadual recente
-    if won_supercopa:
-        prestige_bonus += 0.3  # Já faturou título nacional no ano vigente
+    def _clean_trophy_name(raw_t):
+        t = str(raw_t or "").strip()
+        for pref in ("Campeão da ", "Campeão do ", "Campeão de ", "Campeão "):
+            if t.lower().startswith(pref.lower()):
+                return t[len(pref):].strip()
+        return t
 
-    # No início de campeonato (cur_played <= 10), o crédito histórico segura a moral do técnico
-    if cur_played <= 10:
-        if is_defending_champion:
-            manager_score = min(10.0, max(9.4, base_score + prestige_bonus))
-        else:
-            manager_score = min(10.0, base_score + prestige_bonus)
+    curr_year_titles = []
+    seen_curr = set()
+    for r in awards_rows:
+        if str(r["season_year"]) == str(season_year):
+            cn = _clean_trophy_name(r["title"])
+            if cn.lower() not in seen_curr:
+                seen_curr.add(cn.lower())
+                curr_year_titles.append(cn)
+    for sc in all_season_comps:
+        if str(sc["season_year"]) == str(season_year) and "campe" in str(sc.get("final_position") or "").lower():
+            cn = _clean_trophy_name(sc["competition_name"])
+            if cn.lower() not in seen_curr:
+                seen_curr.add(cn.lower())
+                curr_year_titles.append(cn)
+
+    prev_year_titles = [_clean_trophy_name(r["title"]) for r in awards_rows if str(r["season_year"]) == prev_year]
+    all_titles_records = [
+        {"year": str(r["season_year"]), "name": _clean_trophy_name(r["title"])}
+        for r in awards_rows
+    ]
+    total_career_trophies = len(all_titles_records)
+    first_career_year = career_seasons_list[0] if career_seasons_list else str(season_year)
+
+    won_libertadores_curr = any("libertadores" in t.lower() for t in curr_year_titles)
+    won_intercontinental_curr = any("intercontinental" in t.lower() or "mundial" in t.lower() for t in curr_year_titles)
+    won_copa_br_curr = any("copa do brasil" in t.lower() for t in curr_year_titles)
+    won_serie_a_curr = any("série a" in t.lower() or "brasileirão" in t.lower() for t in curr_year_titles)
+    won_continental_ever = any("libertadores" in r["name"].lower() or "sul-americana" in r["name"].lower() or "intercontinental" in r["name"].lower() or "mundial" in r["name"].lower() for r in all_titles_records)
+
+    was_champion_serie_a = any("série a" in t.lower() or "brasileirão" in t.lower() for t in prev_year_titles)
+    is_defending_champion = was_champion_serie_a or won_serie_a_curr
+    is_end_of_season = (cur_month == 12 or cur_played >= 38)
+    is_preseason_new_year = (not is_first_season and cur_month == 1 and cur_played == 0)
+    is_mid_season = (cur_month in (7, 8))
+    is_career_start = (is_first_season and cur_month == 1)
+
+    # Cálculo calibrado da nota do treinador (0.0 a 10.0) com memória cumulativa
+    if cur_played == 0:
+        base_score = 9.6 if (total_career_trophies >= 3 or prev_year_titles) else 8.5
     else:
-        manager_score = min(10.0, base_score + (prestige_bonus * 0.5))
-    manager_score = round(manager_score, 1)
+        base_score = 9.8 if cur_pos == 1 else (9.5 if cur_pos <= 4 else (8.8 if cur_pos <= 8 else (7.5 if cur_pos <= 14 else 6.0)))
+    prestige_bonus = min(1.2, (len(curr_year_titles) * 0.25) + (len(prev_year_titles) * 0.15) + (total_career_trophies * 0.05))
+    if won_libertadores_curr or won_intercontinental_curr or won_continental_ever:
+        prestige_bonus += 0.5
+    manager_score = round(min(10.0, base_score + prestige_bonus), 1)
 
-    if cur_pos == 1:
+    def _join_pt_list(items):
+        if not items:
+            return ""
+        if len(items) == 1:
+            return items[0]
+        return ", ".join(items[:-1]) + " e " + items[-1]
+
+    curr_titles_str = _join_pt_list(curr_year_titles)
+    prev_titles_str = _join_pt_list(prev_year_titles)
+
+    if cur_pos == 1 or len(curr_year_titles) >= 3 or (cur_played == 0 and (len(prev_year_titles) >= 2 or total_career_trophies >= 4)):
         approved_cap = round(max_wage * 1.25 / 100.0) * 100.0
-        board_status = "CONSAGRAÇÃO HISTÓRICA (LÍDER ISOLADO)"
         board_badge = "badge-elite"
-        board_verdict = f"Apoio irrestrito e aprovação total do Conselho. A campanha de liderança isolada ({cur_pts} pts em {cur_played} jogos) consolida a dinastia do {user_team_name}."
+        if is_end_of_season and curr_year_titles:
+            t_count = len(curr_year_titles)
+            era_tag = f"TEMPORADA LENDÁRIA ({t_count} TÍTULOS EM {season_year})" if t_count >= 4 else f"CAMPEÃO E CONSAGRADO EM {season_year}"
+            board_status = era_tag
+            board_verdict = (
+                f"Encerramento épico de {season_year}: {t_count} título(s) conquistado(s) ({curr_titles_str}), "
+                f"totalizando {total_career_trophies} taças desde {first_career_year}. "
+                f"No Brasileirão: {cur_pos}º lugar com {cur_pts} pts em {cur_played} jogos. "
+                f"Metas {next_year}: defender a hegemonia nacional/continental e expandir receitas mantendo sustentabilidade financeira."
+            )
+        else:
+            board_status = "CONSAGRAÇÃO HISTÓRICA (DINASTIA DE ELITE)"
+            board_verdict = (
+                f"Apoio irrestrito do Conselho ({total_career_trophies} títulos na era {manager_name}). "
+                f"Na liga: {cur_pos}º lugar ({cur_pts} pts em {cur_played} jogos)."
+                + (f" Já conquistou em {season_year}: {curr_titles_str}." if curr_year_titles else "")
+            )
         budget_adjustment = (
-            f"Regra de Teto do Conselho (guia para suas negociações no jogo): por mérito esportivo, "
-            f"você tem aval para subir o teto salarial individual de ${max_wage:,.0f}/sem em até +25% "
-            f"(máx. ${approved_cap:,.0f}/sem) exclusivamente para renovar com Pilares ou trazer titular incontestável."
+            f"Diretriz Orçamentária {next_year if is_end_of_season else season_year}: por mérito esportivo e histórico cumulativo, "
+            f"o Conselho aprova teto salarial individual de até ${approved_cap:,.0f}/sem (+25% sobre ${max_wage:,.0f}/sem) "
+            f"para blindar pilares e contratar reforços de impacto."
         )
     elif cur_pos <= 4:
         approved_cap = round(max_wage * 1.15 / 100.0) * 100.0
-        if is_defending_champion:
-            board_status = "ATUAL CAMPEÃO NACIONAL • G-4 DE ELITE"
-        else:
-            board_status = "APROVADO COM LOUVOR (ZONA LIBERTADORES)"
+        board_status = f"FECHAMENTO G-4 / LIBERTADORES ({season_year})" if is_end_of_season else "APROVADO COM LOUVOR (ZONA LIBERTADORES)"
         board_badge = "badge-success"
-        board_verdict = f"Desempenho de altíssimo nível ({cur_pos}º lugar com {cur_pts} pts em {cur_played} jogos). O {user_team_name} defende sua posição entre os gigantes do país e briga diretamente pelo topo."
+        board_verdict = (
+            f"{'Temporada encerrada' if is_end_of_season else 'Campanha em andamento'} no G-4 ({cur_pos}º lugar, {cur_pts} pts em {cur_played} jogos). "
+            + (f"Títulos em {season_year}: {curr_titles_str}. " if curr_year_titles else "")
+            + f"Histórico acumulado: {total_career_trophies} taças sob o comando de {manager_name}."
+        )
         budget_adjustment = (
-            f"Regra de Teto do Conselho (guia para negociações no jogo): liberada flexibilização de até +15% "
-            f"sobre o maior salário atual (de ${max_wage:,.0f} para até ${approved_cap:,.0f}/sem) visando manter o elenco competitivo."
+            f"Diretriz Orçamentária: flexibilização de até +15% sobre o maior salário atual "
+            f"(de ${max_wage:,.0f} para até ${approved_cap:,.0f}/sem) visando elevar o patamar competitivo."
         )
     elif cur_pos <= 10:
         approved_cap = max_wage
-        if is_defending_champion and cur_played <= 10:
-            board_status = "CRÉDITO HISTÓRICO TOTAL (INÍCIO DE TEMPORADA)"
-            board_badge = "badge-elite"
-            board_verdict = f"Início de temporada em andamento ({cur_pos}º lugar com {cur_pts} pts). A diretoria mantém total respaldo ao treinador campeão nacional."
-        else:
-            board_status = "DENTRO DOS OBJETIVOS (SUL-AMERICANA)"
-            board_badge = "badge-good"
-            board_verdict = f"Temporada sólida ({cur_pos}º lugar com {cur_pts} pts), cumprindo os objetivos financeiros e esportivos estipulados no início do ano."
+        board_status = "DENTRO DOS OBJETIVOS (SUL-AMERICANA)"
+        board_badge = "badge-good"
+        board_verdict = f"{'Temporada encerrada' if is_end_of_season else 'Campanha'} em {cur_pos}º lugar ({cur_pts} pts em {cur_played} jogos), mantendo estabilidade esportiva e financeira."
         budget_adjustment = (
-            f"Regra de Teto do Conselho: manutenção do teto salarial atual (${max_wage:,.0f}/sem). "
+            f"Diretriz Orçamentária: manutenção do teto salarial atual (${max_wage:,.0f}/sem). "
             f"Novas contratações devem ser financiadas por vendas ou trocas na janela."
         )
     else:
         approved_cap = round(avg_wage * 1.1 / 100.0) * 100.0
-        if is_defending_champion and cur_played <= 10:
-            board_status = "SUPORTE AO CAMPEÃO (MOMENTO DE AJUSTE)"
-            board_badge = "badge-good"
-            board_verdict = f"Início de campeonato oscilante, mas o respaldo ao atual campeão brasileiro permanece sólido."
-        else:
-            board_status = "SOB OBSERVAÇÃO E COBRANÇA"
-            board_badge = "badge-warning"
-            board_verdict = f"O {user_team_name} ocupa o {cur_pos}º lugar ({cur_pts} pts). O Conselho exige reação imediata e austeridade na folha."
+        board_status = "SOB OBSERVAÇÃO E COBRANÇA"
+        board_badge = "badge-warning"
+        board_verdict = f"O {user_team_name} está em {cur_pos}º lugar ({cur_pts} pts em {cur_played} jogos). O Conselho exige recuperação imediata e austeridade na folha."
         budget_adjustment = (
-            f"Regra de Austeridade do Conselho: congelamento de salários acima de ${approved_cap:,.0f}/sem "
+            f"Diretriz de Austeridade: congelamento de salários acima de ${approved_cap:,.0f}/sem "
             f"e prioridade na venda de atletas com alto custo e baixo rendimento."
         )
 
-    # Discursos personalizados do Conselho com Memória Histórica de Títulos
-    if is_defending_champion:
-        trophy_recap = "Campeão do Brasileirão Série A e do Cariocão"
-        if won_supercopa:
-            trophy_recap += " e recém-campeão da Supercopa do Brasil"
+    # Discursos 100% dinâmicos do Presidente (respeitando fim de ano, meio de ano, 1ª temporada e histórico cumulativo!)
+    if is_end_of_season:
+        goals_next_parts = []
+        if won_libertadores_curr or won_intercontinental_curr:
+            goals_next_parts.append(f"lutar pela Recopa Sul-Americana e pelo bicampeonato da Libertadores em {next_year}")
+        elif cur_pos <= 4:
+            goals_next_parts.append(f"buscar o título continental na Libertadores de {next_year}")
+        if cur_pos == 1 or won_serie_a_curr:
+            goals_next_parts.append(f"defender o título do Brasileirão Série A")
+        else:
+            goals_next_parts.append(f"brigar diretamente pelo G-4/título do Brasileirão Série A")
+        if won_copa_br_curr:
+            goals_next_parts.append("chegar novamente à decisão da Copa do Brasil")
+        goals_next_str = _join_pt_list(goals_next_parts) or f"elevar ainda mais o patamar esportivo do {user_team_name} em {next_year}"
+
+        if curr_year_titles:
+            dynasty_note = (
+                f"Somando toda a sua era desde {first_career_year}, já são {total_career_trophies} títulos oficiais que colocaram o {user_team_name} "
+                f"{'no topo do Brasil, da América do Sul e do mundo' if won_intercontinental_curr else ('na elite do Brasil e da América do Sul' if (won_libertadores_curr or won_continental_ever) else 'na elite do futebol brasileiro')}. "
+            )
+            president_speech = (
+                f"\"Professor {manager_name}, encerramos oficialmente a temporada {season_year} ({current_date_str}) com um feito histórico: "
+                f"conquistamos {len(curr_year_titles)} título(s) no ano — {curr_titles_str} — fechando o Brasileirão em {cur_pos}º lugar com {cur_pts} pontos em {cur_played} rodadas! "
+                f"{dynasty_note}"
+                f"Para o planejamento de {next_year}, nossos objetivos esportivos são {goals_next_str}; no campo financeiro, vamos aproveitar esse prestígio acumulado para maximizar patrocínios, manter o caixa superavitário e preservar a base campeã.\""
+            )
+        else:
+            president_speech = (
+                f"\"Professor {manager_name}, chegamos à Reunião de Fim de Temporada ({current_date_str}). "
+                f"Fechamos o Brasileirão {season_year} em {cur_pos}º lugar com {cur_pts} pontos em {cur_played} jogos "
+                f"(acumulando {total_career_trophies} títulos desde {first_career_year}). "
+                f"Para {next_year}, nossos objetivos definidos pelo Conselho são {goals_next_str}, mantendo rigoroso equilíbrio financeiro.\""
+            )
+    elif is_career_start:
         president_speech = (
-            f"\"Professor {manager_name}, o que você construiu no {user_team_name} é histórico e eterno. "
-            f"Após fechar o último ano como {trophy_recap}, seu prestígio com todo o Conselho Deliberativo e com a torcida "
-            f"é inabalável. Atualmente ocupamos o {cur_pos}º lugar com {cur_pts} pontos em {cur_played} rodadas no Brasileirão, "
-            f"plenamente vivos na luta pelo bicampeonato. Você tem carta branca para liderar este grupo rumo a novas glórias!\""
+            f"\"Bem-vindo ao {user_team_name}, Professor {manager_name}! Nesta Reunião de Planejamento Inicial (Janeiro/{season_year}), "
+            f"estabelecemos a base do nosso projeto esportivo e financeiro. Vamos estruturar nossos patrocínios, equilibrar o elenco "
+            f"e construir uma campanha sólida desde a primeira rodada.\""
         )
-    elif cur_pos == 1:
-        president_speech = (
-            f"\"Professor {manager_name}, o que estamos vivenciando nesta temporada é algo memorável. "
-            f"Liderar o Campeonato Brasileiro com {cur_pts} pontos em {cur_played} rodadas pelo {user_team_name} "
-            f"coloca nossa gestão em outro patamar no cenário nacional. Nosso compromisso é dar a você todo o respaldo "
-            f"para transformar essa campanha em título.\""
+    elif is_preseason_new_year:
+        won_prev_lib = any("libertadores" in t.lower() for t in prev_year_titles)
+        won_prev_ic = any("intercontinental" in t.lower() or "mundial" in t.lower() for t in prev_year_titles)
+        prev_recap = (
+            f"Após fechar {prev_year} de forma inesquecível com {len(prev_year_titles)} título(s) ({prev_titles_str}), "
+            if prev_year_titles else ""
         )
-    elif cur_pos <= 6:
+        goals_curr = []
+        if won_prev_lib or won_prev_ic:
+            goals_curr.append(f"conquistar a Recopa Sul-Americana e defender a Libertadores em {season_year}")
+        if was_champion_serie_a:
+            goals_curr.append(f"defender o título do Brasileirão Série A")
+        else:
+            goals_curr.append(f"brigar no topo do Brasileirão Série A")
+        goals_curr.append("avançar às decisões da Copa do Brasil")
         president_speech = (
-            f"\"Professor {manager_name}, ocupamos o {cur_pos}º lugar com {cur_pts} pontos em {cur_played} jogos e "
-            f"seguimos firmes na briga pelas primeiras posições. A diretoria confia plenamente no seu projeto.\""
+            f"\"Professor {manager_name}, bem-vindo à Reunião de Planejamento & Pré-Temporada de {season_year} ({current_date_str})! "
+            f"{prev_recap}sua trajetória acumulada de {total_career_trophies} títulos desde {first_career_year} colocou o {user_team_name} "
+            f"{'no topo do Brasil, da América do Sul e do mundo' if won_prev_ic else ('na elite do Brasil e da América do Sul' if (won_prev_lib or won_continental_ever) else 'entre as forças do futebol brasileiro')}. "
+            f"O Brasileirão {season_year} ainda vai começar — nossos objetivos esportivos para este ano são {_join_pt_list(goals_curr)}, "
+            f"e no campo financeiro vamos aproveitar nosso prestígio para renovar/fechar grandes patrocínios, cota de TV e manter o caixa superavitário!\""
+        )
+    elif is_mid_season:
+        curr_note = f" Já levantamos em {season_year}: {curr_titles_str}." if curr_year_titles else ""
+        president_speech = (
+            f"\"Professor {manager_name}, nesta Reunião de Meio de Temporada ({current_date_str}), avaliamos positivamente a caminhada de {season_year}. "
+            f"Ocupamos o {cur_pos}º lugar com {cur_pts} pontos em {cur_played} jogos.{curr_note} "
+            f"Com a sua trajetória acumulada de {total_career_trophies} taças desde {first_career_year}, o Conselho acompanha de perto o cumprimento das metas para liberar a 2ª parcela dos patrocínios.\""
         )
     else:
+        curr_note = f" Em {season_year}, já garantimos {curr_titles_str}." if curr_year_titles else ""
         president_speech = (
-            f"\"Professor {manager_name}, a {cur_pos}ª colocação ({cur_pts} pontos em {cur_played} jogos) exige atenção "
-            f"redobrada. Contamos com sua liderança no vestiário para recuperar o rendimento do {user_team_name}.\""
+            f"\"Professor {manager_name}, seu legado no {user_team_name} ({total_career_trophies} títulos acumulados desde {first_career_year}) "
+            f"dá total tranquilidade ao Conselho.{curr_note} "
+            f"Na data atual ({current_date_str}), ocupamos o {cur_pos}º lugar com {cur_pts} pontos em {cur_played} jogos no Brasileirão. "
+            f"Seguimos firmes rumo aos objetivos da temporada!\""
         )
 
     top_player_note = f" ({top_wage_player})" if top_wage_player else ""
+    fin_goal_note = (
+        f" Para {next_year}, a meta financeira é ampliar receitas comerciais/premiações e manter o caixa de transferências (atual: ${transfer_budget:,.0f}) saudável sem comprometer a folha."
+        if is_end_of_season
+        else f" Caixa atual para transferências: ${transfer_budget:,.0f}."
+    )
     cfo_speech = (
         f"\"Do ponto de vista financeiro, nossa folha salarial está plenamente controlada: a folha semanal do elenco "
         f"soma ${total_weekly_wage:,.0f}/semana, com média de ${avg_wage:,.0f}/semana e maior salário individual de "
-        f"${max_wage:,.0f}/semana{top_player_note}. Comparado aos gigantes do país, nosso retorno por dólar investido é exemplar. "
+        f"${max_wage:,.0f}/semana{top_player_note}.{fin_goal_note} "
         f"Para a janela, o teto interno sugerido para novos acordos fica em até ${approved_cap:,.0f}/semana.\""
     )
 
@@ -541,11 +695,9 @@ def get_squad_audit_report(save_id="carreira_ativa", season_year=None):
                 quadrant_pillars.append(card_data)
             else:
                 card_data["quadrant"] = "deadwood"
-                card_data["staff_advice"] = f"3ª/4ª opção sem espaço tático no elenco. Negociação recomendada."
+                card_data["staff_advice"] = "3ª/4ª opção com rendimento oscilante. Avaliar propostas antes da abertura da janela."
                 quadrant_deadwood.append(card_data)
                 actions_transfer_list.append(card_data)
-                card_data["staff_advice"] = "Rendimento oscilante nesta reta final. Avaliar propostas antes da abertura da janela."
-                quadrant_deadwood.append(card_data)
 
     conn.close()
 
@@ -558,6 +710,8 @@ def get_squad_audit_report(save_id="carreira_ativa", season_year=None):
         "team_crest": fcm_resolver.get_crest_image_path_or_url(user_team_id),
         "manager_name": manager_name,
         "current_date": current_date_str,
+        "current_month": cur_month,
+        "is_first_season": is_first_season,
         "meeting_period": meeting_period,
         "meeting_trigger_active": meeting_trigger_active,
         "generated_at": datetime.datetime.now().strftime("%d/%m/%Y %H:%M"),

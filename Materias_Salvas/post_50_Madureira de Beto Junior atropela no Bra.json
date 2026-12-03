@@ -1,0 +1,20 @@
+{
+  "id": 50,
+  "save_id": "carreira_ativa",
+  "season_year": "2026",
+  "post_type": "tweet_and_news",
+  "author_name": "Bruno Formiga",
+  "author_handle": "@brunoformiga",
+  "author_avatar": "/assets/avatars/Bruno_Formiga.jpg",
+  "author_role": "",
+  "headline": "Madureira de Beto Junior atropela no Brasileirão 2030 e consolida hegemonia com 82 pontos",
+  "content": "É ABSURDO o que o Madureira do Beto Junior está fazendo! 82 pontos no Brasileirão, vitória categórica por 2 a 0 sobre o Flamengo e invencibilidade defensiva nos últimos jogos. É aula de desempenho e regularidade tática!",
+  "media_url": "/api/video-stream/EA%20SPORTS%20FC%2026%202026-11-20%2008-48-04",
+  "media_type": "video",
+  "video_start": 0.0,
+  "video_end": 31.0,
+  "stats_json": "{\"likes\": 24500, \"retweets\": 3800, \"comments_count\": 3}",
+  "newspaper_data": "{\"headline\": \"Madureira de Beto Junior atropela no Brasileir\\u00e3o 2030 e consolida hegemonia com 82 pontos\", \"subtitle\": \"Com vit\\u00f3rias sobre Flamengo, Botafogo e campanha firme na Libertadores, Tricolor Suburbano domina a temporada nacional.\", \"caption\": \"T\\u00e9cnico Beto Junior orienta a equipe | Cobertura Especial | Brasileir\\u00e3o 2030\", \"lead\": \"A temporada de 2030 do futebol brasileiro tem um dono absoluto. Sob o comando firme do t\\u00e9cnico Beto Junior, o Madureira atingiu a impressionante marca de 82 pontos na lideran\\u00e7a da S\\u00e9rie A, ostentando nove pontos de vantagem sobre o Flamengo e mostrando uma consist\\u00eancia rara de se ver.\", \"analysis_paragraph_1\": \"A sequ\\u00eancia recente do Madureira traduz o momento impec\\u00e1vel: vit\\u00f3ria por 2 a 0 contra o Flamengo fora de casa, triunfo por 1 a 0 sobre o Botafogo, 2 a 0 contra o Athletico Paranaense e vit\\u00f3ria por 1 a 0 sobre o Independiente Santa Fe na Libertadores. A espinha dorsal liderada por Mario Sandoval, C\\u00e9sar Ara\\u00fajo, Ayrton Costa e Richarlison tem garantido solidez defensiva e efici\\u00eancia no ataque.\", \"quote\": \"Nosso grupo trabalha com extrema humildade e respeito aos advers\\u00e1rios. A vantagem na tabela \\u00e9 fruto do empenho di\\u00e1rio, mas n\\u00e3o podemos desacelerar em momento algum.\", \"analysis_paragraph_2\": \"Atual campe\\u00e3o Carioca e do Brasileir\\u00e3o 2029, o Tricolor Suburbano reafirma sua for\\u00e7a t\\u00e9cnica e t\\u00e1tica. A gest\\u00e3o de elenco feita por Beto Junior tem mantido o n\\u00edvel elevado mesmo diante da maratona de jogos entre a competi\\u00e7\\u00e3o nacional e a Copa Libertadores.\", \"sidebar_title\": \"Momento na Tabela\", \"sidebar_info\": \"1\\u00ba Madureira (82 pts) | 2\\u00ba Flamengo (73 pts) | 3\\u00ba Vasco da Gama (69 pts) | 4\\u00ba Internacional (63 pts). O Madureira venceu seus \\u00faltimos 4 jogos sem sofrer nenhum gol.\", \"journalist\": \"Andr\\u00e9 Rizek\"}",
+  "comments_json": "[{\"name\": \"Rom\\u00e1rio\", \"text\": \"O trabalho do Beto Junior \\u00e9 de mestre, parceiro. Os caras entram em campo sabendo o que fazer. L\\u00edder disparado com m\\u00e9ritos!\", \"avatar\": \"/assets/avatars/Rom\\u00e1rio.jpg\", \"handle\": \"@romario11\"}, {\"name\": \"Maestro Junior\", \"text\": \"A sustenta\\u00e7\\u00e3o do meio-campo com Sandoval e C\\u00e9sar Ara\\u00fajo d\\u00e1 toda a liberdade pro time construir. Campanha irrepreens\\u00edvel.\", \"avatar\": \"/assets/avatars/junior.png\", \"handle\": \"@maestrojunior\"}, {\"name\": \"Al\\u00ea Oliveira\", \"text\": \"\\u00c9 o Madura de a\\u00e7o! Beto Junior t\\u00e1 distribuindo suco de bola na S\\u00e9rie A, esquece!\", \"avatar\": \"/assets/avatars/aleoliveira.png\", \"handle\": \"@ale_oliveiraoficial\"}]",
+  "created_at": "2026-11-20 12:18:46"
+}

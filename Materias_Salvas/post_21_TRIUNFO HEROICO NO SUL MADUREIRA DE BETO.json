@@ -1,0 +1,20 @@
+{
+  "id": 21,
+  "save_id": "carreira_ativa",
+  "season_year": "2027",
+  "post_type": "tweet_and_news",
+  "author_name": "Jorge Iggor",
+  "author_handle": "@jorgeiggor",
+  "author_avatar": "/assets/avatars/Jorge_iggor.jpg",
+  "author_role": "",
+  "headline": "TRIUNFO HEROICO NO SUL: MADUREIRA DE BETO JUNIOR CONQUISTA VITÓRIA ÉPICA CONTRA O GRÊMIO",
+  "content": "É HISTÓRICO! É UMA VITÓRIA ÉPICA! O Madureira de Beto Junior cala o Rio Grande do Sul e vence o Grêmio no jogo de ida das quartas de final da Copa do Brasil! Que atuação gigante do Madureira de Beto Junior fora de casa!",
+  "media_url": "/uploads/media_1792330930_385.mp4",
+  "media_type": "video",
+  "video_start": 0.0,
+  "video_end": 116.0,
+  "stats_json": "{\"likes\": 31200, \"retweets\": 5400, \"comments_count\": 3}",
+  "newspaper_data": "{\"headline\": \"TRIUNFO HEROICO NO SUL: MADUREIRA DE BETO JUNIOR CONQUISTA VIT\\u00d3RIA \\u00c9PICA CONTRA O GR\\u00caMIO\", \"subtitle\": \"No jogo de ida das quartas de final da Copa do Brasil, o Madureira surpreende no Rio Grande do Sul e larga em vantagem.\", \"lead\": \"Em uma exibi\\u00e7\\u00e3o memor\\u00e1vel em solo ga\\u00facho, o Madureira comandado por Beto Junior arrancou uma vit\\u00f3ria \\u00e9pica contra o Gr\\u00eamio no primeiro jogo das quartas de final da Copa do Brasil. O resultado coloca o Madureira em posi\\u00e7\\u00e3o privilegiada na busca pela classifica\\u00e7\\u00e3o.\", \"analysis_paragraph_1\": \"A postura t\\u00e1tica do Madureira de Beto Junior foi exemplar do in\\u00edcio ao fim. Sabendo suportar a press\\u00e3o do Gr\\u00eamio no Rio Grande do Sul, o Madureira manteve a organiza\\u00e7\\u00e3o defensiva e foi cir\\u00fargico para construir a vit\\u00f3ria \\u00e9pica fora de casa.\", \"analysis_paragraph_2\": \"Com o resultado positivo obtido longe de seus dom\\u00ednios, o Madureira de Beto Junior agora tem a vantagem do empate no jogo de volta. O Gr\\u00eamio precisar\\u00e1 de uma atua\\u00e7\\u00e3o perfeita no Rio de Janeiro para reverter a situa\\u00e7\\u00e3o criada pelo Madureira neste grande duelo da Copa do Brasil.\", \"journalist\": \"PVC\"}",
+  "comments_json": "[{\"name\": \"Casimiro (Caz\\u00e9 TV)\", \"text\": \"Mano, que absurdo! O Madureira de Beto Junior foi no Sul e buscou uma vit\\u00f3ria \\u00e9pica contra o Gr\\u00eamio nas quartas da Copa do Brasil! Espetacular!\", \"avatar\": \"/assets/avatars/casimiro.png\", \"handle\": \"@casimiro\"}, {\"name\": \"Al\\u00ea Oliveira\", \"text\": \"Que decreto maravilhoso! O Madureira de Beto Junior bateu o Gr\\u00eamio longe do Rio e largou na frente na Copa do Brasil. Vit\\u00f3ria \\u00e9pica demais!\", \"avatar\": \"/assets/avatars/aleoliveira.png\", \"handle\": \"@ale_oliveiraoficial\"}, {\"name\": \"Vampeta\", \"text\": \"Irm\\u00e3o, o Madureira de Beto Junior jogou demais contra o Gr\\u00eamio l\\u00e1 no RS! Resultado enorme no primeiro jogo das quartas de final!\", \"avatar\": \"/assets/avatars/vampeta.png\", \"handle\": \"@velhovamp\"}]",
+  "created_at": "2026-10-18 13:43:12"
+}

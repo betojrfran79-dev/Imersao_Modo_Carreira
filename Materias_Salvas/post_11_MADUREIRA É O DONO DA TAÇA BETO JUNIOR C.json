@@ -1,0 +1,20 @@
+{
+  "id": 11,
+  "save_id": "carreira_ativa",
+  "season_year": "2026",
+  "post_type": "tweet_and_news",
+  "author_name": "Alê Oliveira",
+  "author_handle": "@ale_oliveiraoficial",
+  "author_avatar": "/assets/avatars/aleoliveira.png",
+  "author_role": "Comentarista",
+  "headline": "MADUREIRA É O DONO DA TAÇA! BETO JUNIOR CONDUZ O MADUREIRA AO TÍTULO DA SÉRIE D 2026 APÓS BATALHA CONTRA O RIO BRANCO!",
+  "content": "QUE DECRETO ESPETACULAR! O Madureira de Beto Junior cozinhou o galo, segurou o Rio Branco no empate e agora é festa em Conselheiro Galvão! O Madureira de Beto Junior provou que quem tem vantagem não se apavora. É campeão com direito a pagode e muita resenha!",
+  "media_url": "/api/media/serve-capture?file=Madureira_Campe%C3%A3o_Serie_D.mp4",
+  "media_type": "video",
+  "video_start": 0.0,
+  "video_end": 29.0,
+  "stats_json": "{\"likes\": 28900, \"retweets\": 4300, \"comments_count\": 3}",
+  "newspaper_data": "{\"headline\": \"MADUREIRA \\u00c9 O DONO DA TA\\u00c7A! BETO JUNIOR CONDUZ O MADUREIRA AO T\\u00cdTULO DA S\\u00c9RIE D 2026 AP\\u00d3S BATALHA CONTRA O RIO BRANCO!\", \"subtitle\": \"Mesmo com o empate no jogo de volta, o Madureira de Beto Junior fatura o trof\\u00e9u gra\\u00e7as ao show no jogo de ida.\", \"lead\": \"O Madureira de Beto Junior entrou em campo com a vantagem debaixo do bra\\u00e7o e n\\u00e3o decepcionou sua torcida. Ap\\u00f3s o massacre por 3 a 0 no primeiro confronto, o Madureira de Beto Junior soube neutralizar o Rio Branco para soltar o grito de campe\\u00e3o da S\\u00e9rie D 2026 ap\\u00f3s um empate estrat\\u00e9gico.\", \"analysis_paragraph_1\": \"Taticamente, a postura do Madureira de Beto Junior foi de uma equipe madura e extremamente organizada. Sabendo que o Rio Branco precisava do resultado, o Madureira de Beto Junior fechou as linhas de passe e n\\u00e3o permitiu que o advers\\u00e1rio sonhasse com uma virada hist\\u00f3rica, mantendo o controle emocional do in\\u00edcio ao fim.\", \"analysis_paragraph_2\": \"A conquista consagra o trabalho de Beto Junior \\u00e0 frente do Madureira. Com um elenco que entendeu perfeitamente a filosofia de Beto Junior, o Madureira agora celebra o acesso e o t\\u00edtulo, projetando um futuro brilhante para o Madureira de Beto Junior nas pr\\u00f3ximas divis\\u00f5es.\", \"journalist\": \"GALV\\u00c3O BUENO\"}",
+  "comments_json": "[{\"name\": \"Vitor Sergio Rodrigues (VSR)\", \"handle\": \"@vitorsergio\", \"avatar\": \"/assets/avatars/VSR.jpg\", \"text\": \"Leitura de jogo precisa sobre o Madureira de Beto Junior. Equipe taticamente disciplinada e competitiva nos 90 minutos!\"}, {\"name\": \"Mauro Cezar\", \"handle\": \"@maurocezar\", \"avatar\": \"/assets/avatars/Mauro_Cezar.jpg\", \"text\": \"Postura consistente do Madureira. O trabalho de Beto Junior demonstra planejamento t\\u00e1tico claro para a temporada.\"}, {\"name\": \"Craque Neto\", \"handle\": \"@10neto\", \"avatar\": \"/assets/avatars/CraqueNeto.jpg\", \"text\": \"Garotinho, n\\u00e3o tem conversa! O Madureira do Beto Junior jogou com ra\\u00e7a e representou com muita autoridade em campo!\"}]",
+  "created_at": "2026-10-10 11:50:53"
+}

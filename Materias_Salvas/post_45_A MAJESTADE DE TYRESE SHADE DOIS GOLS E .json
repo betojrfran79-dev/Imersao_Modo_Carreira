@@ -1,0 +1,20 @@
+{
+  "id": 45,
+  "save_id": "carreira_ativa",
+  "season_year": "2026",
+  "post_type": "tweet_and_news",
+  "author_name": "Jorge Iggor",
+  "author_handle": "@jorgeiggor",
+  "author_avatar": "/assets/avatars/Jorge_iggor.jpg",
+  "author_role": "",
+  "headline": "A MAJESTADE DE TYRESE SHADE: DOIS GOLS E SHOW DO MADUREIRA CONTRA O PALMEIRAS",
+  "content": "QUEM É REI NUNCA PERDE A MAJESTADE! QUE ESPETÁCULO DO TYRESE SHADE! Mesmo sem vir sendo titular no Madureira de Beto Junior, o homem entra contra o Palmeiras e guarda DOIS GOLS! A torcida do Madureira enlouquece!",
+  "media_url": "/api/video-stream/3x0%20Palmeiras_Brasileir%C3%A3o29",
+  "media_type": "video",
+  "video_start": 0.0,
+  "video_end": 86.0,
+  "stats_json": "{\"likes\": 28400, \"retweets\": 4120, \"comments_count\": 3}",
+  "newspaper_data": "{\"headline\": \"A MAJESTADE DE TYRESE SHADE: DOIS GOLS E SHOW DO MADUREIRA CONTRA O PALMEIRAS\", \"subtitle\": \"Mesmo fora dos onze iniciais, o atacante provou por que \\u00e9 o mais amado pela torcida do Madureira de Beto Junior.\", \"lead\": \"Em uma exibi\\u00e7\\u00e3o inesquec\\u00edvel, Tyrese Shade brilhou intensamente no duelo contra o Palmeiras. O atacante, que atualmente n\\u00e3o \\u00e9 titular absoluto na forma\\u00e7\\u00e3o de Beto Junior, balan\\u00e7ou as redes duas vezes e garantiu o triunfo do Madureira em grande estilo.\", \"analysis_paragraph_1\": \"A gest\\u00e3o de elenco exercida por Beto Junior se mostrou impec\\u00e1vel. Mesmo iniciando no banco ou em posi\\u00e7\\u00e3o de rota\\u00e7\\u00e3o, Tyrese Shade entrou em campo com leitura t\\u00e1tica perfeita, castigando a defesa do Palmeiras e reafirmando sua enorme qualidade t\\u00e9cnica com a camisa do Madureira.\", \"analysis_paragraph_2\": \"A atua\\u00e7\\u00e3o consagradora reacende o carinho incondicional que as arquibancadas mant\\u00eam pelo atleta. Com Tyrese Shade decisivo e o Madureira de Beto Junior em alta ap\\u00f3s bater o Palmeiras, a equipe ganha ainda mais confian\\u00e7a para os pr\\u00f3ximos desafios da temporada.\", \"journalist\": \"PVC\"}",
+  "comments_json": "[{\"name\": \"Ronaldinho Ga\\u00facho\", \"text\": \"Respeita quem tem hist\\u00f3ria kkkk! Tyrese Shade jogou muito contra o Palmeiras, carinho gigante da torcida do Madureira!\", \"avatar\": \"/assets/avatars/Ronaldinho_gaucho.jpg\", \"handle\": \"@ronaldinho\"}, {\"name\": \"Galv\\u00e3o Bueno\", \"text\": \"Haja cora\\u00e7\\u00e3o! Beto Junior soube usar o elenco e Tyrese Shade decidiu o jogo para o Madureira diante do Palmeiras com dois gols espetaculares!\", \"avatar\": \"/assets/avatars/galvao.png\", \"handle\": \"@galvaobueno\"}, {\"name\": \"Bruno Henrique\", \"text\": \"Jogo decisivo demais do Shade, t\\u00e1 maluco! Deitou contra o Palmeiras e mostrou a for\\u00e7a do Madureira de Beto Junior, outro patamar!\", \"avatar\": \"/assets/avatars/BH_Insta.jpg\", \"handle\": \"@brunoh_27\"}]",
+  "created_at": "2026-11-14 15:37:25"
+}

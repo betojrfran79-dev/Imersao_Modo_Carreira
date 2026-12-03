@@ -1,0 +1,20 @@
+{
+  "id": 27,
+  "save_id": "carreira_ativa",
+  "season_year": "2026",
+  "post_type": "tweet_and_news",
+  "author_name": "Casimiro (Cazé TV)",
+  "author_handle": "@casimiro",
+  "author_avatar": "/assets/avatars/casimiro.png",
+  "author_role": "",
+  "headline": "ESTREIA COM SHOW: MADUREIRA DE BETO JUNIOR VENCE GOIÁS POR 3 A 1 COM GOLAÇO DE JACINTO",
+  "content": "QUE ACONTECIMENTO! O Madureira do técnico Beto Junior amassou o Goiás por 3 a 1 na estreia da Série B! E o que foi aquele golaço do Jacinto, cara?! É nota 10 sem pensar duas vezes! O Madureira de Beto Junior começou o campeonato voando!",
+  "media_url": "/api/video-stream/EA%20SPORTS%20FC%2026%202026-10-22%2020-37-53",
+  "media_type": "video",
+  "video_start": 0.0,
+  "video_end": 31.0,
+  "stats_json": "{\"likes\": 45200, \"retweets\": 8900, \"comments_count\": 3}",
+  "newspaper_data": "{\"headline\": \"ESTREIA COM SHOW: MADUREIRA DE BETO JUNIOR VENCE GOI\\u00c1S POR 3 A 1 COM GOLA\\u00c7O DE JACINTO\", \"subtitle\": \"Em noite inspirada no in\\u00edcio da S\\u00e9rie B, o Madureira sob o comando de Beto Junior domina o Goi\\u00e1s e garante os tr\\u00eas pontos.\", \"lead\": \"O Madureira do t\\u00e9cnico Beto Junior come\\u00e7ou a S\\u00e9rie B do Campeonato Brasileiro com o p\\u00e9 direito ao derrotar o Goi\\u00e1s por 3 a 1. O grande momento da partida foi a pintura anotada por Jacinto, que cravou seu nome no triunfo.\", \"analysis_paragraph_1\": \"A postura t\\u00e1tica do Madureira sob o comando de Beto Junior foi irrepreens\\u00edvel durante os 90 minutos. Pressionando a equipe do Goi\\u00e1s e impondo ritmo acelerado, o Madureira construiu o placar de 3 a 1 de forma justa, tendo no gola\\u00e7o de Jacinto o \\u00e1pice da atua\\u00e7\\u00e3o coletiva.\", \"analysis_paragraph_2\": \"Com o resultado positivo de 3 a 1 diante do Goi\\u00e1s, o Madureira de Beto Junior larga na frente na S\\u00e9rie B e demonstra que brigar\\u00e1 no topo da tabela. O gola\\u00e7o de Jacinto j\\u00e1 entra para a galeria dos grandes lances do torneio.\", \"journalist\": \"Andr\\u00e9 Rizek\"}",
+  "comments_json": "[{\"name\": \"Vampeta\", \"text\": \"Papai do c\\u00e9u! O Madureira de Beto Junior come\\u00e7ou a S\\u00e9rie B botando o Goi\\u00e1s na roda com 3 a 1! E o Jacinto tirou onda com esse gola\\u00e7o, \\u00e9 nota 10 pra ele!\", \"avatar\": \"/assets/avatars/vampeta.png\", \"handle\": \"@velhovamp\"}, {\"name\": \"PVC\", \"text\": \"Estreia muito firme do Madureira de Beto Junior. Vencer o Goi\\u00e1s por 3 a 1 com uma pintura de Jacinto mostra a boa organiza\\u00e7\\u00e3o do Madureira neste in\\u00edcio de S\\u00e9rie B.\", \"avatar\": \"/assets/avatars/PVC.jpg\", \"handle\": \"@pvc_comenta\"}, {\"name\": \"Zico\", \"text\": \"Bela vit\\u00f3ria do Madureira do t\\u00e9cnico Beto Junior sobre o Goi\\u00e1s por 3 a 1. A categoria do Jacinto no gola\\u00e7o merece nota m\\u00e1xima. Parab\\u00e9ns ao Madureira!\", \"avatar\": \"/assets/avatars/Zico.jpg\", \"handle\": \"@zico_oficial\"}]",
+  "created_at": "2026-10-22 23:46:01"
+}

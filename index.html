@@ -1160,9 +1160,9 @@
             <div style="display: flex; align-items: center; gap: 14px;">
               <img id="progUserCrest" src="/assets/default_crest.png" style="width: 48px; height: 48px; object-fit: contain;" alt="Escudo">
               <div>
-                <div style="display: flex; align-items: center; gap: 8px;">
+                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
                   <h3 id="progUserName" style="font-size: 1.35rem; font-weight: 800; color: #fff; margin: 0;">Madureira</h3>
-                  <span class="pos-badge zone-g4" id="progUserPosBadge" style="font-size: 0.8rem; padding: 2px 8px;">1º Lugar</span>
+                  <span class="pos-badge zone-g4" id="progUserPosBadge" style="width: auto; height: auto; min-width: unset; white-space: nowrap; border-radius: 999px; font-size: 0.78rem; padding: 3px 10px; line-height: 1.2;">1º Lugar</span>
                 </div>
                 <p id="progUserSub" style="margin: 2px 0 0 0; color: var(--text-dim); font-size: 0.85rem;">
                   Brasileirão Série A • Beto Junior
@@ -1763,6 +1763,7 @@
               <thead>
                 <tr>
                   <th class="sortable-th" data-sort="player_name"><span>Atleta</span><span class="sort-icon"></span></th>
+                  <th class="sortable-th text-center" data-sort="position"><span>Pos.</span><span class="sort-icon"></span></th>
                   <th class="sortable-th" data-sort="transfer_type"><span>Tipo</span><span class="sort-icon"></span></th>
                   <th class="sortable-th" data-sort="from_team_name"><span>Origem</span><span class="sort-icon"></span></th>
                   <th style="width: 40px; text-align: center;"></th>
@@ -4732,7 +4733,7 @@
   <!-- Categorias de Base & Transição Module -->
   <script src="youth_academy.js?v=2.1"></script>
   <!-- Main JavaScript Application -->
-  <script src="app.js?v=7.0"></script>
+  <script src="app.js?v=7.5"></script>
 
   <!-- Modal: Registrar Prêmio Individual -->
   <div class="modal-overlay" id="modalAddPlayerAward" style="display: none;">
@@ -4912,45 +4913,45 @@
   </div>
 
   <!-- ====================================================================== -->
-  <!-- MODAL 1: REUNIÃO EXECUTIVA DE PATROCÍNIOS, DIREITOS DE TV & RESCISÃO   -->
+      <!-- MODAL 1: PATROCÍNIOS DE UNIFORME & COTA DE TV -->
   <!-- ====================================================================== -->
   <div class="modal-overlay" id="modalSponsorshipMeeting">
-    <div class="modal-card wide-modal" style="max-width: 1040px; width: 96%; max-height: 92vh; overflow-y: auto;">
+    <div class="modal-card wide-modal" style="max-width: 1020px; width: 96%; max-height: 92vh; overflow-y: auto;">
       <button class="modal-close-btn" type="button" onclick="closeSponsorshipMeetingModal()">&times;</button>
-      <div class="modal-header-clean" style="border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 0.9rem;">
+      <div class="modal-header-clean" style="border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 0.75rem;">
         <div class="mhc-icon" style="background: rgba(245, 158, 11, 0.18); color: #fbbf24;"><i data-lucide="handshake"></i></div>
         <div style="flex: 1;">
           <div style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
-            <h2 style="margin: 0;">Mesa do Conselho: Patrocínios de Uniforme &amp; Direitos de TV</h2>
+            <h2 style="margin: 0; font-size: 1.2rem;">Patrocínios &amp; Cota de TV</h2>
             <span class="badge-tag gold" id="smModalTierTag">Escalão</span>
             <span class="badge-tag blue" id="smModalWindowTag">Janela</span>
           </div>
-          <p id="smModalSubtitle" style="margin-top: 3px;">Deliberação comercial baseada no histórico contínuo de temporadas do clube.</p>
+          <p id="smModalSubtitle" style="margin: 3px 0 0 0; font-size: 0.8rem; color: #94a3b8;">Assine os contratos da temporada, acompanhe o valor imediato e a 2ª parcela de metade do ano.</p>
         </div>
       </div>
 
-      <!-- Diálogo Imersivo da Diretoria Comercial com o Manager -->
-      <div id="smBoardGreetingBox" style="margin: 1rem 0; padding: 1rem 1.2rem; border-radius: 10px; background: rgba(245, 158, 11, 0.08); border-left: 4px solid #f59e0b; color: #f8fafc; font-size: 0.9rem; line-height: 1.5;">
-        Carregando pronunciamento do Diretor Comercial...
+      <!-- Resumo Financeiro Claro (Imediato Agora vs 2ª Parcela Metade do Ano) -->
+      <div id="smBoardGreetingBox" style="margin: 0.9rem 0;">
+        Carregando resumo dos contratos...
       </div>
 
       <!-- Seletor de Abas Internas da Reunião -->
       <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 0.75rem;">
         <button type="button" class="btn-secondary btn-sm" id="btnSmTabMaster" onclick="switchSponsorshipModalSlot('MASTER')" style="font-weight: 700;">
-          👕 1. Patrocínio Máster (Peito)
+          👕 1. Máster (Peito)
         </button>
         <button type="button" class="btn-secondary btn-sm" id="btnSmTabSleeve" onclick="switchSponsorshipModalSlot('SLEEVE')" style="font-weight: 700;">
-          💪 2. Mangas &amp; Ombros
+          💪 2. Mangas
         </button>
         <button type="button" class="btn-secondary btn-sm" id="btnSmTabShorts" onclick="switchSponsorshipModalSlot('SHORTS')" style="font-weight: 700;">
           🩳 3. Calção &amp; Barra
         </button>
         <button type="button" class="btn-secondary btn-sm" id="btnSmTabTv" onclick="switchSponsorshipModalSlot('TV')" style="font-weight: 700;">
-          📺 4. Cotas de TV &amp; Premiações
+          📺 4. Cota de TV
         </button>
       </div>
 
-      <!-- Corpo Dinâmico das Propostas / Mesa de Rescisão -->
+      <!-- Corpo Dinâmico dos Contratos / Propostas -->
       <div id="smModalDynamicBody">
         <!-- Renderizado via JS -->
       </div>

@@ -1,0 +1,20 @@
+{
+  "id": 25,
+  "save_id": "carreira_ativa",
+  "season_year": "2026",
+  "post_type": "tweet_and_news",
+  "author_name": "Galvão Bueno",
+  "author_handle": "@galvaobueno",
+  "author_avatar": "/assets/avatars/galvao.png",
+  "author_role": "",
+  "headline": "Superioridade Rubro-Negra: Madureira de Beto Junior cai duas vezes nas semifinais",
+  "content": "Olha o que aconteceu! O Madureira de Beto Junior lutou muito, foi valente, mas não deu! Duas derrotas nas semifinais para o poderoso Flamengo. O Madureira cai de pé, mas a força do Flamengo foi demais para o time de Beto Junior hoje. Haja coração!",
+  "media_url": "/api/video-stream/Semi_CpB_Flamengo",
+  "media_type": "video",
+  "video_start": 0.0,
+  "video_end": 124.0,
+  "stats_json": "{\"likes\": 22400, \"retweets\": 3100, \"comments_count\": 3}",
+  "newspaper_data": "{\"headline\": \"Superioridade Rubro-Negra: Madureira de Beto Junior cai duas vezes nas semifinais\", \"subtitle\": \"Mesmo com muita luta, o Madureira n\\u00e3o resistiu ao Flamengo e se despede do torneio\", \"lead\": \"O sonho da final terminou para o Madureira de Beto Junior. Em dois confrontos marcados pela disparidade t\\u00e9cnica, o Madureira acabou derrotado pelo Flamengo em ambas as partidas das semifinais, encerrando uma trajet\\u00f3ria de muito esfor\\u00e7o em campo.\", \"analysis_paragraph_1\": \"Taticamente, o Madureira de Beto Junior tentou neutralizar as principais pe\\u00e7as ofensivas do Flamengo, mas a estrutura do advers\\u00e1rio prevaleceu. Beto Junior organizou o Madureira para ser uma equipe resiliente, por\\u00e9m as duas derrotas mostraram que apenas a vontade n\\u00e3o foi suficiente para superar o investimento e o talento individual do rival.\", \"analysis_paragraph_2\": \"Apesar da elimina\\u00e7\\u00e3o, a campanha do Madureira de Beto Junior \\u00e9 digna de nota. Agora, o Madureira precisa processar os erros cometidos nestas semifinais para que Beto Junior possa planejar os pr\\u00f3ximos passos do clube, buscando diminuir a lacuna competitiva contra os gigantes do futebol nacional.\", \"journalist\": \"Mauro Cezar\"}",
+  "comments_json": "[{\"name\": \"Casimiro (Caz\\u00e9 TV)\", \"text\": \"Mano, o Madureira de Beto Junior tentou, foi pra cima, mas o Flamengo t\\u00e1 em outro patamar. O Madureira lutou muito, mas a realidade bateu forte nessas duas derrotas.\", \"avatar\": \"/assets/avatars/casimiro.png\", \"handle\": \"@casimiro\"}, {\"name\": \"Bruno Formiga\", \"text\": \"A dist\\u00e2ncia t\\u00e9cnica ficou n\\u00edtida. O Madureira de Beto Junior tem m\\u00e9ritos por chegar onde chegou, mas enfrentar o Flamengo em dois jogos de semifinal exige uma perfei\\u00e7\\u00e3o que o Madureira ainda n\\u00e3o tem.\", \"avatar\": \"/assets/avatars/Bruno_Formiga.jpg\", \"handle\": \"@brunoformiga\"}, {\"name\": \"Rom\\u00e1rio\", \"text\": \"O Madureira do Beto Junior at\\u00e9 que correu, mas contra o Flamengo nas semis n\\u00e3o tem jeito, os caras s\\u00e3o muito superiores e o Madureira sentiu o peso do jogo.\", \"avatar\": \"/assets/avatars/Rom\\u00e1rio.jpg\", \"handle\": \"@romario11\"}]",
+  "created_at": "2026-10-21 12:24:30"
+}

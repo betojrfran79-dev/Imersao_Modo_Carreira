@@ -1,0 +1,20 @@
+{
+  "id": 13,
+  "save_id": "carreira_ativa",
+  "season_year": "2027",
+  "post_type": "tweet_and_news",
+  "author_name": "PVC",
+  "author_handle": "@pvc_comenta",
+  "author_avatar": "/assets/avatars/PVC.jpg",
+  "author_role": "Comentarista",
+  "headline": "MADUREIRA DE BETO JUNIOR PERDE O SEU ARTILHEIRO PARA O GOIÁS",
+  "content": "Análise: O Madureira de Beto Junior sofre um golpe tático antes mesmo da bola rolar pra valer em 2027. A venda de Ricardo Oliveira para o Goiás por 1,2 milhão retira do time a referência ofensiva que sustentou a última temporada. No Madureira, a estatística não mente: repor os gols do artilheiro será o maior desafio de Beto Junior agora.",
+  "media_url": "/api/media/serve-capture?file=EA%20SPORTS%20FC%2026%202026-10-10%2010-06-06.mp4",
+  "media_type": "video",
+  "video_start": 10.0,
+  "video_end": 30.0,
+  "stats_json": "{\"likes\": 15400, \"retweets\": 2100, \"comments_count\": 3}",
+  "newspaper_data": "{\"headline\": \"MADUREIRA DE BETO JUNIOR PERDE O SEU ARTILHEIRO PARA O GOI\\u00c1S\", \"subtitle\": \"Ricardo Oliveira deixa o clube por 1,2 milh\\u00e3o e abre lacuna no ataque para a temporada 2027\", \"lead\": \"A temporada 2027 come\\u00e7ou com uma not\\u00edcia amarga para a torcida em Conselheiro Galv\\u00e3o. O Madureira de Beto Junior confirmou a sa\\u00edda de Ricardo Oliveira, o grande artilheiro da \\u00faltima temporada, vendido ao Goi\\u00e1s pelo valor de 1,2 milh\\u00e3o de reais.\", \"analysis_paragraph_1\": \"Taticamente, o impacto no Madureira \\u00e9 imediato. Beto Junior havia constru\\u00eddo um sistema onde Ricardo Oliveira era o ponto focal das finaliza\\u00e7\\u00f5es. Sem o seu principal goleador, o Madureira perde a profundidade e a capacidade de reten\\u00e7\\u00e3o de bola no ter\\u00e7o final, obrigando a comiss\\u00e3o t\\u00e9cnica a buscar solu\\u00e7\\u00f5es urgentes no mercado ou dentro do pr\\u00f3prio elenco.\", \"analysis_paragraph_2\": \"Apesar do aporte financeiro de 1,2 milh\\u00e3o, o sentimento \\u00e9 de que o Madureira de Beto Junior entra em 2027 em desvantagem t\\u00e9cnica. A diretoria e o treinador agora correm contra o tempo para reinvestir o valor e encontrar um substituto \\u00e0 altura, sob o risco de comprometer o desempenho ofensivo do Madureira nas competi\\u00e7\\u00f5es que vir\\u00e3o.\", \"journalist\": \"Fred Caldeira\"}",
+  "comments_json": "[{\"name\": \"Vampeta\", \"handle\": \"@velhovamp\", \"avatar\": \"/assets/avatars/vampeta.png\", \"text\": \"1,2 milh\\u00e3o no artilheiro? O Madureira de Beto Junior vai ter que rebolar pra achar outro matador desse n\\u00edvel. Velho, o Goi\\u00e1s levou a joia do Madureira!\"}, {\"name\": \"Rom\\u00e1rio\", \"handle\": \"@romario11\", \"avatar\": \"/assets/avatars/Rom\\u00e1rio.jpg\", \"text\": \"O peixe saiu da rede! O Madureira de Beto Junior perdeu o cara que empurrava pra dentro. Agora quero ver quem vai assumir a responsabilidade de ser o cara l\\u00e1 na frente.\"}, {\"name\": \"Filipe Lu\\u00eds\", \"handle\": \"@filipeluis\", \"avatar\": \"/assets/avatars/Filipe_Luis Insta.jpg\", \"text\": \"Perder um jogador com o peso do Ricardo Oliveira no in\\u00edcio do ciclo de 2027 obriga o Beto Junior a repensar todo o modelo de jogo do Madureira. \\u00c9 uma baixa dif\\u00edcil de digerir.\"}]",
+  "created_at": "2026-10-10 13:18:56"
+}

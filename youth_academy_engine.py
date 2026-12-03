@@ -80,10 +80,26 @@ def get_search_roots():
         os.path.join(BASE_DIR, "scratch"),
     ]
 
+def _sort_files_by_newest(paths, prefer_name=None):
+    """Deduplica caminhos e ordena estritamente pelo arquivo modificado mais recentemente."""
+    unique = {}
+    for p in paths:
+        if not p or not os.path.exists(p):
+            continue
+        try:
+            key = os.path.normcase(os.path.abspath(p))
+            if key not in unique:
+                mt = os.path.getmtime(p)
+                pref = 1 if (prefer_name and os.path.basename(p).lower() == prefer_name.lower()) else 0
+                unique[key] = (p, mt, pref)
+        except Exception:
+            continue
+    ordered = sorted(unique.values(), key=lambda x: (x[1], x[2]), reverse=True)
+    return [item[0] for item in ordered]
+
 def find_career_files():
-    """Retorna lista de caminhos candidatos para DADOS_CARREIRA.json em ordem de prioridade."""
+    """Retorna lista de caminhos candidatos para DADOS_CARREIRA.json ordenados do MAIS RECENTE para o mais antigo."""
     candidates = []
-    # Prioridade máxima: diretório local da aplicação
     local_main = os.path.join(BASE_DIR, "DADOS_CARREIRA.json")
     if os.path.exists(local_main):
         candidates.append(local_main)
@@ -98,16 +114,15 @@ def find_career_files():
             if os.path.exists(d):
                 for fn in filenames:
                     cp = os.path.join(d, fn)
-                    if os.path.exists(cp) and cp not in candidates:
+                    if os.path.exists(cp):
                         candidates.append(cp)
-    return candidates
+    return _sort_files_by_newest(candidates, prefer_name="DADOS_CARREIRA.json")
 
 def find_youth_json_files():
-    """Retorna lista de caminhos candidatos para BASE_JOVENS_EXTRAIDA.json."""
+    """Retorna lista de caminhos candidatos para BASE_JOVENS_EXTRAIDA.json ordenados do MAIS RECENTE para o mais antigo."""
     candidates = []
-    # Prioridade máxima: diretório local da aplicação e scratch
     for loc in [os.path.join(BASE_DIR, "BASE_JOVENS_EXTRAIDA.json"), os.path.join(BASE_DIR, "scratch", "BASE_JOVENS_EXTRAIDA.json")]:
-        if os.path.exists(loc) and loc not in candidates:
+        if os.path.exists(loc):
             candidates.append(loc)
 
     folders = ["Imersao_Modo_Carreira", "Imersão_Modo_Carreira", "App_Modo_carreira", "Dados_Carreira_FC", "scratch", ""]
@@ -120,9 +135,9 @@ def find_youth_json_files():
             if os.path.exists(d):
                 for fn in filenames:
                     yp = os.path.join(d, fn)
-                    if os.path.exists(yp) and yp not in candidates:
+                    if os.path.exists(yp):
                         candidates.append(yp)
-    return candidates
+    return _sort_files_by_newest(candidates, prefer_name="BASE_JOVENS_EXTRAIDA.json")
 
 CATEGORIES_CONFIG = [
     ("Ofensivo", "ofensivo", [
@@ -335,26 +350,19 @@ def calculate_growth_speed(ovr, pot_max, age=17):
         }
 
 def get_current_in_game_date():
-    """Recupera a data oficial do save no calendário do jogo."""
-    career_paths = [
-        r"C:\Users\Roberto\Desktop\Imersao_Modo_Carreira\DADOS_CARREIRA.json",
-        r"c:\Users\Roberto\.gemini\antigravity-ide\scratch\Imersão_Modo_Carreira\DADOS_CARREIRA.json",
-        r"C:\Users\Roberto\Desktop\App_Modo_carreira\DADOS_CARREIRA.json"
-    ]
-    for cp in career_paths:
-        if os.path.exists(cp):
-            try:
-                with open(cp, "r", encoding="utf-8") as f:
-                    cdata = json.load(f)
-                    dt = cdata.get("current_date") or cdata.get("start_date")
-                    if dt:
-                        # Ex: "12/05/2027" -> "2027-05-12"
-                        parts = dt.split("/")
-                        if len(parts) == 3:
-                            return f"{parts[2]}-{parts[1]}-{parts[0]}", dt, cdata.get("season_year", "2026/2027")
-            except Exception:
-                pass
-    return "2026-08-01", "01/08/2026", "2026/2027"
+    """Recupera a data oficial mais recente do save no calendário do jogo."""
+    for cp in find_career_files():
+        try:
+            with open(cp, "r", encoding="utf-8", errors="ignore") as f:
+                cdata = json.load(f)
+                dt = cdata.get("current_date") or cdata.get("game_date") or cdata.get("start_date")
+                if dt and "/" in str(dt):
+                    parts = str(dt).split("/")
+                    if len(parts) == 3:
+                        return f"{parts[2]}-{parts[1]}-{parts[0]}", str(dt), str(cdata.get("season_year", "2030"))
+        except Exception:
+            pass
+    return "2026-08-01", "01/08/2026", "2026"
 
 def save_youth_snapshot(p, save_id="carreira_ativa"):
     """Grava o snapshot dos atributos do jogador no histórico de evolução com a data DO JOGO."""
@@ -464,46 +472,151 @@ def get_youth_evolution(player_id, save_id="carreira_ativa"):
 
     return {"ok": False, "labels": [], "datasets": {}}
 
-def load_youth_players():
-    """
-    Carrega os jogadores da base extraídos do jogo.
-    Prioridade 1: DADOS_CARREIRA.json (que o script mestre atualiza a cada rodada)
-    Prioridade 2: BASE_JOVENS_EXTRAIDA.json
-    """
-    career_paths = find_career_files()
-    for cp in career_paths:
+def _get_active_team_id(save_id="carreira_ativa", cdata=None):
+    """Obtém o ID do clube atual priorizando o JSON mais recente e o banco de dados SQLite."""
+    if isinstance(cdata, dict) and cdata.get("team_id"):
         try:
+            return int(cdata["team_id"])
+        except Exception:
+            pass
+    try:
+        conn = database.get_db()
+        cur = conn.cursor()
+        cur.execute("SELECT current_team_id FROM saves WHERE id = ?", (save_id,))
+        row = cur.fetchone()
+        conn.close()
+        if row and row["current_team_id"]:
+            return int(row["current_team_id"])
+    except Exception:
+        pass
+    return None
+
+def _parse_ddmmyyyy(d_str):
+    if not d_str or "/" not in str(d_str):
+        return None
+    try:
+        p = str(d_str).strip().split("/")
+        if len(p) == 3:
+            return date(int(p[2]), int(p[1]), int(p[0]))
+    except Exception:
+        pass
+    return None
+
+def _get_departed_player_ids(save_id="carreira_ativa", team_id=None, after_date=None):
+    """
+    Retorna o conjunto de player_ids cuja ÚLTIMA movimentação no clube foi SAÍDA (SALE ou LOAN_OUT).
+    Se after_date for informado, considera apenas saídas com data estritamente posterior a after_date.
+    """
+    departed = set()
+    if not team_id:
+        return departed
+    try:
+        conn = database.get_db()
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT player_id, from_team_id, to_team_id, transfer_type, transfer_date, id
+            FROM transfers
+            WHERE save_id = ? AND (from_team_id = ? OR to_team_id = ?)
+            ORDER BY id ASC
+        """, (save_id, team_id, team_id))
+        rows = cur.fetchall()
+        conn.close()
+
+        # Mantém a última movimentação registrada por jogador
+        last_move = {}
+        for r in rows:
+            pid = r["player_id"]
+            if not pid:
+                continue
+            last_move[int(pid)] = dict(r)
+
+        for pid, mv in last_move.items():
+            t_type = str(mv.get("transfer_type") or "").upper()
+            from_id = mv.get("from_team_id")
+            to_id = mv.get("to_team_id")
+            is_exit = (from_id == team_id and to_id != team_id and t_type in ("SALE", "LOAN_OUT"))
+            if not is_exit:
+                continue
+            if after_date is not None:
+                mv_date = _parse_ddmmyyyy(mv.get("transfer_date"))
+                if mv_date and mv_date > after_date:
+                    departed.add(pid)
+            else:
+                departed.add(pid)
+    except Exception as e:
+        print(f"[YOUTH] Aviso ao consultar transferências de saída: {e}")
+    return departed
+
+def load_youth_players(save_id="carreira_ativa"):
+    """
+    Carrega os jogadores ATUAIS da base comparando a data de modificação do
+    DADOS_CARREIRA.json e do BASE_JOVENS_EXTRAIDA.json (usa sempre o mais recente),
+    e remove automaticamente atletas que já subiram para o time principal ou saíram do clube.
+    """
+    best_source = None  # (mtime, kind, path, data)
+
+    for cp in find_career_files():
+        try:
+            mt = os.path.getmtime(cp)
             with open(cp, "r", encoding="utf-8", errors="ignore") as f:
                 cdata = json.load(f)
-                yp = cdata.get("youth_players")
-                if yp and len(yp) > 0:
-                    ref_date = parse_save_date(cdata)
-                    formatted = []
-                    for pl in yp:
-                        fp = format_youth_player(pl, ref_date)
-                        save_youth_snapshot(fp, cdata.get("save_id", "carreira_ativa"))
-                        formatted.append(fp)
-                    return formatted
+            if isinstance(cdata, dict) and "youth_players" in cdata and isinstance(cdata["youth_players"], list):
+                best_source = (mt, "career", cp, cdata)
+                break
         except Exception as e:
             print(f"[YOUTH] Erro ao ler youth_players de {cp}: {e}")
 
-    youth_paths = find_youth_json_files()
-    for p in youth_paths:
+    for yp_path in find_youth_json_files():
         try:
-            with open(p, "r", encoding="utf-8", errors="ignore") as f:
-                data = json.load(f)
-                players = data.get("players", [])
-                if players:
-                    ref_date = parse_save_date(data)
-                    formatted = []
-                    for pl in players:
-                        fp = format_youth_player(pl, ref_date)
-                        save_youth_snapshot(fp)
-                        formatted.append(fp)
-                    return formatted
+            mt = os.path.getmtime(yp_path)
+            with open(yp_path, "r", encoding="utf-8", errors="ignore") as f:
+                ydata = json.load(f)
+            if isinstance(ydata, dict) and "players" in ydata and isinstance(ydata["players"], list):
+                if best_source is None or mt > best_source[0] + 5:
+                    best_source = (mt, "youth_json", yp_path, ydata)
+                break
         except Exception as e:
-            print(f"[YOUTH] Erro ao ler {p}: {e}")
-    return []
+            print(f"[YOUTH] Erro ao ler {yp_path}: {e}")
+
+    if not best_source:
+        return []
+
+    _, kind, src_path, src_data = best_source
+    raw_list = src_data.get("youth_players", []) if kind == "career" else src_data.get("players", [])
+    ref_date = parse_save_date(src_data)
+    eff_save_id = (src_data.get("save_id") if isinstance(src_data, dict) else None) or save_id
+
+    # Obter IDs do elenco profissional atual para impedir que atletas já promovidos apareçam na base
+    first_team_ids = set()
+    try:
+        ft = get_first_team_squad(eff_save_id)
+        for fp in ft:
+            fpid = fp.get("player_id") or fp.get("playerid")
+            if fpid:
+                first_team_ids.add(int(fpid))
+    except Exception:
+        pass
+
+    team_id = _get_active_team_id(eff_save_id, src_data if kind == "career" else None)
+    departed_after = _get_departed_player_ids(eff_save_id, team_id, after_date=ref_date)
+
+    formatted = []
+    seen_ids = set()
+    for pl in raw_list:
+        pid = pl.get("playerid") or pl.get("player_id")
+        if pid is not None:
+            try:
+                pid_int = int(pid)
+                if pid_int in seen_ids or pid_int in first_team_ids or pid_int in departed_after:
+                    continue
+                seen_ids.add(pid_int)
+            except Exception:
+                pass
+        fp = format_youth_player(pl, ref_date)
+        save_youth_snapshot(fp, eff_save_id)
+        formatted.append(fp)
+
+    return formatted
 
 def format_youth_player(raw, current_save_date=None):
     """
@@ -638,18 +751,136 @@ def format_youth_player(raw, current_save_date=None):
         "raw_attributes": attrs
     }
 
-def get_first_team_squad():
-    """Recupera o elenco principal do clube do save ativo."""
-    career_paths = find_career_files()
-    for cp in career_paths:
+def _load_live_player_extras(save_id="carreira_ativa"):
+    """Carrega idade, potencial, OVR e atributos ao vivo do banco SQLite para enriquecer o elenco."""
+    extras = {}
+    try:
+        conn = database.get_db()
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT player_id, name, position, overall_rating, potential, age, market_value, weekly_wage,
+                   sprintspeed, acceleration, finishing, shotpower, longshots, headingaccuracy,
+                   shortpassing, longpassing, vision, crossing, dribbling, ballcontrol,
+                   agility, strength, stamina, jumping, standingtackle, slidingtackle,
+                   interceptions, defensiveawareness
+            FROM scout_live_players
+            WHERE save_id = ?
+        """, (save_id,))
+        for r in cur.fetchall():
+            pid = int(r["player_id"])
+            extras[pid] = dict(r)
+
+        cur.execute("""
+            SELECT * FROM player_live_attributes
+            WHERE save_id = ?
+        """, (save_id,))
+        for r in cur.fetchall():
+            pid = int(r["player_id"])
+            rd = dict(r)
+            if pid not in extras:
+                extras[pid] = {}
+            extras[pid]["live_attrs"] = rd
+        conn.close()
+    except Exception as e:
+        print(f"[YOUTH] Aviso ao ler extras de atletas no SQLite: {e}")
+    return extras
+
+def get_first_team_squad(save_id="carreira_ativa"):
+    """
+    Recupera o elenco principal ATUAL do clube integrando o DADOS_CARREIRA.json mais recente
+    com o banco de dados SQLite (transfers, scout_live_players, player_live_attributes).
+    Garante estritamente que apenas atletas ATUALMENTE vinculados ao clube sejam retornados.
+    """
+    live_extras = _load_live_player_extras(save_id)
+
+    for cp in find_career_files():
         try:
             with open(cp, "r", encoding="utf-8", errors="ignore") as f:
                 cdata = json.load(f)
-                players = cdata.get("players", [])
-                if players:
-                    return players
+            players = cdata.get("players", [])
+            if isinstance(players, list) and len(players) > 0:
+                eff_save_id = cdata.get("save_id") or save_id
+                active_team_id = _get_active_team_id(eff_save_id, cdata)
+                ref_date = parse_save_date(cdata)
+                departed_after = _get_departed_player_ids(eff_save_id, active_team_id, after_date=ref_date)
+
+                active_players = []
+                seen = set()
+                for p in players:
+                    pid_raw = p.get("player_id") or p.get("playerid")
+                    if not pid_raw:
+                        continue
+                    try:
+                        pid = int(pid_raw)
+                    except Exception:
+                        continue
+                    if pid in seen or pid in departed_after:
+                        continue
+                    # Filtrar pelo clube ativo caso o registro tenha team_id explícito
+                    p_tid = p.get("team_id")
+                    if active_team_id and p_tid:
+                        try:
+                            if int(p_tid) != int(active_team_id):
+                                continue
+                        except Exception:
+                            pass
+                    seen.add(pid)
+                    p_copy = dict(p)
+                    # Enriquecer idade / atributos ao vivo do SQLite quando ausentes no JSON
+                    ex = live_extras.get(pid, {})
+                    if not p_copy.get("age") and ex.get("age"):
+                        p_copy["age"] = ex["age"]
+                    if not p_copy.get("attributes") and ex.get("live_attrs"):
+                        p_copy["attributes"] = ex["live_attrs"]
+                    active_players.append(p_copy)
+
+                if active_players:
+                    return active_players
         except Exception as e:
             print(f"[YOUTH] Erro ao carregar elenco de {cp}: {e}")
+
+    # Fallback integrado ao banco de dados SQLite caso nenhum JSON esteja disponível
+    try:
+        active_team_id = _get_active_team_id(save_id)
+        if not active_team_id:
+            return []
+        departed_all = _get_departed_player_ids(save_id, active_team_id, after_date=None)
+
+        conn = database.get_db()
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT MAX(season_year) as max_season
+            FROM player_season_stats
+            WHERE save_id = ? AND team_id = ? AND season_year != '57053'
+        """, (save_id, active_team_id))
+        srow = cur.fetchone()
+        latest_season = srow["max_season"] if (srow and srow["max_season"]) else None
+
+        active_players = []
+        seen = set()
+        if latest_season:
+            cur.execute("""
+                SELECT player_id, player_name, position, overall_rating, potential, market_value, weekly_wage
+                FROM player_season_stats
+                WHERE save_id = ? AND team_id = ? AND season_year = ? AND competition_name = 'Geral'
+                ORDER BY overall_rating DESC
+            """, (save_id, active_team_id, latest_season))
+            for r in cur.fetchall():
+                pid = int(r["player_id"])
+                if pid in seen or pid in departed_all:
+                    continue
+                seen.add(pid)
+                rd = dict(r)
+                ex = live_extras.get(pid, {})
+                if ex.get("age"):
+                    rd["age"] = ex["age"]
+                if ex.get("live_attrs"):
+                    rd["attributes"] = ex["live_attrs"]
+                active_players.append(rd)
+        conn.close()
+        return active_players
+    except Exception as e:
+        print(f"[YOUTH] Erro no fallback SQLite de elenco principal: {e}")
     return []
 
 def evaluate_position_optimization(card, pos_br):
@@ -769,9 +1000,66 @@ def get_senior_growth_status(p):
         return "No Auge (Platô / Sem Margem)", "plateau"
     return f"Em Evolução (+{pot - ovr} pts margem)", "growing"
 
+def _compute_live_card_attrs(p, is_gk, p_ovr):
+    """Calcula os 6 macro-atributos da carta usando os atributos AO VIVO do save (JSON/SQLite)."""
+    attrs = p.get("attributes") if isinstance(p.get("attributes"), dict) else {}
+
+    def get_v(key):
+        val = attrs.get(key)
+        if val is None:
+            val = p.get(key)
+        if val is not None:
+            try:
+                iv = int(val)
+                if iv > 0:
+                    return iv
+            except Exception:
+                pass
+        return None
+
+    if is_gk:
+        div = get_v("gkdiving")
+        han = get_v("gkhandling")
+        kic = get_v("gkkicking")
+        ref = get_v("gkreflexes")
+        spe = get_v("acceleration") or get_v("sprintspeed")
+        pos = get_v("gkpositioning")
+        if any(v is not None for v in (div, han, kic, ref, pos)):
+            return {
+                "DIV": div or p_ovr,
+                "HAN": han or p_ovr,
+                "KIC": kic or max(40, p_ovr - 5),
+                "REF": ref or p_ovr,
+                "SPE": spe or 35,
+                "POS": pos or p_ovr
+            }
+        return None
+    else:
+        acc, spr = get_v("acceleration"), get_v("sprintspeed")
+        fin, shp, lsh = get_v("finishing"), get_v("shotpower"), get_v("longshots")
+        spa, lpa, cro, vis = get_v("shortpassing"), get_v("longpassing"), get_v("crossing"), get_v("vision")
+        dri, bco, agi, bal = get_v("dribbling"), get_v("ballcontrol"), get_v("agility"), get_v("balance")
+        stt, slt, daw, itc = get_v("standingtackle"), get_v("slidingtackle"), get_v("defensiveawareness"), get_v("interceptions")
+        sta, strg, jmp, agg = get_v("stamina"), get_v("strength"), get_v("jumping"), get_v("aggression")
+
+        def avg_valid(vals, fallback):
+            valid = [v for v in vals if v is not None]
+            return int(round(sum(valid) / len(valid))) if valid else fallback
+
+        if any(v is not None for v in (acc, spr, fin, spa, dri, stt, sta)):
+            return {
+                "PAC": avg_valid([acc, spr], p_ovr),
+                "SHO": avg_valid([fin, shp, lsh], max(30, p_ovr - 4)),
+                "PAS": avg_valid([spa, lpa, cro, vis], max(35, p_ovr - 3)),
+                "DRI": avg_valid([dri, bco, agi, bal], max(35, p_ovr - 2)),
+                "DEF": avg_valid([stt, slt, daw, itc], max(25, p_ovr - 5)),
+                "PHY": avg_valid([sta, strg, jmp, agg], max(35, p_ovr - 2))
+            }
+        return None
+
 def get_position_rivals(pos, first_team_players):
     """
-    Retorna os jogadores do elenco principal que disputam a mesma posição
+    Retorna os jogadores do elenco principal ATUAL que disputam a mesma posição
     ou posições diretamente compatíveis.
     REGRA MANDATÓRIA: Limitar estritamente a Titular (T), 1º Reserva (R1) e 2º Reserva (R2).
     """
@@ -789,14 +1077,16 @@ def get_position_rivals(pos, first_team_players):
         if raw_p_pos in compat or translate_pos(raw_p_pos) in compat:
             seen.add(pid)
             prof = fcm_resolver.get_full_player_profile(pid)
-            p_name = p.get("player_name") or prof.get("common_name") or f"Atleta #{pid}"
+            p_name = p.get("player_name") or p.get("name") or prof.get("common_name") or f"Atleta #{pid}"
             p_ovr = int(p.get("overall_rating") or prof.get("ovr") or 60)
             p_pot = int(p.get("potential") or prof.get("pot") or p_ovr)
             p_age = p.get("age") or prof.get("age")
             p_pos_pt = translate_pos(raw_p_pos)
-            
-            card = prof.get("card_attributes", {})
-            if pos_upper in ("GK", "GL", "GOL"):
+
+            is_gk = pos_upper in ("GK", "GL", "GOL")
+            live_card = _compute_live_card_attrs(p, is_gk, p_ovr)
+            card = live_card if live_card else prof.get("card_attributes", {})
+            if is_gk:
                 radar_vals = [
                     int(card.get("DIV", p_ovr)),
                     int(card.get("HAN", p_ovr)),
@@ -839,12 +1129,12 @@ def get_position_rivals(pos, first_team_players):
     # Limitação estrita: no máximo Titular (T), 1º Reserva (R1) e 2º Reserva (R2)
     return rivals[:3]
 
-def compare_youth_with_first_team(youth_player_id):
+def compare_youth_with_first_team(youth_player_id, save_id="carreira_ativa"):
     """
     Realiza o comparativo completo seguindo o MANUAL DE DIRETRIZES TÉCNICAS DO SCOUT.
-    Limita a concorrência à rotação útil (T, R1, R2).
+    Limita a concorrência à rotação útil (T, R1, R2) do elenco ATUAL do clube.
     """
-    youth_list = load_youth_players()
+    youth_list = load_youth_players(save_id)
     youth_player = None
     for y in youth_list:
         if str(y["playerid"]) == str(youth_player_id):
@@ -854,7 +1144,7 @@ def compare_youth_with_first_team(youth_player_id):
     if not youth_player:
         return {"ok": False, "error": f"Jogador da base com ID {youth_player_id} não encontrado."}
 
-    first_team = get_first_team_squad()
+    first_team = get_first_team_squad(save_id)
     rivals = get_position_rivals(youth_player["position_raw"], first_team)
 
     # 1. Datasets para o Radar Chart dos Atributos Atuais (apenas T, R1 e R2)
@@ -891,7 +1181,7 @@ def compare_youth_with_first_team(youth_player_id):
         })
 
     # 2. Histórico temporal de evolução das 7 categorias
-    evolution_data = get_youth_evolution(youth_player["playerid"])
+    evolution_data = get_youth_evolution(youth_player["playerid"], save_id)
 
     # 3. Gerar Parecer Oficial de Lucas Valença (Manual de Scout)
     report = generate_lucas_valenca_verdict(youth_player, rivals)
@@ -1062,6 +1352,18 @@ def generate_lucas_valenca_verdict(youth, rivals, league_name=None):
         proj_text = (
             f"Atleta com teto de potencial ({y_pot_max} OVR) incompatível com as ambições competitivas do clube e ritmo de evolução insuficiente. "
             f"A recomendação do scout é a rescisão contratual para abrir vaga no centro de formação para novos talentos."
+        )
+
+    # Limitador de idade mínima (EA FC só permite promover jogador ao elenco principal a partir dos 16 anos)
+    if age < 16 and verdict_code in ("READY_STARTER", "READY_BENCH_SUCCESSION", "LOAN_DEVELOPMENT", "SELL_FOR_PROFIT"):
+        verdict_prev = verdict_final
+        verdict_code = "KEEP_IN_ACADEMY"
+        verdict_final = f"INCUBADORA: MANTER NO CT (AGUARDAR 16 ANOS)"
+        status_label = "🟠 [INCUBADORA: MANTER NO CT (AGUARDAR 16 ANOS)]"
+        status_class = "status-maturing"
+        proj_text = (
+            f"Com {age} anos, o atleta ainda não pode ser promovido ao elenco principal (promoção liberada apenas a partir dos 16 anos). "
+            f"Aguardar completar 16 anos na base para aplicar a recomendação ({verdict_prev}).\n\n{proj_text}"
         )
 
     # Checagem de Limite Biológico / Inconformismo contratual (18 anos)

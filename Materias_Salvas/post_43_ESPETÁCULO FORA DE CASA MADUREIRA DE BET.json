@@ -1,0 +1,20 @@
+{
+  "id": 43,
+  "save_id": "carreira_ativa",
+  "season_year": "2026",
+  "post_type": "tweet_and_news",
+  "author_name": "Ronaldinho Gaúcho",
+  "author_handle": "@ronaldinho",
+  "author_avatar": "/assets/avatars/Ronaldinho_gaucho.jpg",
+  "author_role": "",
+  "headline": "ESPETÁCULO FORA DE CASA: MADUREIRA DE BETO JUNIOR VENCE O CRUZEIRO COM GOLAÇO DE BICICLETA DE VIZEU",
+  "content": "Dibre e mágica pura! Que golaço de bicicleta do Felipe Vizeu no 3 a 1 do Madureira contra o Cruzeiro! O Madureira de Beto Junior tá jogando com muita alegria e ousadia, coisa linda demais!",
+  "media_url": "/uploads/media_1794444519_541.mp4",
+  "media_type": "video",
+  "video_start": 0.0,
+  "video_end": 26.0,
+  "stats_json": "{\"likes\": 45200, \"retweets\": 8900, \"comments_count\": 3}",
+  "newspaper_data": "{\"headline\": \"ESPET\\u00c1CULO FORA DE CASA: MADUREIRA DE BETO JUNIOR VENCE O CRUZEIRO COM GOLA\\u00c7O DE BICICLETA DE VIZEU\", \"subtitle\": \"Com direito a uma pintura inesquec\\u00edvel de Felipe Vizeu no terceiro gol, o Madureira superou o Cruzeiro por 3 a 1.\", \"lead\": \"Em uma atua\\u00e7\\u00e3o memor\\u00e1vel fora de seus dom\\u00ednios, o Madureira sob o comando do t\\u00e9cnico Beto Junior venceu o Cruzeiro por 3 a 1. O ponto alto da partida foi o gola\\u00e7o de bicicleta marcado por Felipe Vizeu, o terceiro da equipe carioca, selando uma vit\\u00f3ria hist\\u00f3rica no est\\u00e1dio advers\\u00e1rio.\", \"analysis_paragraph_1\": \"A proposta t\\u00e1tica de Beto Junior funcionou com precis\\u00e3o cir\\u00fargica no Madureira. A equipe carioca suportou as investidas do Cruzeiro, dominou as a\\u00e7\\u00f5es no meio de campo e mostrou uma efici\\u00eancia ofensiva impressionante. O trabalho de Beto Junior no Madureira consolida um estilo de jogo corajoso e vertical.\", \"analysis_paragraph_2\": \"Com este expressivo resultado de 3 a 1 e a pintura assinada por Felipe Vizeu, o Madureira de Beto Junior ganha enorme moral para a sequ\\u00eancia da temporada. A atua\\u00e7\\u00e3o impec\\u00e1vel repercute nacionalmente e firma o Madureira como uma das equipes mais envolventes do momento.\", \"journalist\": \"Vitor Sergio Rodrigues (VSR)\"}",
+  "comments_json": "[{\"name\": \"Al\\u00ea Oliveira\", \"text\": \"Que decreto meus amigos! O Vizeu mandou uma bicicleta que at\\u00e9 o radar da zaga do Cruzeiro perdeu! O Madureira de Beto Junior meteu 3 a 1 fora de casa com direito a baile!\", \"avatar\": \"/assets/avatars/aleoliveira.png\", \"handle\": \"@ale_oliveiraoficial\"}, {\"name\": \"Craque Daniel\", \"text\": \"Felipe Vizeu provou que a f\\u00edsica \\u00e9 apenas uma sugest\\u00e3o quando o Madureira de Beto Junior decide dar show fora de casa. Vit\\u00f3ria incontest\\u00e1vel de 3 a 1.\", \"avatar\": \"/assets/avatars/craquedaniel.png\", \"handle\": \"@craquedaniel\"}, {\"name\": \"PVC\", \"text\": \"Triunfo gigantesco do Madureira por 3 a 1. A equipe de Beto Junior controlou o ritmo diante do Cruzeiro e sacramentou a vit\\u00f3ria com a plasticidade perfeita no terceiro gol de Vizeu.\", \"avatar\": \"/assets/avatars/PVC.jpg\", \"handle\": \"@pvc_comenta\"}]",
+  "created_at": "2026-11-12 00:50:43"
+}

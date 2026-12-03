@@ -66,7 +66,8 @@ window.reloadYouthAcademyData = async function() {
   }
 
   try {
-    const res = await fetch("/api/youth/players");
+    const sid = (typeof currentSaveId !== "undefined" && currentSaveId) ? currentSaveId : "carreira_ativa";
+    const res = await fetch(`/api/youth/players?save_id=${encodeURIComponent(sid)}&_t=${Date.now()}`);
     const data = await res.json();
 
     if (data.ok && Array.isArray(data.players) && data.players.length > 0) {
@@ -77,7 +78,13 @@ window.reloadYouthAcademyData = async function() {
       // Auto-seleciona a primeira joia da base para conveniência
       window.showYouthPlayerProfile(data.players[0].playerid);
     } else {
+      window.YouthAcademyState.players = [];
+      window.YouthAcademyState.selectedPlayer = null;
       if (countEl) countEl.textContent = "0";
+      const profileContent = document.getElementById("youthProfileContent");
+      const emptyPlaceholder = document.getElementById("youthEmptyPlaceholder");
+      if (profileContent) profileContent.style.display = "none";
+      if (emptyPlaceholder) emptyPlaceholder.style.display = "flex";
       if (listEl) {
         listEl.innerHTML = `
           <div style="padding: 2rem 1rem; text-align: center; color: var(--text-dim); font-size: 0.85rem; line-height: 1.5;">
@@ -398,10 +405,11 @@ window.runYouthComparison = async function(scroll = true) {
   }
 
   try {
+    const sid = (typeof currentSaveId !== "undefined" && currentSaveId) ? currentSaveId : "carreira_ativa";
     const res = await fetch("/api/youth/compare", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ youth_player_id: p.playerid })
+      body: JSON.stringify({ youth_player_id: p.playerid, save_id: sid })
     });
     const data = await res.json();
 

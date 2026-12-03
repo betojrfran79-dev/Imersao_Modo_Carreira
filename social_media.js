@@ -851,7 +851,7 @@ async function executeMediaGeneration(useFullCareerData = false) {
   }
 
   try {
-    const userApiKey = localStorage.getItem("gemini_api_key") || localStorage.getItem("user_gemini_api_key") || "";
+    const userApiKey = localStorage.getItem("userGeminiKey") || localStorage.getItem("GEMINI_API_KEY") || localStorage.getItem("gemini_api_key") || localStorage.getItem("user_gemini_api_key") || "";
 
     const payload = {
       notes: promptText || "Análise oficial da temporada e momento esportivo do clube",
@@ -2319,7 +2319,7 @@ window.sendSportsChatMessage = async function() {
   }
 
   try {
-    const apiKey = localStorage.getItem("GEMINI_API_KEY") || "";
+    const apiKey = localStorage.getItem("userGeminiKey") || localStorage.getItem("GEMINI_API_KEY") || localStorage.getItem("gemini_api_key") || localStorage.getItem("user_gemini_api_key") || "";
     const res = await fetch("/api/media/ai-chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

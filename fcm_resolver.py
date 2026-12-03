@@ -1046,28 +1046,42 @@ def get_active_career_context(save_id="carreira_ativa"):
     uprof = os.environ.get("USERPROFILE", "C:\\Users\\Roberto")
     career_json_paths = [
         os.path.join(uprof, "Desktop", "Imersao_Modo_Carreira", "DADOS_CARREIRA.json"),
+        os.path.join(uprof, "Desktop", "DADOS_CARREIRA.json"),
         os.path.join(uprof, "OneDrive", "Desktop", "Imersao_Modo_Carreira", "DADOS_CARREIRA.json"),
         os.path.join(uprof, "Área de Trabalho", "Imersao_Modo_Carreira", "DADOS_CARREIRA.json"),
         os.path.join(uprof, "Desktop", "Dados_Carreira_FC", "DADOS_CARREIRA.json"),
         os.path.join(BASE_DIR, "DADOS_CARREIRA.json"),
     ]
+    existing_sorted = []
+    seen_norm = set()
     for jp in career_json_paths:
         if os.path.exists(jp):
-            try:
-                with open(jp, "r", encoding="utf-8", errors="ignore") as f:
-                    dj = json.load(f)
-                    sy = dj.get("season_year")
-                    if sy:
-                        cur_year = int(str(sy).split("/")[0])
-                    cd = dj.get("current_date") or dj.get("game_date")
-                    if cd and "/" in cd:
-                        p = cd.split("/")
-                        if len(p) == 3:
-                            cur_date = datetime.date(int(p[2]), int(p[1]), int(p[0]))
-                            cur_year = cur_date.year
+            norm = os.path.normcase(os.path.abspath(jp))
+            if norm not in seen_norm:
+                seen_norm.add(norm)
+                try:
+                    existing_sorted.append((os.path.getmtime(jp), jp))
+                except Exception:
+                    pass
+    existing_sorted.sort(key=lambda x: x[0], reverse=True)
+
+    for _, jp in existing_sorted:
+        try:
+            with open(jp, "r", encoding="utf-8", errors="ignore") as f:
+                dj = json.load(f)
+                sy = dj.get("season_year")
+                if sy:
+                    cur_year = int(str(sy).split("/")[0])
+                cd = dj.get("current_date") or dj.get("game_date")
+                if cd and "/" in cd:
+                    p = cd.split("/")
+                    if len(p) == 3:
+                        cur_date = datetime.date(int(p[2]), int(p[1]), int(p[0]))
+                        cur_year = cur_date.year
+                if cur_date:
                     break
-            except Exception:
-                pass
+        except Exception:
+            pass
 
     if not cur_date:
         vault_db = os.path.join(BASE_DIR, "career_vault.db")

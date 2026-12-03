@@ -1,0 +1,20 @@
+{
+  "id": 35,
+  "save_id": "carreira_ativa",
+  "season_year": "2026",
+  "post_type": "tweet_and_news",
+  "author_name": "PVC",
+  "author_handle": "@pvc_comenta",
+  "author_avatar": "/assets/avatars/PVC.jpg",
+  "author_role": "",
+  "headline": "CINCO MINUTOS DE ESTRONDO: GILBERTO JACINTO MANTÉM MADUREIRA NA LIDERANÇA!",
+  "content": "O Madureira de Beto Junior flertou com a derrota, mas a história da Série B passa pela resiliência. Perder por 2 a 0 para o terceiro colocado e buscar o 2 a 2 com gols de Gilberto Jacinto aos 85 e 90 minutos mostra por que o Madureira lidera. Não é sorte, é volume de jogo e persistência tática até o apito final.",
+  "media_url": "/api/video-stream/Gilberto_gol%20de%20empate%2BMirassol_seireB",
+  "media_type": "video",
+  "video_start": 0.0,
+  "video_end": 46.0,
+  "stats_json": "{\"likes\": 22400, \"retweets\": 3100, \"comments_count\": 3}",
+  "newspaper_data": "{\"headline\": \"CINCO MINUTOS DE ESTRONDO: GILBERTO JACINTO MANT\\u00c9M MADUREIRA NA LIDERAN\\u00c7A!\", \"subtitle\": \"O Madureira de Beto Junior perdia por 2 a 0 para o Mirassol, mas arrancou o empate nos instantes finais.\", \"lead\": \"O que se viu na rodada da S\\u00e9rie B foi um teste para card\\u00edacos. O Madureira de Beto Junior enfrentou o Mirassol, atual terceiro colocado, e parecia entregue ao sofrer dois gols. Contudo, em uma rea\\u00e7\\u00e3o mete\\u00f3rica iniciada aos 85 minutos, o Madureira provou por que ocupa o topo da tabela, empatando o confronto em 2 a 2.\", \"analysis_paragraph_1\": \"A organiza\\u00e7\\u00e3o t\\u00e1tica do Madureira de Beto Junior foi colocada \\u00e0 prova pela efic\\u00e1cia do Mirassol. Durante boa parte da partida, o Madureira teve dificuldades em transformar a posse de bola em chances reais, enquanto o advers\\u00e1rio aproveitava os contra-ataques. Entretanto, a leitura de jogo de Beto Junior na reta final permitiu que o time ganhasse amplitude, culminando na noite inspirada de Gilberto Jacinto.\", \"analysis_paragraph_2\": \"O empate com sabor de vit\\u00f3ria mant\\u00e9m o Madureira de Beto Junior na lideran\\u00e7a isolada da S\\u00e9rie B. A capacidade de rea\\u00e7\\u00e3o diante de um concorrente direto ao G-4 eleva a moral do elenco e envia um aviso claro aos rivais: o Madureira n\\u00e3o se d\\u00e1 por vencido enquanto houver tempo no cron\\u00f4metro. Gilberto Jacinto sai como her\\u00f3i, mas \\u00e9 o coletivo do Madureira que sustenta o sonho do acesso.\", \"journalist\": \"Vitor Sergio Rodrigues (VSR)\"}",
+  "comments_json": "[{\"name\": \"Bruno Formiga\", \"text\": \"N\\u00e3o d\\u00e1 para ignorar o que o Madureira de Beto Junior faz. O Mirassol achou que tinha matado o jogo, mas Jacinto foi letal. Isso \\u00e9 peso de camisa e lideran\\u00e7a!\", \"avatar\": \"/assets/avatars/Bruno_Formiga.jpg\", \"handle\": \"@brunoformiga\"}, {\"name\": \"Mauro Cezar\", \"text\": \"O Mirassol recuou de forma punitiva. O Madureira de Beto Junior teve o m\\u00e9rito de n\\u00e3o desistir, mas a postura defensiva do advers\\u00e1rio no fim foi um convite ao empate do Madureira.\", \"avatar\": \"/assets/avatars/Mauro_Cezar.jpg\", \"handle\": \"@maurocezar\"}, {\"name\": \"Ronaldinho Ga\\u00facho\", \"text\": \"Kkkkkk que loucura esse final! Gilberto Jacinto salvou a resenha hoje. O Madureira de Beto Junior t\\u00e1 com o santo forte!\", \"avatar\": \"/assets/avatars/Ronaldinho_gaucho.jpg\", \"handle\": \"@ronaldinho\"}]",
+  "created_at": "2026-10-26 14:18:16"
+}

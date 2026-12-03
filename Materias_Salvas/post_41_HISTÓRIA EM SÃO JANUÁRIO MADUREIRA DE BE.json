@@ -1,0 +1,20 @@
+{
+  "id": 41,
+  "save_id": "carreira_ativa",
+  "season_year": "2026",
+  "post_type": "tweet_and_news",
+  "author_name": "Casimiro (Cazé TV)",
+  "author_handle": "@casimiro",
+  "author_avatar": "/assets/avatars/casimiro.png",
+  "author_role": "",
+  "headline": "HISTÓRIA EM SÃO JANUÁRIO: MADUREIRA DE BETO JUNIOR VENCE POR 3 A 1 E VAI À FINAL DA COPA DO BRASIL COM HAT-TRICK DE TYRESE SHADE!",
+  "content": "Mano, o que o Madureira do Beto Junior aprontou em pleno São Januário é uma LOUCURA! Meteu 3 a 1 na semifinal da Copa do Brasil com TRÊS GOLS do Tyrese Shade! O cara saiu ovacionado! Que trabalho espetacular do Beto Junior no Madureira, tá maluco!",
+  "media_url": "/api/video-stream/CpB_SemiFinal_Vasco_Jogo2",
+  "media_type": "video",
+  "video_start": 0.0,
+  "video_end": 183.0,
+  "stats_json": "{\"likes\": 22400, \"retweets\": 3100, \"comments_count\": 3}",
+  "newspaper_data": "{\"headline\": \"HIST\\u00d3RIA EM S\\u00c3O JANU\\u00c1RIO: MADUREIRA DE BETO JUNIOR VENCE POR 3 A 1 E VAI \\u00c0 FINAL DA COPA DO BRASIL COM HAT-TRICK DE TYRESE SHADE!\", \"subtitle\": \"Em noite apote\\u00f3tica na semifinal da Copa do Brasil, o Madureira vence por 3 a 1 fora de casa e torcida ovaciona Tyrese Shade.\", \"lead\": \"Uma noite hist\\u00f3rica se escreveu nos gramados de S\\u00e3o Janu\\u00e1rio. O Madureira, sob o comando brilhante do t\\u00e9cnico Beto Junior, superou a press\\u00e3o e venceu por 3 a 1 na semifinal da Copa do Brasil, garantindo uma vaga in\\u00e9dita e inesquec\\u00edvel na grande final do torneio nacional.\", \"analysis_paragraph_1\": \"A estrat\\u00e9gia t\\u00e1tica desenhada por Beto Junior para o Madureira beirou a perfei\\u00e7\\u00e3o. Sem se intimidar no caldeir\\u00e3o advers\\u00e1rio, o Madureira de Beto Junior manteve a compacta\\u00e7\\u00e3o defensiva e explorou com extrema efici\\u00eancia os contra-ataques. O grande nome do confronto foi o atacante Tyrese Shade, que demonstrou faro de gol absoluto ao balan\\u00e7ar as redes tr\\u00eas vezes na partida, consagrando-se com um hat-trick lend\\u00e1rio.\", \"analysis_paragraph_2\": \"Ao apito final, a atua\\u00e7\\u00e3o de gala no triunfo por 3 a 1 rendeu at\\u00e9 mesmo vaias convertidas em aplausos a Tyrese Shade. Beto Junior coloca seu nome na hist\\u00f3ria do futebol brasileiro ao levar o Madureira \\u00e0 final\\u00edssima da Copa do Brasil, chegando para a disputa do t\\u00edtulo no \\u00e1pice de sua forma.\", \"journalist\": \"Jorge Iggor\"}",
+  "comments_json": "[{\"name\": \"Mauro Cezar\", \"text\": \"Resultado hist\\u00f3rico do Madureira comandado por Beto Junior. Vit\\u00f3ria incontest\\u00e1vel por 3 a 1 dentro de S\\u00e3o Janu\\u00e1rio. Tyrese Shade foi cir\\u00fargico.\", \"avatar\": \"/assets/avatars/Mauro_Cezar.jpg\", \"handle\": \"@maurocezar\"}, {\"name\": \"Bruno Formiga\", \"text\": \"\\u00c9 a maior p\\u00e1gina da hist\\u00f3ria do Madureira! O trabalho de Beto Junior atinge o auge com essa vit\\u00f3ria por 3 a 1 na semifinal da Copa do Brasil, e Tyrese Shade foi impec\\u00e1vel.\", \"avatar\": \"/assets/avatars/Bruno_Formiga.jpg\", \"handle\": \"@brunoformiga\"}, {\"name\": \"Maestro Junior\", \"text\": \"Uma partida impec\\u00e1vel do Madureira de Beto Junior. Saber jogar com intelig\\u00eancia em S\\u00e3o Janu\\u00e1rio e definir com a precis\\u00e3o de Tyrese Shade \\u00e9 para poucos.\", \"avatar\": \"/assets/avatars/junior.png\", \"handle\": \"@maestrojunior\"}]",
+  "created_at": "2026-10-31 23:27:38"
+}

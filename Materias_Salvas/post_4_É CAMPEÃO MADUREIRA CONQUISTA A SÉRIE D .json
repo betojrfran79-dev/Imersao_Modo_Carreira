@@ -1,0 +1,20 @@
+{
+  "id": 4,
+  "save_id": "carreira_ativa",
+  "season_year": "2026",
+  "post_type": "tweet_and_news",
+  "author_name": "Jorge Iggor",
+  "author_handle": "@jorgeiggor",
+  "author_avatar": "/assets/avatars/Jorge_iggor.jpg",
+  "author_role": "Narrador TNT Sports",
+  "headline": "É CAMPEÃO! MADUREIRA CONQUISTA A SÉRIE D DE FORMA HISTÓRICA!",
+  "content": "INACREDITÁVEL! O Madureira de Beto Junior é o grande CAMPEÃO BRASILEIRO DA SÉRIE D 2026! Campanha impecável, invicta, coroando um projeto brilhante em Conselheiro Galvão. O acesso veio com a taça erguida com autoridade máxima!",
+  "media_url": "/api/media/serve-capture?file=Madureira_Campe%C3%A3o_Serie_D.mp4",
+  "media_type": "video",
+  "video_start": 0.0,
+  "video_end": 28.5,
+  "stats_json": "{\"likes\": 34200, \"retweets\": 8900, \"comments_count\": 142}",
+  "newspaper_data": "{\"headline\": \"MADUREIRA CONQUISTA A S\\u00c9RIE D 2026\", \"kicker\": \"GL\\u00d3RIA ETERNA EM CONSELHEIRO GALV\\u00c3O\", \"lead\": \"Comandado por Beto Junior, o Tricolor Suburbano fez hist\\u00f3ria ao levantar o trof\\u00e9u da S\\u00e9rie D sem derrotas.\", \"analysis_paragraph_1\": \"Uma temporada de almanaque. O Madureira superou todas as expectativas com uma defesa s\\u00f3lida e um ataque cir\\u00fargico.\", \"analysis_paragraph_2\": \"A torcida fez a festa na zona norte do Rio de Janeiro, comemorando o retorno consolidado \\u00e0 S\\u00e9rie C em 2027.\", \"quote\": \"Beto Junior montou uma equipe que soube sofrer e decidir nos momentos capitais.\", \"quote_author\": \"Jorge Iggor (TNT Sports)\"}",
+  "comments_json": "[{\"user\": \"torcedor_tricolor\", \"text\": \"Melhor campanha da nossa hist\\u00f3ria! Parab\\u00e9ns Beto Junior!\"}, {\"user\": \"futebol_raiz\", \"text\": \"T\\u00edtulo merecid\\u00edssimo, ningu\\u00e9m segurou o Madureira em 2026!\"}]",
+  "created_at": "2026-10-09 18:30:00"
+}

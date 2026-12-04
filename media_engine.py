@@ -62,14 +62,32 @@ def get_career_media_context(save_id="carreira_ativa"):
         # 1. Info básica do clube e técnico
         cur.execute("SELECT current_team_id, current_team_name, manager_name FROM saves WHERE id = ?", (save_id,))
         s_row = cur.fetchone()
-        team_id = s_row["current_team_id"] if s_row else 112810
-        team_name = s_row["current_team_name"] if s_row else "Madureira"
-        manager_name = s_row["manager_name"] if s_row else "Beto Junior"
+        team_id = s_row["current_team_id"] if (s_row and s_row["current_team_id"]) else 0
+        team_name = s_row["current_team_name"] if (s_row and s_row["current_team_name"]) else "Meu Clube"
+        manager_name = s_row["manager_name"] if (s_row and s_row["manager_name"]) else "Treinador"
         
-        # 2. Identificar temporada ativa (2030)
-        cur.execute("SELECT MAX(season_year) as max_year FROM matches WHERE save_id = ?", (save_id,))
-        max_y_row = cur.fetchone()
-        active_season = str(max_y_row["max_year"]) if (max_y_row and max_y_row["max_year"]) else "2030"
+        # 2. Identificar temporada ativa real do save
+        active_season = None
+        cur.execute("""
+            SELECT season_year FROM seasons
+            WHERE save_id = ? AND is_active = 1
+            ORDER BY CAST(season_year AS INTEGER) DESC LIMIT 1
+        """, (save_id,))
+        s_act = cur.fetchone()
+        if s_act and s_act["season_year"]:
+            active_season = str(s_act["season_year"])
+        if not active_season:
+            cur.execute("SELECT MAX(CAST(season_year AS INTEGER)) as max_year FROM seasons WHERE save_id = ?", (save_id,))
+            max_s = cur.fetchone()
+            if max_s and max_s["max_year"]:
+                active_season = str(max_s["max_year"])
+        if not active_season:
+            cur.execute("SELECT MAX(CAST(season_year AS INTEGER)) as max_year FROM matches WHERE save_id = ?", (save_id,))
+            max_y_row = cur.fetchone()
+            if max_y_row and max_y_row["max_year"]:
+                active_season = str(max_y_row["max_year"])
+        if not active_season:
+            active_season = "2026"
 
         # 3. Tabela de classificação real da temporada ativa
         cur.execute("""
@@ -77,7 +95,7 @@ def get_career_media_context(save_id="carreira_ativa"):
             FROM standings
             WHERE save_id = ? AND (season_year = ? OR season_year = ?)
             ORDER BY points DESC, goal_diff DESC LIMIT 10
-        """, (save_id, active_season, int(active_season) if active_season.isdigit() else 2030))
+        """, (save_id, active_season, int(active_season) if active_season.isdigit() else 2026))
         standings = [dict(r) for r in cur.fetchall()]
         if not standings:
             cur.execute("""
@@ -144,12 +162,17 @@ def get_career_media_context(save_id="carreira_ativa"):
         """, (save_id, team_id, team_id))
         recent_matches = [dict(r) for r in cur.fetchall()]
         
-        # 6. Próximos jogos agendados pendentes no calendário oficial
+        # 6. Próximos jogos agendados pendentes no calendário oficial (com fase real de mata-mata / liga)
         cur.execute("""
             SELECT id, match_date, match_time, competition_name, opponent_name, opponent_id, mando, home_team_name, away_team_name, home_team_id, away_team_id
             FROM calendar_fixtures
             WHERE save_id = ? AND is_completed = 0
-            ORDER BY id ASC LIMIT 5
+            ORDER BY
+                CASE
+                    WHEN match_date LIKE '__/__/____' THEN substr(match_date, 7, 4) || '-' || substr(match_date, 4, 2) || '-' || substr(match_date, 1, 2)
+                    ELSE match_date
+                END ASC, id ASC
+            LIMIT 5
         """, (save_id,))
         upcoming_fixtures = [dict(r) for r in cur.fetchall()]
         try:
@@ -159,6 +182,22 @@ def get_career_media_context(save_id="carreira_ativa"):
                 fix["opponent_crest"] = fcm_resolver.get_crest_image_path_or_url(opp_id)
                 fix["home_crest"] = fcm_resolver.get_crest_image_path_or_url(fix.get("home_team_id", 0))
                 fix["away_crest"] = fcm_resolver.get_crest_image_path_or_url(fix.get("away_team_id", 0))
+                s_ctx = database.resolve_match_stage_context(
+                    cur,
+                    save_id=save_id,
+                    season_year=active_season,
+                    comp_name=fix.get("competition_name"),
+                    user_team_id=team_id,
+                    opponent_id=opp_id,
+                    match_date=fix.get("match_date"),
+                    raw_comp=fix.get("competition_name"),
+                )
+                fix["stage_name"] = s_ctx["stage_name"]
+                fix["stage_badge"] = s_ctx["badge_short"]
+                fix["is_knockout"] = s_ctx["is_knockout"]
+                fix["is_final"] = s_ctx["is_final"]
+                fix["aggregate_info"] = s_ctx["aggregate_info"]
+                fix["metric_advantage"] = s_ctx["metric_advantage"]
         except Exception:
             pass
         
@@ -238,26 +277,32 @@ def get_career_media_context(save_id="carreira_ativa"):
 
         conn.close()
 
-        # Encontra o Madureira na tabela atual de 2030
-        user_stand = next((s for s in standings if s.get("team_name") == team_name or "Madureira" in str(s.get("team_name", ""))), None)
+        # Encontra o clube do usuário na tabela atual da temporada ativa
+        user_stand = next(
+            (s for s in standings if (team_id and s.get("team_id") == team_id) or str(s.get("team_name", "")).lower() == str(team_name).lower()),
+            None
+        )
         if user_stand:
             pos = user_stand.get("position", 1)
-            pts = user_stand.get("points", 29)
-            j = user_stand.get("played", 12)
-            v = user_stand.get("wins", 9)
-            e = user_stand.get("draws", 2)
-            d = user_stand.get("losses", 1)
+            pts = user_stand.get("points", 0)
+            j = user_stand.get("played", 0)
+            v = user_stand.get("wins", 0)
+            e = user_stand.get("draws", 0)
+            d = user_stand.get("losses", 0)
+            comp_label = user_stand.get("competition_name") or f"Temporada {active_season}"
             pos_label = "Líder" if pos == 1 else f"{pos}º Lugar"
-            stand_desc = f"{pos_label} com {pts} pts em {j} jogos ({v}V, {e}E, {d}D)"
+            stand_desc = f"{pos_label} em {comp_label} com {pts} pts em {j} jogos ({v}V, {e}E, {d}D)"
         else:
-            stand_desc = "Líder do Brasileirão Série A 2030 (29 pts em 12 jogos)"
+            stand_desc = f"Em campanha na temporada {active_season}"
 
         return {
+            "save_id": save_id,
             "team_id": team_id,
             "team_name": team_name,
             "manager_name": manager_name,
             "active_season": active_season,
-            "manager_title": f"Campeão Brasileiro e Carioca de 2029 • {stand_desc}",
+            "manager_title": f"Técnico do {team_name} ({active_season}) • {stand_desc}",
+            "stand_desc": stand_desc,
             "standings": standings,
             "squad": squad,
             "top_performers": top_performers,
@@ -316,28 +361,56 @@ def get_latest_capture_file(capture_folder):
         "mtime": latest_mtime
     }
 
-def detect_competition(notes, recent_matches=None, upcoming_fixtures=None, requested_comp=""):
+def detect_competition(notes, recent_matches=None, upcoming_fixtures=None, requested_comp="", active_season=None):
     """Identifica com máxima fidelidade qual competição está sendo abordada na notícia."""
     req = (requested_comp or "").strip().lower()
     n = (notes or "").lower()
-    
+    yr = str(active_season or "").strip()
+    if not yr or not yr.isdigit():
+        yr = "2026"
+
+    def _with_year(name):
+        name = (name or "").strip()
+        if not name:
+            return f"Temporada {yr}"
+        return name if re.search(r'\b20\d{2}\b', name) else f"{name} {yr}"
+
     # Prioridade 1: Informado explicitamente no payload/requisição
-    if "copa do brasil" in req: return "Copa do Brasil 2030"
-    if "libertadores" in req: return "CONMEBOL Libertadores 2030"
-    if "carioca" in req or "cariocão" in req: return "Cariocão 2030"
-    if "supercopa" in req: return "Supercopa do Brasil 2030"
-    if "brasileir" in req or "série a" in req: return "Brasileirão Betano 2030"
-    if req: return requested_comp
+    if "copa do brasil" in req: return f"Copa do Brasil {yr}"
+    if "libertadores" in req: return f"CONMEBOL Libertadores {yr}"
+    if "sul-americana" in req or "sudamericana" in req: return f"CONMEBOL Sudamericana {yr}"
+    if "pernambucan" in req: return f"Campeonato Pernambucano {yr}"
+    if "carioca" in req or "cariocão" in req: return f"Cariocão {yr}"
+    if "paulist" in req: return f"Campeonato Paulista {yr}"
+    if "mineir" in req: return f"Campeonato Mineiro {yr}"
+    if "gaúch" in req or "gauch" in req: return f"Campeonato Gaúcho {yr}"
+    if "baian" in req: return f"Campeonato Baiano {yr}"
+    if "cearens" in req: return f"Campeonato Cearense {yr}"
+    if "nordeste" in req: return f"Copa do Nordeste {yr}"
+    if "supercopa" in req: return f"Supercopa do Brasil {yr}"
+    if "série d" in req or "serie d" in req: return f"Brasileirão Série D {yr}"
+    if "série c" in req or "serie c" in req: return f"Brasileirão Série C {yr}"
+    if "série b" in req or "serie b" in req: return f"Brasileirão Série B {yr}"
+    if "brasileir" in req or "série a" in req or "serie a" in req: return f"Brasileirão Betano {yr}"
+    if req: return _with_year(requested_comp)
     
     # Prioridade 2: Mencionado no relato/prompt do usuário
-    if "copa do brasil" in n: return "Copa do Brasil 2030"
-    if "libertadores" in n: return "CONMEBOL Libertadores 2030"
-    if "carioca" in n or "cariocão" in n: return "Cariocão 2030"
-    if "supercopa" in n: return "Supercopa do Brasil 2030"
-    if "sul-americana" in n or "sudamericana" in n: return "CONMEBOL Sudamericana 2030"
-    if "série d" in n: return "Brasileirão Série D 2030"
-    if "série b" in n: return "Brasileirão Série B 2030"
-    if "brasileir" in n or "série a" in n: return "Brasileirão Betano 2030"
+    if "copa do brasil" in n: return f"Copa do Brasil {yr}"
+    if "libertadores" in n: return f"CONMEBOL Libertadores {yr}"
+    if "pernambucan" in n: return f"Campeonato Pernambucano {yr}"
+    if "carioca" in n or "cariocão" in n: return f"Cariocão {yr}"
+    if "paulist" in n: return f"Campeonato Paulista {yr}"
+    if "mineir" in n: return f"Campeonato Mineiro {yr}"
+    if "gaúch" in n or "gauch" in n: return f"Campeonato Gaúcho {yr}"
+    if "baian" in n: return f"Campeonato Baiano {yr}"
+    if "cearens" in n: return f"Campeonato Cearense {yr}"
+    if "nordeste" in n: return f"Copa do Nordeste {yr}"
+    if "supercopa" in n: return f"Supercopa do Brasil {yr}"
+    if "sul-americana" in n or "sudamericana" in n: return f"CONMEBOL Sudamericana {yr}"
+    if "série d" in n or "serie d" in n: return f"Brasileirão Série D {yr}"
+    if "série c" in n or "serie c" in n: return f"Brasileirão Série C {yr}"
+    if "série b" in n or "serie b" in n: return f"Brasileirão Série B {yr}"
+    if "brasileir" in n or "série a" in n or "serie a" in n: return f"Brasileirão Betano {yr}"
     
     # Prioridade 3: Se houver adversário citado nos próximos jogos da copa
     if upcoming_fixtures:
@@ -345,15 +418,21 @@ def detect_competition(notes, recent_matches=None, upcoming_fixtures=None, reque
             opp = (uf.get("opponent_name") or "").lower()
             if opp and opp in n:
                 comp = uf.get("competition_name") or ""
-                if comp: return f"{comp} 2030" if "20" not in comp else comp
+                if comp: return _with_year(comp)
                 
     # Prioridade 4: Última partida jogada
     if recent_matches:
         last_comp = recent_matches[0].get("competition_name")
         if last_comp:
-            return f"{last_comp} 2030" if "20" not in last_comp else last_comp
+            return _with_year(last_comp)
+
+    # Prioridade 5: Primeiro confronto agendado no calendário
+    if upcoming_fixtures:
+        next_comp = upcoming_fixtures[0].get("competition_name")
+        if next_comp:
+            return _with_year(next_comp)
             
-    return "Brasileirão Betano 2030"
+    return f"Temporada {yr}"
 
 def parse_context_notes(notes, team_name, default_player="Roberto"):
     notes_lower = (notes or "").lower()
@@ -483,9 +562,10 @@ def get_mock_persona_comment(persona_key, player_name, team_name, opponent, resu
     opts = templates_generic.get(result, templates_generic["win"])
     return random.choice(opts)
 
-def get_mock_journalist_article(journalist, player_name, team_name, opponent, result, rating, goals, assists, career_type, notes=""):
+def get_mock_journalist_article(journalist, player_name, team_name, opponent, result, rating, goals, assists, career_type, notes="", active_season="2026"):
     clean_notes = notes.strip() if notes else ""
     low_notes = clean_notes.lower()
+    yr = str(active_season or "2026")
     
     # Detecção inteligente de temas solicitados pelo usuário nas notas/fala
     has_custom_topic = False
@@ -498,81 +578,81 @@ def get_mock_journalist_article(journalist, player_name, team_name, opponent, re
         if (any(q in low_notes for q in ["quarta", "quartas"]) and any(l in low_notes for l in ["libertad", "racing", "américa", "america", "continental"])) or "racing" in low_notes:
             has_custom_topic = True
             custom_title = f"CLIMA DE DECISÃO: {team_name.upper()} PREPARA ESTRATÉGIA CONTRA O RACING NAS QUARTAS DA LIBERTADORES"
-            custom_subtitle = f"Após despachar o Internacional, o esquadrão de {player_name} estuda o gigante argentino visando uma vaga histórica na semifinal."
+            custom_subtitle = f"O esquadrão de {player_name} estuda o rival argentino visando uma vaga histórica na semifinal continental."
             custom_body = (
-                f"O sonho da Glória Eterna ganha contornos de pura adrenalina para o {team_name}. Pelas Quartas de Final da CONMEBOL Libertadores 2030, a equipe comandada por {player_name} terá pela frente a tradição e a catimba do Racing Club de Avellaneda.\n\n"
-                f"A comissão técnica carioca já iniciou o mapeamento detalhado dos pontos fortes do rival argentino. Conforme frisou o treinador: '{clean_notes}', sintetizando a postura de concentração absoluta que o momento continental exige.\n\n"
+                f"O sonho da Glória Eterna ganha contornos de pura adrenalina para o {team_name}. Pelas Quartas de Final da CONMEBOL Libertadores {yr}, a equipe comandada por {player_name} terá pela frente a tradição e a catimba do Racing Club de Avellaneda.\n\n"
+                f"A comissão técnica já iniciou o mapeamento detalhado dos pontos fortes do rival argentino. Conforme frisou o treinador: '{clean_notes}', sintetizando a postura de concentração absoluta que o momento continental exige.\n\n"
                 f"Com moral elevada pela campanha sólida e com a torcida prometendo caldeirão nos 180 minutos, o {team_name} sabe que pequenos detalhes táticos definirão quem segue vivo rumo ao topo da América."
             )
         # Caso 2: QUARTAS DA COPA DO BRASIL / GRÊMIO (Prioridade Máxima)
         elif (any(q in low_notes for q in ["quarta", "quartas"]) and any(c in low_notes for c in ["copa", "grêmio", "gremio", "nacional"])) or "grêmio" in low_notes or "gremio" in low_notes:
             has_custom_topic = True
             custom_title = f"BATALHA NACIONAL: {team_name.upper()} ENCARA O GRÊMIO PELAS QUARTAS DA COPA DO BRASIL"
-            custom_subtitle = f"Embalado pelo agregado de 5 a 2 sobre o Criciúma, time de {player_name} projeta choque de 180 minutos contra o Tricolor Gaúcho."
+            custom_subtitle = f"Embalado na competição, o time de {player_name} projeta choque de 180 minutos contra o Tricolor Gaúcho."
             custom_body = (
-                f"A Copa do Brasil 2030 entra em sua fase mais nobre e coloca frente a frente dois projetos consolidados: o aguerrido {team_name} e o copeiro Grêmio.\n\n"
-                f"Sob a liderança de {player_name}, a equipe suburbana mantém a intensidade alta e o faro de gol afiado. Nos bastidores, a ordem é manter a cabeça no lugar: '{clean_notes}', demonstrando foco total na busca pela taça mais milionária do país.\n\n"
+                f"A Copa do Brasil {yr} entra em sua fase mais nobre e coloca frente a frente dois projetos consolidados: o aguerrido {team_name} e o copeiro Grêmio.\n\n"
+                f"Sob a liderança de {player_name}, a equipe mantém a intensidade alta e o faro de gol afiado. Nos bastidores, a ordem é manter a cabeça no lugar: '{clean_notes}', demonstrando foco total na busca pela taça mais milionária do país.\n\n"
                 f"O confronto promete esquentar os gramados nacionais, com o {team_name} pronto para provar mais uma vez que tem calibre de sobra para alcançar as semifinais."
             )
         # Caso 3: OITAVAS DA LIBERTADORES / GOLEADA NO INTER (4x0)
         elif any(w in low_notes for w in ["inter", "internacional", "beira-rio", "4x0", "4 a 0", "oitavas da lib", "oitava da lib"]):
             has_custom_topic = True
-            custom_title = f"BAILE HISTÓRICO: {team_name.upper()} ATROPELA O INTER POR 4 A 0 E AVANÇA NA LIBERTADORES"
-            custom_subtitle = f"Com atuação de gala e estratégia impecável de {player_name}, equipe consolida massacre inesquecível sobre o Colorado."
+            custom_title = f"BAILE HISTÓRICO: {team_name.upper()} ATROPELA O INTER E AVANÇA NA LIBERTADORES"
+            custom_subtitle = f"Com atuação de gala e estratégia impecável de {player_name}, equipe consolida resultado inesquecível sobre o Colorado."
             custom_body = (
-                f"Noite memorável para o futebol brasileiro. O {team_name} de {player_name} transformou as Oitavas de Final da Libertadores em um verdadeiro recital coletivo, liquidando o Internacional por 4 a 0 no placar agregado.\n\n"
+                f"Noite memorável para o futebol brasileiro. O {team_name} de {player_name} transformou o duelo da Libertadores em um verdadeiro recital coletivo diante do Internacional.\n\n"
                 f"Dominando as ações táticas e sufocando o adversário, o time respondeu com categoria no gramado: '{clean_notes}', traduzindo a maturidade de um grupo que não teme nenhum gigante.\n\n"
-                f"A vitória avassaladora carimbou a vaga do {team_name} nas Quartas de Final e consolidou a equipe carioca como uma das sensações absolutas da América do Sul em 2030."
+                f"A vitória avassaladora consolidou o {team_name} como uma das sensações absolutas da América do Sul em {yr}."
             )
         # Caso 4: OITAVAS DA COPA DO BRASIL / CRICIÚMA (5x2)
         elif any(w in low_notes for w in ["criciúma", "criciuma", "5x2", "5 a 2", "oitavas da copa"]):
             has_custom_topic = True
-            custom_title = f"PODER OFENSIVO: {team_name.upper()} FAZ 5 A 2 NO CRICIÚMA E AVANÇA NA COPA DO BRASIL"
-            custom_subtitle = f"Com pontaria afiada e domínio dos 180 minutos, esquadrão de {player_name} despacha o rival catarinense."
+            custom_title = f"PODER OFENSIVO: {team_name.upper()} AVANÇA NA COPA DO BRASIL {yr}"
+            custom_subtitle = f"Com pontaria afiada e domínio dos 180 minutos, esquadrão de {player_name} despacha o rival."
             custom_body = (
-                f"O {team_name} segue mostrando sua força demolidora no mata-mata nacional. Com um placar agregado de 5 a 2 sobre o Criciúma, a equipe carimbou seu passaporte para as Quartas de Final da Copa do Brasil.\n\n"
+                f"O {team_name} segue mostrando sua força demolidora no mata-mata nacional. A equipe carimbou seu passaporte para a próxima fase da Copa do Brasil {yr}.\n\n"
                 f"A postura ofensiva e a frieza nos momentos de pressão ditaram o ritmo: '{clean_notes}'. O técnico {player_name} exaltou o poder de reação e a entrega física de seus comandados.\n\n"
-                f"Classificado, o {team_name} agora se prepara para os embates decisivos das Quartas de Final sonhando em levantar o caneco nacional."
+                f"Classificado, o {team_name} agora se prepara para os embates decisivos sonhando em levantar o caneco nacional."
             )
         # Caso 5: Cobrança de reforços / Diretoria / Mercado / Janela
         elif any(w in low_notes for w in ["reforço", "reforcos", "contrata", "diretoria", "investimento", "peças", "elenco curto", "janela"]):
             has_custom_topic = True
             custom_title = f"ALERTA NOS BASTIDORES: {player_name.upper()} COBRA REFORÇOS DA DIRETORIA PARA SUSTENTAR RITMO DO {team_name.upper()}"
-            custom_subtitle = f"Com maratona decisiva de jogos em 2030, treinador exige peças pontuais para não comprometer ambições no Brasileirão e nas copas."
+            custom_subtitle = f"Com maratona decisiva de jogos em {yr}, treinador exige peças pontuais para não comprometer ambições da temporada."
             custom_body = (
                 f"O momento esportivo do {team_name} dentro de campo é expressivo, mas nos corredores do clube o clima é de máxima exigência. O técnico {player_name} deixou clara a necessidade urgente de investimentos no elenco.\n\n"
                 f"Segundo apuração, a comissão técnica identificou setores carentes e solicitou à diretoria movimentações ágeis no mercado da bola. '{clean_notes}', sintetiza o sentimento de quem vê a intensidade do calendário cobrar seu preço físico.\n\n"
-                f"A expectativa agora recai sobre a cúpula de futebol do {team_name}. Para continuar sonhando alto na temporada 2030, a chegada de reforços é tratada como questão prioritária no planejamento esportivo."
+                f"A expectativa agora recai sobre a cúpula de futebol do {team_name}. Para continuar sonhando alto na temporada {yr}, a chegada de reforços é tratada como questão prioritária no planejamento esportivo."
             )
         # Caso 6: LIBERTADORES GERAL (Sem especificar oitavas)
         elif "libertad" in low_notes:
             has_custom_topic = True
             custom_title = f"SONHO DA AMÉRICA: {team_name.upper()} MOBILIZA BASTIDORES NA CONMEBOL LIBERTADORES"
-            custom_subtitle = f"Sob o comando de {player_name}, equipe carioca vive momento mágico no torneio mais cobiçado do continente."
+            custom_subtitle = f"Sob o comando de {player_name}, equipe vive momento mágico no torneio mais cobiçado do continente."
             custom_body = (
-                f"A torcida do {team_name} respira a atmosfera única da CONMEBOL Libertadores 2030. Vivo na briga pelo título mais importante de sua história, o time de {player_name} encara cada desafio com a faca nos dentes.\n\n"
-                f"Em avaliação do momento: '{clean_notes}', mostrando o compromisso inegociável de representar a tradição carioca no cenário internacional.\n\n"
-                f"Com as fases agudas se aproximando, o {team_name} mantém a serenidade tática para continuar surpreendendo os gigantes da América do Sul."
+                f"A torcida do {team_name} respira a atmosfera única da CONMEBOL Libertadores {yr}. Vivo na briga pelo título continental, o time de {player_name} encara cada desafio com a faca nos dentes.\n\n"
+                f"Em avaliação do momento: '{clean_notes}', mostrando o compromisso inegociável de honrar a camisa no cenário internacional.\n\n"
+                f"Com as fases decisivas se aproximando, o {team_name} mantém a serenidade tática para continuar surpreendendo os gigantes da América do Sul."
             )
         # Caso 7: COPA DO BRASIL GERAL
         elif "copa do brasil" in low_notes or "copa br" in low_notes:
             has_custom_topic = True
             custom_title = f"MATA-MATA EM CHAMAS: {team_name.upper()} ACELERA PREPARAÇÃO NA COPA DO BRASIL"
-            custom_subtitle = f"Com premiação milionária e taça em vista, time de {player_name} fortalece estratégia para seguir brilhando."
+            custom_subtitle = f"Com premiação milionária e classificação em vista, time de {player_name} fortalece estratégia para seguir brilhando."
             custom_body = (
                 f"A Copa do Brasil não dá margem para erros, e o {team_name} sabe disso melhor do que ninguém. O comandante {player_name} vem preparando o elenco para os choques decisivos da competição.\n\n"
-                f"'{clean_notes}', reflete a ambição de um grupo que aprendeu a se agigantar diante de estádios lotados e confrontos de 180 minutos.\n\n"
-                f"A busca pelo título inédito segue como uma das maiores prioridades do planejamento tricolor na temporada 2030."
+                f"'{clean_notes}', reflete a ambição de um grupo que aprendeu a se agigantar diante de estádios lotados e confrontos eliminatórios.\n\n"
+                f"A campanha sólida na Copa do Brasil segue como uma das maiores prioridades do planejamento do clube na temporada {yr}."
             )
         # Caso 8: Solidez Tática / Defesa / Meio-campo / Organização Coletiva
         elif any(w in low_notes for w in ["tática", "tatica", "defesa", "solidez", "marcação", "esquema", "sistema", "compact"]):
             has_custom_topic = True
-            custom_title = f"AULA TÁTICA: COMO A ENGRENAGEM COLETIVA DE {player_name.upper()} IMPULSIONA O {team_name.upper()} EM 2030"
-            custom_subtitle = f"Compactação entre linhas e intensidade de pressão transformam o time em um dos sistemas mais temidos da temporada."
+            custom_title = f"AULA TÁTICA: COMO A ENGRENAGEM COLETIVA DE {player_name.upper()} IMPULSIONA O {team_name.upper()} EM {yr}"
+            custom_subtitle = f"Compactação entre linhas e intensidade de pressão transformam o time em um dos sistemas mais competitivos da temporada."
             custom_body = (
-                f"A consistência demonstrada pelo {team_name} na temporada não é obra do acaso. É fruto de repetição exaustiva e de uma cartilha tática muito bem assimilada sob as ordens de {player_name}.\n\n"
+                f"A consistência demonstrada pelo {team_name} na temporada {yr} não é obra do acaso. É fruto de repetição exaustiva e de uma cartilha tática muito bem assimilada sob as ordens de {player_name}.\n\n"
                 f"Com preenchimento inteligente dos espaços e transições verticais, a equipe dita o ritmo das partidas com segurança. Em campo, '{clean_notes}', demonstrando o entrosamento e a disciplina de cada setor.\n\n"
-                f"O equilíbrio entre defesa impenetrável e transição veloz coloca o {team_name} na rota dos grandes momentos e reafirma a assinatura de seu treinador no futebol brasileiro."
+                f"O equilíbrio entre defesa sólida e transição veloz coloca o {team_name} na rota dos grandes momentos e reafirma a assinatura de seu treinador no futebol brasileiro."
             )
         # Caso 9: Arbitragem / Juiz / Pênalti / Polêmica / Revoltante
         elif any(w in low_notes for w in ["árbitro", "arbitro", "arbitragem", "juiz", "pênalti", "penalti", "var", "roubo", "polêmica", "polemica"]):
@@ -592,9 +672,9 @@ def get_mock_journalist_article(journalist, player_name, team_name, opponent, re
             custom_title = f"DESTAQUE ESPECIAL: {first_few.upper()}"
             if len(custom_title) > 90:
                 custom_title = custom_title[:87] + "..."
-            custom_subtitle = f"Sob o olhar atento de {player_name}, {team_name} protagoniza momento de grande repercussão esportiva na temporada 2030."
+            custom_subtitle = f"Sob o olhar atento de {player_name}, {team_name} protagoniza momento de grande repercussão esportiva na temporada {yr}."
             custom_body = (
-                f"O noticiário do {team_name} ferve com os acontecimentos mais recentes da temporada. A pauta do momento gira em torno das diretrizes traçadas por {player_name}.\n\n"
+                f"O noticiário do {team_name} ferve com os acontecimentos mais recentes da temporada {yr}. A pauta do momento gira em torno das diretrizes traçadas por {player_name}.\n\n"
                 f"Conforme observado nos bastidores: {clean_notes}. A postura do elenco e a sintonia com os torcedores reforçam o impacto do projeto esportivo neste ano decisivo.\n\n"
                 f"A comissão técnica segue mobilizada para manter o foco inabalável, sabendo que cada detalhe relatado é combustível para a caminhada de sucesso do {team_name}."
             )
@@ -666,13 +746,15 @@ def get_mock_journalist_article(journalist, player_name, team_name, opponent, re
 
     return title, subtitle, body
 
-def generate_mock_analysis(media_type, player_name, team_name, career_type, journalist, notes="", post_author="", competition=""):
+def generate_mock_analysis(media_type, player_name, team_name, career_type, journalist, notes="", post_author="", competition="", active_season=None):
     c_ctx = get_career_media_context()
     recent_m = c_ctx.get("recent_matches", [])
     standings_m = c_ctx.get("standings", [])
     upcoming_f = c_ctx.get("upcoming_fixtures", [])
+    active_season = str(active_season or c_ctx.get("active_season") or "2026")
+    team_id = c_ctx.get("team_id")
 
-    detected_comp = detect_competition(notes, recent_m, upcoming_f, requested_comp=competition)
+    detected_comp = detect_competition(notes, recent_m, upcoming_f, requested_comp=competition, active_season=active_season)
 
     opponent, result, rating, goals, assists = parse_context_notes(notes, team_name, player_name)
     if opponent in ["Rival", "Adversário"] and recent_m:
@@ -709,23 +791,26 @@ def generate_mock_analysis(media_type, player_name, team_name, career_type, jour
     comm_text3 = get_mock_persona_comment(comm_keys[2], player_name, team_name, opponent, result, career_type, rating, goals, assists)
     
     news_title, news_subtitle, news_body = get_mock_journalist_article(
-        journalist, player_name, team_name, opponent, result, rating, goals, assists, career_type, notes
+        journalist, player_name, team_name, opponent, result, rating, goals, assists, career_type, notes, active_season=active_season
     )
 
-    user_stand = next((s for s in standings_m if s.get("team_name") == team_name or "Madureira" in str(s.get("team_name", ""))), None)
+    user_stand = next(
+        (s for s in standings_m if (team_id and s.get("team_id") == team_id) or str(s.get("team_name", "")).lower() == str(team_name).lower()),
+        None
+    )
     if user_stand:
         pos = user_stand.get("position", 1)
-        pts = user_stand.get("points", 29)
-        j = user_stand.get("played", 12)
-        v = user_stand.get("wins", 9)
-        e = user_stand.get("draws", 2)
-        d = user_stand.get("losses", 1)
+        pts = user_stand.get("points", 0)
+        j = user_stand.get("played", 0)
+        v = user_stand.get("wins", 0)
+        e = user_stand.get("draws", 0)
+        d = user_stand.get("losses", 0)
         pos_str = "Líder isolado" if pos == 1 else f"{pos}º colocado"
         pts_str = f"{pos_str} com {pts} pontos em {j} jogos ({v}V, {e}E, {d}D)"
     else:
-        pts_str = "Líder com 29 pontos em 12 jogos (9V, 2E, 1D)"
+        pts_str = f"em campanha na temporada {active_season}"
 
-    sidebar_desc = f"O {team_name} de {player_name} vive grande momento e figura como {pts_str} no campeonato nacional. A comissão técnica monitora de perto as peças do elenco para a sequência decisiva."
+    sidebar_desc = f"O {team_name} de {player_name} segue firme na temporada {active_season} e figura como {pts_str}. A comissão técnica monitora de perto as peças do elenco para a sequência decisiva."
 
     return {
         "opponent": opponent,
@@ -771,6 +856,9 @@ def generate_mock_analysis(media_type, player_name, team_name, career_type, jour
             "headline": news_title,
             "subtitle": news_subtitle,
             "competition": detected_comp,
+            "season_year": active_season,
+            "club_name": team_name,
+            "manager_name": player_name,
             "caption": f"{team_name} em campo • Cobertura Especial | {detected_comp}",
             "lead": news_body.split("\n\n")[0] if "\n\n" in news_body else news_body,
             "analysis_paragraph_1": news_body.split("\n\n")[1] if len(news_body.split("\n\n")) > 1 else "A postura da equipe e a leitura tática do treinador foram determinantes para o desenrolar das ações.",
@@ -916,9 +1004,10 @@ def build_multimodal_prompt(player_name, team_name, career_type, journalist, med
 
     # Carregar contexto real profundo do save ativo
     c_ctx = get_career_media_context()
+    active_season = str(c_ctx.get("active_season") or "2026")
     squad_list = c_ctx.get("squad", [])
     standings_list = c_ctx.get("standings", [])
-    standings_str = ", ".join([f"{s.get('team_name')} ({i+1}º, {s.get('points')} pts)" for i, s in enumerate(standings_list)]) if standings_list else "Madureira Líder com 29 pts em 12 jogos"
+    standings_str = ", ".join([f"{s.get('team_name')} ({i+1}º, {s.get('points')} pts)" for i, s in enumerate(standings_list)]) if standings_list else f"{team_name} em campanha na temporada {active_season}"
     # Formatar dados de finanças e mercado para o prompt multimodal
     fin = c_ctx.get("finances", {})
     t_budget_m = (fin.get("transfer_budget", 0.0) or 0.0) / 1e6
@@ -1009,13 +1098,13 @@ def build_multimodal_prompt(player_name, team_name, career_type, journalist, med
     for p in squad_list[:14]:
         orig = f", vindo do {p.get('arrival_from')} por R$ {p.get('arrival_fee', 0)/1e6:.1f}M" if p.get('arrival_from') else ""
         squad_details.append(f"{p.get('name')} ({p.get('position')} OVR {p.get('overall_rating')} - {p.get('appearances', 0)}J/{p.get('goals', 0)}G na temp, total no clube: {p.get('career_appearances', 0)}J/{p.get('career_goals', 0)}G{orig})")
-    squad_str = "; ".join(squad_details) if squad_details else "Elenco completo do Madureira"
+    squad_str = "; ".join(squad_details) if squad_details else f"Elenco completo do {team_name}"
     recent_m_list = c_ctx.get("recent_matches", [])
-    recent_str = ", ".join([f"{m.get('home_team_name')} {m.get('home_score')} x {m.get('away_score')} {m.get('away_team_name')} ({m.get('competition_name')})" for m in recent_m_list[:4]]) if recent_m_list else "Vitórias expressivas no ano"
+    recent_str = ", ".join([f"{m.get('home_team_name')} {m.get('home_score')} x {m.get('away_score')} {m.get('away_team_name')} ({m.get('competition_name')})" for m in recent_m_list[:4]]) if recent_m_list else f"Partidas recentes na temporada {active_season}"
     upcoming_f_list = c_ctx.get("upcoming_fixtures", [])
-    upcoming_str = ", ".join([f"{f.get('match_date')} - {f.get('competition_name')}: {f.get('home_team_name')} x {f.get('away_team_name')} ({f.get('mando')})" for f in upcoming_f_list[:3]]) if upcoming_f_list else "Confrontos eliminatórios programados"
+    upcoming_str = ", ".join([f"{f.get('match_date')} - {f.get('competition_name')}: {f.get('home_team_name')} x {f.get('away_team_name')} ({f.get('mando')})" for f in upcoming_f_list[:3]]) if upcoming_f_list else "Próximos confrontos programados"
 
-    detected_comp = detect_competition(notes, recent_m_list, upcoming_f_list, requested_comp=competition)
+    detected_comp = detect_competition(notes, recent_m_list, upcoming_f_list, requested_comp=competition, active_season=active_season)
 
     visual_instruction = ""
     if num_visual_frames > 0:
@@ -1031,12 +1120,12 @@ def build_multimodal_prompt(player_name, team_name, career_type, journalist, med
 
     prompt = f"""
     Você é o motor de inteligência e análise esportiva de 'Imersão Modo Carreira - EA SPORTS FC' e do portal 'ge / Siga La Pelota TV'.
-    O usuário está jogando como {career_type} (Técnico: {player_name}, Clube: {team_name} — Temporada 2030).
+    O usuário está jogando como {career_type} (Técnico: {player_name}, Clube: {team_name} — Temporada {active_season}).
     
     BASE DE DADOS REAIS CARREGADA NO APP:
-    - Clube: {team_name} | Técnico: {player_name}
+    - Clube: {team_name} | Técnico: {player_name} | Temporada Oficial Ativa: {active_season}
     - Competição Oficial Deste Evento / Matéria: {detected_comp}
-    - Classificação da Liga Nacional: {standings_str}
+    - Classificação Atual: {standings_str}
     - Raio-X dos Atletas (Temporada + Histórico no Clube + Origem): {squad_str}
     - Mercado & Finanças: Orçamento R$ {t_budget_m:.1f}M | Gastos R$ {spend_m:.1f}M | Maiores Compras: {rec_sign} | Maiores Vendas: {rec_sale}
     - Jogos e Resultados Recentes: {recent_str}
@@ -1050,9 +1139,9 @@ def build_multimodal_prompt(player_name, team_name, career_type, journalist, med
     "{notes}"
     
     DIRETRIZES JORNALÍSTICAS OBRIGATÓRIAS (FIDELIDADE TOTAL AO APP E AO USUÁRIO):
-    1. DIRETIVA SOBERANA DA PAUTA: O que o usuário instruiu/escreveu acima em 'RELATO OFICIAL / INSTRUÇÃO EDITORIAL DO USUÁRIO' é a ordem temática absoluta da matéria. Seja uma análise tática, cobrança de reforços à diretoria, celebração de classificação na Libertadores ou Copa do Brasil, polêmica de arbitragem ou destaque de jogador: a manchete, o subtítulo, o corpo da reportagem do Siga La Pelota e o post do X DEVEM SER ESCRITOS RIGOROSAMENTE SOBRE ESSE TEMA, ancorados nos dados reais da carreira (resultados, tabela, atletas).
-    2. ATLETAS EM CAMPO E NO ELENCO ATUAL: Cite EXCLUSIVAMENTE os jogadores listados acima em 'Principais Jogadores do Elenco' (ou que o usuário tenha explicitamente citado no relato). NUNCA mencione ex-jogadores que já foram transferidos/vendidos (como Felipe Vizeu, Mario Sandoval, Ayrton Costa, César Araújo, Luisão) nem invente atletas que não atuaram.
-    3. COMPETIÇÃO DA MATÉRIA: O chapéu/categoria e a matéria DEVEM tratar da competição correta '{detected_comp}', respeitando a tabela e os confrontos reais informados.
+    1. DIRETIVA SOBERANA DA PAUTA: O que o usuário instruiu/escreveu acima em 'RELATO OFICIAL / INSTRUÇÃO EDITORIAL DO USUÁRIO' é a ordem temática absoluta da matéria. Seja uma análise tática, cobrança de reforços à diretoria, celebração de vitória/classificação, polêmica de arbitragem ou destaque de jogador: a manchete, o subtítulo, o corpo da reportagem do Siga La Pelota e o post do X DEVEM SER ESCRITOS RIGOROSAMENTE SOBRE ESSE TEMA, ancorados nos dados reais da carreira (temporada {active_season}, resultados, tabela, atletas).
+    2. ATLETAS EM CAMPO E NO ELENCO ATUAL: Cite EXCLUSIVAMENTE os jogadores listados acima em 'Raio-X dos Atletas' (ou que o usuário tenha explicitamente citado no relato). NUNCA mencione ex-jogadores já vendidos nem invente atletas que não fazem parte do elenco atual do {team_name}.
+    3. COMPETIÇÃO E TEMPORADA DA MATÉRIA: O chapéu/categoria e a matéria DEVEM tratar da competição correta '{detected_comp}' e da temporada real '{active_season}', respeitando a tabela e os confrontos reais informados. NUNCA troque o ano da temporada para outro ano.
     4. Se for Pós-Jogo: Prenda-se estritamente aos fatos e ao direcionamento do usuário.
     5. Se for Cobrança de Diretoria / Mercado / Bastidores: Foque na postura firme de {player_name} e nas necessidades do elenco do {team_name}.
     6. REGRA DE NOMES: O clube é SEMPRE '{team_name}' e o técnico é SEMPRE '{player_name}'.
@@ -1109,12 +1198,20 @@ def analyze_media_with_ai(req_data, base_dir, env_api_key=""):
     media_data = req_data.get('mediaData', '') or req_data.get('media_url', '') or req_data.get('mediaUrl', '')
     mime_type = req_data.get('mimeType', 'image/jpeg')
     media_type = req_data.get('mediaType', '') or req_data.get('media_type', 'match')
+
+    # Carregar contexto real do save ativo antes de resolver defaults
+    c_ctx = get_career_media_context()
+    active_season = str(req_data.get('season_year') or c_ctx.get('active_season') or '2026').strip()
+    recent_m = c_ctx.get("recent_matches", [])
+    upcoming_f = c_ctx.get("upcoming_fixtures", [])
+    standings_m = c_ctx.get("standings", [])
+
     player_name = req_data.get('playerName') or req_data.get('manager_name') or req_data.get('coach_name') or ''
     if not player_name or player_name in ['Treinador', 'Roberto', 'Técnico', '']:
-        player_name = 'Beto Junior'
+        player_name = c_ctx.get('manager_name') or 'Treinador'
     team_name = req_data.get('teamName') or req_data.get('club_name') or req_data.get('team_name') or ''
     if not team_name or team_name in ['Meu Clube', 'Clube', 'Time', '']:
-        team_name = 'Madureira'
+        team_name = c_ctx.get('team_name') or 'Meu Clube'
     career_type = req_data.get('careerType', 'manager')
     journalist = req_data.get('journalist', 'André Rizek')
     post_author = req_data.get('postAuthor') or req_data.get('persona') or ''
@@ -1122,19 +1219,15 @@ def analyze_media_with_ai(req_data, base_dir, env_api_key=""):
     user_api_key = str(req_data.get('userApiKey', '')).strip()
     req_comp = req_data.get('competition') or req_data.get('comp_name') or ''
 
-    # Identificar competição
-    c_ctx = get_career_media_context()
-    recent_m = c_ctx.get("recent_matches", [])
-    upcoming_f = c_ctx.get("upcoming_fixtures", [])
-    standings_m = c_ctx.get("standings", [])
-    detected_comp = detect_competition(notes, recent_m, upcoming_f, requested_comp=req_comp)
+    # Identificar competição ancorada na temporada real
+    detected_comp = detect_competition(notes, recent_m, upcoming_f, requested_comp=req_comp, active_season=active_season)
 
     active_key = user_api_key if user_api_key else env_api_key
     
     # Se não tiver chave válida, usa o fallback inteligente
     if not active_key or len(active_key) < 15:
         print("[MediaEngine] Chave do Gemini indisponível ou vazia. Usando modo simulação enriquecido.")
-        mock_res = generate_mock_analysis(media_type, player_name, team_name, career_type, journalist, notes, post_author, competition=detected_comp)
+        mock_res = generate_mock_analysis(media_type, player_name, team_name, career_type, journalist, notes, post_author, competition=detected_comp, active_season=active_season)
         mock_res["source"] = "mock"
         mock_res["api_error"] = "Chave Gemini não configurada. Usando gerador inteligente local."
         return mock_res
@@ -1257,8 +1350,11 @@ def analyze_media_with_ai(req_data, base_dir, env_api_key=""):
             if not np.get('journalist'):
                 np['journalist'] = journalist
             
-            # Ancorar estritamente a competição identificada
+            # Ancorar estritamente a competição e temporada identificadas
             np['competition'] = detected_comp
+            np['season_year'] = active_season
+            np['club_name'] = team_name
+            np['manager_name'] = player_name
             np['standings_snippet'] = standings_m[:5]
             np['next_fixture'] = upcoming_f[0] if upcoming_f else None
             structured_data['newspaper'] = np
@@ -1269,13 +1365,13 @@ def analyze_media_with_ai(req_data, base_dir, env_api_key=""):
 
     except Exception as e:
         print(f"[MediaEngine] Erro na IA: {e}. Alternando para gerador inteligente local.")
-        mock_res = generate_mock_analysis(media_type, player_name, team_name, career_type, journalist, notes, post_author, competition=detected_comp)
+        mock_res = generate_mock_analysis(media_type, player_name, team_name, career_type, journalist, notes, post_author, competition=detected_comp, active_season=active_season)
         mock_res["source"] = "mock"
         mock_res["api_error"] = str(e)
         return mock_res
 
 
-def chat_with_sports_ai(messages, user_input, journalist="André Rizek", save_id="carreira_ativa", team_name="Madureira", manager_name="Beto Junior", user_api_key="", env_api_key=""):
+def chat_with_sports_ai(messages, user_input, journalist="André Rizek", save_id="carreira_ativa", team_name="", manager_name="", user_api_key="", env_api_key=""):
     """
     Chat conversacional e iterativo com a IA Jornalista / Redator-Chefe de Esportes.
     Permite ao usuário conversar, instruir e solicitar a criação de matérias esportivas
@@ -1284,9 +1380,9 @@ def chat_with_sports_ai(messages, user_input, journalist="André Rizek", save_id
     """
     import database
     ctx = get_career_media_context(save_id)
-    team_name = ctx.get("team_name") or team_name or "Madureira"
-    manager_name = ctx.get("manager_name") or manager_name or "Beto Junior"
-    active_season = ctx.get("active_season") or "2030"
+    team_name = ctx.get("team_name") or team_name or "Meu Clube"
+    manager_name = ctx.get("manager_name") or manager_name or "Treinador"
+    active_season = str(ctx.get("active_season") or "2026")
 
     # Buscar dados atualizados de mata-mata da temporada
     ko_info = []
@@ -1352,11 +1448,27 @@ def chat_with_sports_ai(messages, user_input, journalist="André Rizek", save_id
     signings_txt = [f"R$ {s.get('fee', 0)/1e6:.1f}M - {s.get('player_name')} (ex-{s.get('from_team_name')}, {s.get('transfer_date')})" for s in ctx.get("record_signings", [])[:3]]
     sales_txt = [f"R$ {s.get('fee', 0)/1e6:.1f}M - {s.get('player_name')} (para {s.get('to_team_name')}, {s.get('transfer_date')})" for s in ctx.get("record_sales", [])[:3]]
 
+    # Próximos jogos e competições reais do save (com identificação de Final / Mata-Mata vs Pontos Corridos)
+    upcoming_txt = []
+    for f in ctx.get("upcoming_fixtures", [])[:5]:
+        st_lbl = f.get("stage_name") or ""
+        kind_tag = " [GRANDE FINAL • MATA-MATA]" if f.get("is_final") else (" [MATA-MATA ELIMINATÓRIO]" if f.get("is_knockout") else " [PONTOS CORRIDOS]")
+        st_part = f" • {st_lbl}" if st_lbl else ""
+        upcoming_txt.append(
+            f"- {f.get('match_date')}: {f.get('home_team_name')} x {f.get('away_team_name')} ({f.get('competition_name')}{st_part}){kind_tag}"
+        )
+    standings_summary = ", ".join([
+        f"{s.get('position', i+1)}º {s.get('team_name')} ({s.get('points', 0)} pts em {s.get('played', 0)}J - {s.get('competition_name', '')})"
+        for i, s in enumerate(ctx.get("standings", [])[:6])
+    ])
+
     # Montar contexto factual rico do save
+    import game_config
+    _game_label = game_config.get_game_label()
     career_prompt_context = f"""
-=== CONTEXTO OFICIAL DO SAVE NA CARREIRA (EA FC 26) ===
+=== CONTEXTO OFICIAL DO SAVE NA CARREIRA ({_game_label}) ===
 - Clube: {team_name}
-- Treinador: {manager_name} (referido como 'Professor {manager_name}', 'Beto' ou 'comandante')
+- Treinador: {manager_name} (referido como 'Professor {manager_name}' ou 'comandante')
 - Temporada Ativa: {active_season}
 - Jornalista/Veículo que está dialogando: {journalist} (Siga La Pelota News / Imprensa Esportiva)
 
@@ -1365,37 +1477,38 @@ def chat_with_sports_ai(messages, user_input, journalist="André Rizek", save_id
   * Teto Folha Salarial Semanal: R$ {w_budget_k:.1f} Mil / semana
   * Avaliação do Clube (Valuation): R$ {valuation_m:.1f} Milhões
   * Receita Total na Temporada: R$ {rev_m:.1f} Milhões (Gastos em contratações: R$ {spend_m:.1f} Milhões)
-  * Maiores Contratações da História: {'; '.join(signings_txt)}
-  * Maiores Vendas da História: {'; '.join(sales_txt)}
+  * Maiores Contratações da História: {'; '.join(signings_txt) if signings_txt else 'Nenhuma contratação registrada ainda'}
+  * Maiores Vendas da História: {'; '.join(sales_txt) if sales_txt else 'Nenhuma venda registrada ainda'}
 
-- Desempenho em Torneios Oficiais ({active_season}):
-  * CONMEBOL Libertadores: Oitavas de Final vencidas com massacre histórico por 4x0 no agregado contra o Internacional! Madureira classificado para as Quartas de Final contra o Racing Club. Na fase de grupos foi o 2º colocado do Grupo C com 13 pts (Boca liderou com 15).
-  * Copa do Brasil: Oitavas de Final vencidas por 5x2 contra o Criciúma! Classificado para as Quartas de Final contra o Grêmio.
-  * Brasileirão Betano: {ctx.get('manager_title', 'Líder / Top 4 na Série A')}.
-  * Supercopa do Brasil: Campeão nacional vencendo o Vasco por 1x0.
+- Desempenho e Tabela Atual ({active_season}):
+  * Situação do Clube: {ctx.get('stand_desc', f'Em campanha na temporada {active_season}')}
+  * Classificação Atual: {standings_summary if standings_summary else f'Competição em andamento na temporada {active_season}'}
 
 - Últimas Partidas Disputadas pelo {team_name}:
-{chr(10).join(recent_matches_txt) if recent_matches_txt else "Partidas recentes na Libertadores e Série A."}
+{chr(10).join(recent_matches_txt) if recent_matches_txt else f"Início de temporada {active_season} do {team_name}."}
+
+- Próximos Jogos Agendados do {team_name}:
+{chr(10).join(upcoming_txt) if upcoming_txt else "Próximos confrontos a definir no calendário."}
 
 - Raio-X Detalhado dos Atletas do Elenco (Temporada Atual + Histórico Geral no Clube + Origem):
-{chr(10).join(top_players_txt) if top_players_txt else "Elenco em alto rendimento."}
+{chr(10).join(top_players_txt) if top_players_txt else "Elenco em preparação na temporada."}
 
 - Confrontos Eliminatórios Atuais:
-{chr(10).join(ko_info[:8]) if ko_info else "Mata-matas da Libertadores e Copa do Brasil em andamento."}
+{chr(10).join(ko_info[:8]) if ko_info else "Sem mata-matas registrados ainda nesta temporada."}
 """
 
-    system_instruction = f"""Você é {journalist}, um prestigiado jornalista e redator-chefe esportivo que acompanha o dia a dia do {team_name} no save.
+    system_instruction = f"""Você é {journalist}, um prestigiado jornalista e redator-chefe esportivo que acompanha o dia a dia do {team_name} na temporada {active_season}.
 O seu interlocutor é o próprio técnico {manager_name}.
 Ele está conversando com você para solicitar, ajustar ou aprofundar matérias jornalísticas de capa e posts para o feed das redes sociais.
 
 DIRETRIZES FUNDAMENTAIS DE CONTEXTUALIZAÇÃO:
 1. Responda no chat em tom profissional, descontraído e cúmplice com o treinador ("Professor", "Comandante", etc.).
-2. DOMÍNIO TOTAL DOS DADOS DA CARREIRA: Sempre que o treinador citar um jogador, uma contratação, uma venda, finanças, lesão ou desempenho, você DEVE vasculhar a base de dados acima e incorporar dados reais e exatos na matéria:
+2. DOMÍNIO TOTAL DOS DADOS DA CARREIRA: Sempre que o treinador citar um jogador, uma contratação, uma venda, finanças, lesão ou desempenho, você DEVE vasculhar a base de dados acima e incorporar dados reais e exatos na matéria (sempre respeitando o ano oficial da temporada ativa: {active_season}):
    - Se for sobre um jogador: cite quanto ele custou, de onde veio, quantos jogos/gols tem na temporada e quantos jogos/gols tem no total pelo clube, além de sua nota média.
    - Se for sobre contratação ou mercado: compare com as maiores contratações ou vendas da história do clube e cite os valores em milhões.
    - Se for sobre finanças ou diretoria: mencione o orçamento disponível de transferências, receitas e folha salarial.
-   - Se for pós-jogo: cruze com a tabela de classificação e os mata-matas da competição.
-3. ATENÇÃO MÁXIMA AO ELENCO ATUAL: Cite apenas jogadores presentes no elenco atual do clube listados no 'Raio-X Detalhado dos Atletas do Elenco' ou explicitamente mencionados pelo técnico. NUNCA cite jogadores que já foram vendidos ou deixaram o time (ex: Felipe Vizeu, Mario Sandoval, Ayrton Costa, César Araújo, Luisão) nem invente atletas que não atuaram.
+   - Se for pós-jogo: cruze com a tabela de classificação e os confrontos reais da temporada {active_season}.
+3. ATENÇÃO MÁXIMA AO ELENCO ATUAL: Cite apenas jogadores presentes no elenco atual do {team_name} listados no 'Raio-X Detalhado dos Atletas do Elenco' ou explicitamente mencionados pelo técnico. NUNCA cite jogadores de outros clubes/saves nem invente atletas que não atuaram.
 4. Toda vez que o treinador fizer um pedido ou ajuste, você DEVE gerar ou refinar uma matéria de jornal COMPLETA e atrativa, incorporando os pedidos dele e os dados reais.
 5. A matéria precisa ter:
    - Manchete de impacto jornalístico de capa de jornal esportivo (estilo GE, Marca, Olé, Lance!).
@@ -1487,128 +1600,75 @@ RETORNE ESTRITAMENTE UM OBJETO JSON COM ESTA ESTRUTURA:
             print(f"[MediaEngine] Erro na requisição Gemini para chat: {err}. Usando redator inteligente local.")
 
     # Gerador Contextual Local Inteligente (Fallback Completo)
-    # Analisa as palavras-chave do treinador
+    # Analisa as palavras-chave do treinador usando a temporada real ativa
     u_lower = (user_input or "").lower()
-    comp_detected = "CONMEBOL Libertadores 2030"
-    if "copa do brasil" in u_lower:
-        comp_detected = "Copa do Brasil 2030"
-    elif "brasileir" in u_lower or "série a" in u_lower:
-        comp_detected = "Brasileirão Betano 2030"
-    elif "supercopa" in u_lower:
-        comp_detected = "Supercopa do Brasil 2030"
+    comp_detected = detect_competition(
+        user_input,
+        ctx.get("recent_matches", []),
+        ctx.get("upcoming_fixtures", []),
+        active_season=active_season
+    )
 
-    # Criar matéria contextualizada de acordo com o pedido do usuário com priorização estrita de fases
-    is_libertadores_quartas = (
-        (any(q in u_lower for q in ["quarta", "quartas"]) and any(l in u_lower for l in ["libertad", "racing", "américa", "america", "continental"]))
-        or "racing" in u_lower
-    )
-    is_copa_quartas = (
-        (any(q in u_lower for q in ["quarta", "quartas"]) and any(c in u_lower for c in ["copa", "grêmio", "gremio", "nacional"]))
-        or "grêmio" in u_lower or "gremio" in u_lower
-    )
-    is_libertadores_oitavas = any(w in u_lower for w in ["inter", "internacional", "beira-rio", "4x0", "4 a 0", "oitavas da lib", "oitava da lib"])
-    is_copa_oitavas = any(w in u_lower for w in ["criciúma", "criciuma", "5x2", "5 a 2", "oitavas da copa", "oitava da copa"])
     is_reforcos_diretoria = any(w in u_lower for w in ["reforço", "reforcos", "contrata", "diretoria", "investimento", "peças", "elenco curto", "janela"])
     is_libertadores_geral = "libertad" in u_lower
     is_copa_geral = "copa do brasil" in u_lower or "copa br" in u_lower
 
-    if is_libertadores_quartas:
-        headline = f"CLIMA DE DECISÃO: {team_name.upper()} DEFINE ESTRATÉGIA PARA ENCARAR O RACING NAS QUARTAS DA LIBERTADORES"
-        subheadline = f"Após despachar o Inter, o esquadrão de {manager_name} foca na batalha contra os argentinos valendo vaga entre os quatro melhores da América."
-        category = "CONMEBOL Libertadores"
-        outlet = "Siga La Pelota • Pré-Jogo"
-        body = f"""O sorteio e os resultados do mata-mata reservaram um duelo de gigantes para as Quartas de Final da CONMEBOL Libertadores 2030: o embalado {team_name} contra o cascudo Racing Club.
-
-Após passar com autoridade absoluta pelas Oitavas, o time de {manager_name} chega para o confronto com a moral nas alturas e com o respaldo dos números. A comissão técnica já iniciou o mapeamento detalhado dos pontos fortes da equipe argentina, conhecida pela catimba e transição rápida.
-
-A expectativa da diretoria e da torcida tricolor é de casa cheia para o primeiro confronto. {manager_name} tem insistido no vestiário sobre a importância de manter o equilíbrio emocional e transformar a força da arquibancada em gols."""
-        quote = f"\"Mata-mata contra argentino se decide nos detalhes e na concentração máxima nos 180 minutos.\" — {manager_name}"
-        chat_msg = f"Perfeito, professor {manager_name}! Estruturei a matéria de capa analisando minuciosamente o confronto das Quartas de Final da Libertadores diante do Racing Club. Destaquei o moral elevado do grupo, os perigos do rival argentino e a importância de fazer valer o mando de campo!"
-        tweet = f"Duelo de gigantes à vista! O {team_name} de {manager_name} já projeta a batalha contra o Racing nas Quartas da Libertadores. Quem passa? Deixe seu palpite! ⚔️⚽ #{team_name} #Racing"
-
-    elif is_copa_quartas:
-        headline = f"BATALHA NACIONAL: {team_name.upper()} ENCARA O GRÊMIO PELAS QUARTAS DA COPA DO BRASIL"
-        subheadline = f"Embalado pelo agregado de 5 a 2 sobre o Criciúma, time de {manager_name} projeta choque de 180 minutos contra o Tricolor Gaúcho."
-        category = "Copa do Brasil"
-        outlet = "Siga La Pelota • Copa do Brasil"
-        body = f"""A Copa do Brasil 2030 entra em sua fase mais nobre e coloca frente a frente dois projetos consolidados: o aguerrido {team_name} e o copeiro Grêmio.
-
-Sob a liderança de {manager_name}, a equipe suburbana mantém a intensidade alta e o faro de gol afiado. Nos bastidores, a ordem é manter a cabeça no lugar para fazer história e alcançar as semifinais do torneio mais milionário do país.
-
-O confronto promete esquentar os gramados nacionais, com o {team_name} pronto para provar mais uma vez que tem calibre de sobra para superar os maiores gigantes do Brasil."""
-        quote = f"\"A Copa do Brasil não perdoa desatenção. Vamos com tudo para buscar essa classificação inédita.\" — {manager_name}"
-        chat_msg = f"Entendido, professor! Foquei totalmente no choque decisivo das Quartas de Final da Copa do Brasil contra o Grêmio, valorizando o momento do elenco e a caminhada rumo à semifinal."
-        tweet = f"Mata-mata pegando fogo! O {team_name} de {manager_name} mede forças com o Grêmio nas Quartas da Copa do Brasil! Quem leva? 🇧🇷🔥 #{team_name} #CopaDoBrasil"
-
-    elif is_libertadores_oitavas:
-        headline = f"BAILE HISTÓRICO: {team_name.upper()} ATROPELA O INTER POR 4 A 0 E AVANÇA ÀS QUARTAS DA LIBERTADORES!"
-        subheadline = f"Sob a batuta de {manager_name}, equipe carioca impõe ritmo avassalador, anula o adversário no Beira-Rio e agora desafia o Racing Club por vaga na semifinal continental."
-        category = "CONMEBOL Libertadores"
-        outlet = "Siga La Pelota • Especial Libertadores"
-        body = f"""Em uma noite que entrará para as páginas douradas do futebol sul-americano, o {team_name} deu uma verdadeira aula de maturidade tática e intensidade competitiva ao despachar o Internacional com um agregado sonoro de 4 a 0 nas Oitavas de Final da CONMEBOL Libertadores 2030.
-
-Mesmo diante da pressão tradicional de um mata-mata continental, o time comandado por {manager_name} manteve as linhas compactas, sufocou a saída de bola colorada e transformou cada transição rápida em veneno puro. A vitória por 2 a 0 na ida já dava uma vantagem confortável, mas a postura no jogo de volta confirmou que este time não joga pelo regulamento: joga para ser protagonista.
-
-Com o estádio em festa e a torcida eufórica, o {team_name} agora se prepara para encarar o tradicional Racing Club nas Quartas de Final. Para os analistas, o desempenho do clube carioca consolida o trabalho de longo prazo de {manager_name}, transformando o time em um dos mais respeitados e temidos da América do Sul na temporada."""
-        quote = f"\"Nós não viemos apenas para participar da Libertadores; viemos para competir de igual para igual contra qualquer gigante do continente.\" — {manager_name}"
-        chat_msg = f"Fala, professor {manager_name}! Excelente pauta. Escrevi uma matéria de capa completa com tom épico destacando a goleada agregada de 4 a 0 sobre o Internacional e o impacto disso para o confronto das Quartas contra o Racing. Dá uma olhada no rascunho abaixo. Se quiser que eu dê mais destaque para algum jogador específico ou mude o tom, é só me falar!"
-        tweet = f"HISTÓRICO! O {team_name} atropela o Internacional por 4x0 no agregado e carimba vaga nas Quartas da Libertadores! Que trabalho absurdo do professor {manager_name}! 🏆🔥 #{team_name} #Libertadores"
-
-    elif is_copa_oitavas:
-        headline = f"{team_name.upper()} BRILHA NA COPA DO BRASIL: 5 A 2 NO CRICIÚMA E VAGA GARANTIDA NAS QUARTAS CONTRA O GRÊMIO!"
-        subheadline = f"Com futebol envolvente e pontaria afiada, equipe de {manager_name} avança no torneio nacional mais milionário do país."
-        category = "Copa do Brasil"
-        outlet = "Siga La Pelota • Copa do Brasil"
-        body = f"""O {team_name} segue mostrando sua força em todas as frentes de 2030. Pela Copa do Brasil, o time de {manager_name} garantiu a classificação para as Quartas de Final com um placar agregado contundente de 5 a 2 sobre o Criciúma.
-
-Após um empate duro por 2 a 2 fora de casa na partida de ida, o Tricolor sobrou na partida de volta, aplicando um categórico 3 a 0 com futebol rápido e envolvente. Agora, o próximo obstáculo no caminho do título é o tradicional Grêmio de Porto Alegre.
-
-Com premiações milionárias em jogo e a ambição de erguer a taça nacional, {manager_name} consolida um elenco cascudo e decisivo nas Copas."""
-        quote = f"\"A Copa do Brasil não perdoa oscilações. Fomos letais quando tivemos as oportunidades e merecemos a vaga.\" — {manager_name}"
-        chat_msg = f"Entendido, professor! Destaquei a classificação contundente por 5 a 2 sobre o Criciúma na Copa do Brasil e projetei o duelo das Quartas de Final diante do Grêmio."
-        tweet = f"Classificação carimbada! O {team_name} fez 5x2 no agregado sobre o Criciúma e agora pega o Grêmio nas Quartas da Copa do Brasil! Vamo que vamo! 🇧🇷🔥 #{team_name} #CopaDoBrasil"
-
-    elif is_reforcos_diretoria:
+    if is_reforcos_diretoria:
         headline = f"ALERTA NOS BASTIDORES: {manager_name.upper()} COBRA REFORÇOS DA DIRETORIA PARA SUSTENTAR RITMO DO {team_name.upper()}"
-        subheadline = f"Com maratona decisiva de jogos em 2030, treinador exige peças pontuais para não comprometer ambições no Brasileirão e nas copas."
-        category = "Bastidores & Mercado"
+        subheadline = f"Com maratona decisiva de jogos em {active_season}, treinador exige peças pontuais para fortalecer o elenco nas competições do ano."
+        category = f"Bastidores & Mercado • {active_season}"
         outlet = "Siga La Pelota • Exclusivo"
-        body = f"""O momento esportivo do {team_name} dentro de campo é expressivo, mas nos corredores do clube o clima é de máxima exigência. O técnico {manager_name} deixou clara a necessidade urgente de investimentos no elenco.
+        body = f"""O momento esportivo do {team_name} dentro de campo exige atenção máxima, e nos corredores do clube o clima é de cobrança por qualificação. O técnico {manager_name} deixou clara a necessidade de investimentos pontuais no elenco.
 
-Segundo apuração, a comissão técnica identificou setores carentes e solicitou à diretoria movimentações ágeis no mercado da bola para não estourar fisicamente os titulares.
+Segundo apuração, a comissão técnica identificou setores carentes e solicitou à diretoria movimentações ágeis no mercado da bola para suportar o ritmo competitivo de {active_season}.
 
-A expectativa agora recai sobre a cúpula de futebol do {team_name}. Para continuar sonhando alto na temporada 2030, a chegada de reforços é tratada como questão prioritária."""
+A expectativa agora recai sobre a cúpula de futebol do {team_name}. Para atingir todos os objetivos traçados na temporada {active_season}, a chegada de reforços é tratada como prioridade."""
         quote = f"\"O calendário exige intensidade e não podemos nos acomodar. Precisamos qualificar o grupo para suportar essa maratona.\" — {manager_name}"
-        chat_msg = f"Pauta forte, professor! Escrevi uma matéria de bastidores destacando sua cobrança por reforços à diretoria, contextualizando com a maratona física e os grandes objetivos da temporada."
-        tweet = f"Cobrança no vestiário! {manager_name} pede reforços à diretoria do {team_name} para sustentar o ritmo forte no ano. Concorda, torcedor? 💼📋 #{team_name} #MercadoDaBola"
+        chat_msg = f"Pauta forte, professor! Escrevi uma matéria de bastidores destacando sua cobrança por reforços à diretoria do {team_name} na temporada {active_season}."
+        tweet = f"Cobrança no vestiário! {manager_name} pede reforços à diretoria do {team_name} para sustentar o ritmo forte em {active_season}. Concorda, torcedor? 💼📋 #{team_name.replace(' ', '')} #MercadoDaBola"
 
     elif is_libertadores_geral:
-        headline = f"FOCO NA AMÉRICA: {team_name.upper()} ACELERA PREPARAÇÃO PARA AS QUARTAS DE FINAL DA LIBERTADORES"
-        subheadline = f"Sob o comando de {manager_name}, equipe carioca vive momento mágico no torneio mais cobiçado do continente e mira a semifinal."
-        category = "CONMEBOL Libertadores"
+        headline = f"FOCO NA AMÉRICA: {team_name.upper()} ACELERA PREPARAÇÃO NA CONMEBOL LIBERTADORES {active_season}"
+        subheadline = f"Sob o comando de {manager_name}, equipe vive momento especial no torneio mais cobiçado do continente."
+        category = f"CONMEBOL Libertadores {active_season}"
         outlet = "Siga La Pelota • Libertadores"
-        body = f"""A torcida do {team_name} respira a atmosfera única da CONMEBOL Libertadores 2030. Vivo na briga pelo título mais importante de sua história, o time de {manager_name} encara as Quartas de Final contra o Racing com foco total.
+        body = f"""A torcida do {team_name} respira a atmosfera única da CONMEBOL Libertadores {active_season}. O time comandado por {manager_name} trabalha com concentração total visando avançar na competição.
 
-A comissão técnica carioca trabalha a parte tática e mental do elenco, sabendo que duelos eliminatórios sul-americanos são decididos na concentração e na imposição do ritmo de jogo.
+A comissão técnica ajusta a parte tática e mental do elenco, sabendo que duelos sul-americanos são decididos nos detalhes e na imposição do ritmo de jogo.
 
-Com o estádio prometendo pulsar nos 90 minutos decisivos, o {team_name} quer continuar fazendo história entre os grandes gigantes do continente."""
+Com o estádio prometendo pulsar nos momentos decisivos, o {team_name} quer fazer história entre os grandes clubes do continente em {active_season}."""
         quote = f"\"Chegamos até aqui com muito mérito e agora é jogar com o coração e com a cabeça no lugar.\" — {manager_name}"
-        chat_msg = f"Perfeito, professor! Projetei a caminhada e a preparação do {team_name} rumo às Quartas de Final da Libertadores, ressaltando o foco e a união do grupo!"
-        tweet = f"Rumo à semifinal! O {team_name} de {manager_name} acelera a preparação para as Quartas da Libertadores! A Glória Eterna é logo ali! 🏆✨ #{team_name} #Libertadores"
+        chat_msg = f"Perfeito, professor! Projetei a caminhada do {team_name} na Libertadores {active_season}, ressaltando o foco e a união do grupo!"
+        tweet = f"Foco total na América! O {team_name} de {manager_name} acelera a preparação na Libertadores {active_season}! 🏆✨ #{team_name.replace(' ', '')} #Libertadores"
+
+    elif is_copa_geral:
+        headline = f"MATA-MATA EM CHAMAS: {team_name.upper()} PROJETA DECISÃO NA COPA DO BRASIL {active_season}"
+        subheadline = f"Com premiação milionária e vaga em jogo, esquadrão de {manager_name} afia estratégia para avançar no torneio nacional."
+        category = f"Copa do Brasil {active_season}"
+        outlet = "Siga La Pelota • Copa do Brasil"
+        body = f"""A Copa do Brasil {active_season} não dá margem para erros, e o {team_name} sabe disso melhor do que ninguém. Sob o comando de {manager_name}, a equipe prepara uma estratégia aguerrida para o confronto eliminatório.
+
+Com intensidade e entrega coletiva, o elenco busca transformar o apoio da arquibancada em combustível para garantir a classificação e engordar os cofres do clube.
+
+A comissão técnica mantém o foco total nos detalhes táticos para fazer uma campanha memorável no torneio mais democrático do país."""
+        quote = f"\"A Copa do Brasil não perdoa desatenção. Vamos com tudo em busca da classificação.\" — {manager_name}"
+        chat_msg = f"Entendido, professor! Foquei totalmente no desafio do {team_name} na Copa do Brasil {active_season}."
+        tweet = f"Mata-mata pegando fogo! O {team_name} de {manager_name} vai com tudo na Copa do Brasil {active_season}! 🇧🇷🔥 #{team_name.replace(' ', '')} #CopaDoBrasil"
 
     else:
-        headline = f"MOMENTO HISTÓRICO: {team_name.upper()} ENCANTA O BRASIL COM FUTEBOL DE ALTO NÍVEL EM 2030"
-        subheadline = f"Vivo em três frentes decisivas — Libertadores, Copa do Brasil e Brasileirão —, time de {manager_name} vira referência tática e enche a torcida de orgulho."
-        category = "Temporada 2030"
+        stand_info = ctx.get("stand_desc") or f"em disputa na temporada {active_season}"
+        headline = f"MOMENTO DO {team_name.upper()}: {manager_name.upper()} COMANDA PROJETO COMPETITIVO EM {active_season}"
+        subheadline = f"Em foco na {comp_detected}, equipe ajusta engrenagem tática e mobiliza a torcida para os desafios da temporada {active_season}."
+        category = comp_detected
         outlet = f"Siga La Pelota • Análise Especial por {journalist}"
-        body = f"""Poucos projetos no futebol brasileiro recente são tão consistentes e impressionantes quanto o do {team_name} sob o comando de {manager_name}.
+        body = f"""O trabalho de {manager_name} à frente do {team_name} ganha corpo na temporada {active_season}. Atualmente {stand_info}, a equipe demonstra organização coletiva e ambição dentro de campo.
 
-Em plena temporada de 2030, a equipe carioca desmente qualquer prognóstico pessimista e se consolida no topo: classificada para as Quartas de Final da CONMEBOL Libertadores (após um 4x0 no Inter), nas Quartas da Copa do Brasil e mantendo regularidade impecável nos pontos corridos da Série A.
+Sobre a pauta levantada nos bastidores: {user_input.strip() if user_input else 'o grupo segue focado na evolução tática rodada a rodada'}. A comissão técnica acompanha de perto o rendimento físico e técnico de cada peça do elenco.
 
-O segredo está na solidez coletiva, na intensidade de marcação e na liberdade criativa dada aos homens de frente. A torcida vive uma lua de mel inesquecível e sonha acordada com novas taças no armário."""
-        quote = f"\"O trabalho diário e a entrega de cada jogador são o combustível que sustenta este momento iluminado.\" — {manager_name}"
-        chat_msg = f"Olá, professor {manager_name}! Preparei uma matéria editorial completa analisando o momento mágico do {team_name} em 2030, ressaltando a presença nas Quartas da Libertadores, na Copa do Brasil e a grande fase no Brasileirão. Veja a matéria abaixo! Pode me pedir para focar em algum ponto específico ou ajustar o que quiser."
-        tweet = f"Temporada mágica do {team_name}! Vivo nas Quartas da Libertadores, nas Quartas da Copa do Brasil e no topo do Brasileirão. O trabalho de {manager_name} é impecável! 👏🏼🏆 #{team_name} #Futebol"
+Com a torcida abraçando o projeto em {active_season}, o {team_name} mira uma sequência consistente para brigar pelos seus principais objetivos no calendário."""
+        quote = f"\"O trabalho diário e a entrega de cada jogador são o combustível que sustenta o nosso projeto no {team_name}.\" — {manager_name}"
+        chat_msg = f"Olá, professor {manager_name}! Preparei uma matéria editorial completa sobre o momento do {team_name} na temporada {active_season} ({comp_detected}). Veja o rascunho abaixo e me diga se quer ajustar algum detalhe!"
+        tweet = f"Olho no {team_name} em {active_season}! Trabalho consistente de {manager_name} na {comp_detected} movimenta a torcida! 👏🏼⚽ #{team_name.replace(' ', '')} #Futebol{active_season}"
 
     return {
         "status": "success",
@@ -1624,9 +1684,13 @@ O segredo está na solidez coletiva, na intensidade de marcação e na liberdade
             "author": journalist,
             "journalist": journalist,
             "category": category,
+            "competition": comp_detected,
+            "season_year": active_season,
+            "club_name": team_name,
+            "manager_name": manager_name,
             "body": body,
             "quote": quote,
-            "tags": [f"#{team_name}", f"#{category.replace(' ', '')}", "#Futebol2030"]
+            "tags": [f"#{team_name.replace(' ', '')}", f"#{category.replace(' ', '')}", f"#Futebol{active_season}"]
         },
         "newspaper": {
             "headline": headline,
@@ -1637,9 +1701,13 @@ O segredo está na solidez coletiva, na intensidade de marcação e na liberdade
             "journalist": journalist,
             "author": journalist,
             "category": category,
+            "competition": comp_detected,
+            "season_year": active_season,
+            "club_name": team_name,
+            "manager_name": manager_name,
             "body": body,
             "quote": quote,
-            "caption": f"{team_name} em grande momento • Temporada {active_season}",
+            "caption": f"{team_name} em campo • Temporada {active_season}",
             "standings_snippet": ctx.get("standings", [])[:5],
             "next_fixture": ctx.get("upcoming_fixtures", [None])[0] if ctx.get("upcoming_fixtures") else None
         },

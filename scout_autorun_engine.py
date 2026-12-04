@@ -13,14 +13,16 @@ import re
 import json
 import time
 from datetime import datetime
+import game_config
 
-AUTORUN_DIR = r"C:\FC 26 Live Editor\lua\autorun"
-DESKTOP_FOLDER = os.path.join(os.environ.get("USERPROFILE", os.path.expanduser("~")), "Desktop", "Imersao_Modo_Carreira")
+AUTORUN_DIR = game_config.get_default_autorun_dir()
+DESKTOP_FOLDER = os.path.join(os.environ.get("USERPROFILE", os.path.expanduser("~")), "Desktop", game_config.get_sync_folder_name())
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 
 def ensure_autorun_dirs():
+    autorun_dir = game_config.get_default_autorun_dir()
     try:
-        os.makedirs(AUTORUN_DIR, exist_ok=True)
+        os.makedirs(autorun_dir, exist_ok=True)
     except Exception as e:
         print(f"Aviso ao criar diretório autorun: {e}")
     try:
@@ -483,7 +485,8 @@ def deploy_scout_autorun_script(user_query, params, save_id="carreira_ativa"):
     ensure_autorun_dirs()
     lua_content = generate_scout_lua_script(user_query, params, save_id)
 
-    target_autorun_file = os.path.join(AUTORUN_DIR, "scout_query_autorun.lua")
+    active_autorun_dir = game_config.get_default_autorun_dir()
+    target_autorun_file = os.path.join(active_autorun_dir, "scout_query_autorun.lua")
     project_backup_file = os.path.join(APP_DIR, "lua", "scout_query_autorun.lua")
     desktop_backup_file = os.path.join(DESKTOP_FOLDER, "scout_query_autorun.lua")
 

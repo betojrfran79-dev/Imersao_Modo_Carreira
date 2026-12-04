@@ -240,8 +240,8 @@ def evaluate_club_historical_context(save_id="carreira_ativa"):
     cur.execute("SELECT * FROM saves WHERE id = ?", (save_id,))
     sr = cur.fetchone()
     save_row = dict(sr) if sr else {}
-    team_name = save_row.get("current_team_name") or "Madureira"
-    team_id = int(save_row.get("current_team_id") or 112810)
+    team_name = save_row.get("current_team_name") or "Seu Clube"
+    team_id = int(save_row.get("current_team_id") or 0)
     cur_date = save_row.get("current_date") or "06/02/2030"
 
     # Descobrir todas as temporadas registradas no banco (ordem cronológica contínua)
@@ -1058,8 +1058,10 @@ def deploy_lua_budget_script(save_id, amount_to_add, event_title, ref_key):
     team_name = ctx["team_name"]
     int_amount = int(round(float(amount_to_add)))
 
+    import game_config
+    game_lbl = game_config.get_game_label()
     lua_code = f"""-- ============================================================================
--- IMERSAO MODO CARREIRA - EA SPORTS FC 26 (LIVE EDITOR F9)
+-- IMERSAO MODO CARREIRA - {game_lbl} (LIVE EDITOR F9)
 -- SCRIPT DE INJECAO ORCAMENTARIA OFICIAL DA DIRETORIA & PATROCINADORES
 -- Evento: {event_title}
 -- Clube:  {team_name} (ID: {team_id})
@@ -1111,16 +1113,17 @@ end
 """
 
     deployed_paths = []
+    uprof = os.environ.get("USERPROFILE", os.path.expanduser("~"))
+    sync_folder = game_config.get_sync_folder_name()
+    app_folder = game_config.get_app_folder_name()
     candidate_dirs = [
         BASE_DIR,
-        r"C:\Users\Roberto\Desktop\App_Modo_carreira",
-        r"C:\Users\Roberto\Desktop\Imersao_Modo_Carreira",
-        r"C:\Users\Roberto\Desktop",
-        r"C:\Program Files\EA Games\EA SPORTS FC 26\FCM 26\Live Editor\lua\scripts",
-        r"C:\Program Files\EA Games\EA SPORTS FC 26\FCM 26\Live Editor\lua",
-        r"C:\FC 26 Live Editor\lua\scripts",
-        r"C:\FC 26 Live Editor\lua"
+        os.path.join(uprof, "Desktop", app_folder),
+        os.path.join(uprof, "Desktop", sync_folder),
     ]
+    if not game_config.is_fc27():
+        candidate_dirs.append(os.path.join(uprof, "Desktop"))
+    candidate_dirs.extend(game_config.get_live_editor_lua_dirs())
 
     for d in candidate_dirs:
         if os.path.exists(d):
@@ -1223,14 +1226,17 @@ def _credit_budget_in_db(save_id, season_year, amount_delta, category="SPONSOR")
         prize_rev = float(amount_delta) if (category == "PRIZE" and amount_delta > 0) else 0.0
         tot_rev = max(0.0, float(amount_delta))
         tot_exp = 224800.0 * 48.0
+        ctx_fin = evaluate_club_historical_context(save_id)
+        f_tid = int(ctx_fin.get("team_id") or 0)
+        f_tname = ctx_fin.get("team_name") or "Seu Clube"
         cur.execute("""
             INSERT INTO finances (
                 save_id, season_year, team_id, team_name,
                 club_valuation, transfer_budget, wage_budget,
                 sponsorship_revenue, products_revenue, shirt_sales, tv_revenue, prize_money,
                 total_revenue, total_expenses, net_profit
-            ) VALUES (?, ?, 112810, 'Madureira', 51637000.0, ?, 224800.0, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (save_id, str(season_year), new_tbud, spons_rev, spons_rev, spons_rev, tv_rev, prize_rev, tot_rev, tot_exp, tot_rev - tot_exp))
+            ) VALUES (?, ?, ?, ?, 0.0, ?, 0.0, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (save_id, str(season_year), f_tid, f_tname, new_tbud, spons_rev, spons_rev, spons_rev, tv_rev, prize_rev, tot_rev, tot_exp, tot_rev - tot_exp))
 
     conn.commit()
     conn.close()

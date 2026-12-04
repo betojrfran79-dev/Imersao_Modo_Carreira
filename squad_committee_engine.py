@@ -28,12 +28,12 @@ def get_squad_audit_report(save_id="carreira_ativa", season_year=None):
     s_row = cur.fetchone()
     save_info = dict(s_row) if s_row else {
         "id": save_id, "name": "Minha Carreira", "manager_name": "Técnico",
-        "current_team_id": 112810, "current_team_name": "Madureira"
+        "current_team_id": 0, "current_team_name": "Seu Clube"
     }
 
-    user_team_id = save_info.get("current_team_id", 112810)
-    user_team_name = save_info.get("current_team_name", "Madureira")
-    manager_name = save_info.get("manager_name", "Professor")
+    user_team_id = save_info.get("current_team_id") or 0
+    user_team_name = save_info.get("current_team_name") or "Seu Clube"
+    manager_name = save_info.get("manager_name") or "Treinador"
 
     # Descobrir todas as temporadas da carreira para saber se estamos na 1ª temporada
     cur.execute("""
@@ -645,7 +645,7 @@ def get_squad_audit_report(save_id="carreira_ativa", season_year=None):
         # Regra 2: Pilares & Intocáveis (Titulares ou atletas de alta minutagem/nota)
         elif (raw_rating >= 6.8 and apps >= 10) or (pos_meta["is_starter"] and apps >= 8):
             card_data["quadrant"] = "pillars"
-            card_data["staff_advice"] = f"Nota média {raw_rating:.2f} com papel tático decisivo. Titular inegociável da comissão técnica de Beto Junior."
+            card_data["staff_advice"] = f"Nota média {raw_rating:.2f} com papel tático decisivo. Titular inegociável da comissão técnica de {manager_name}."
             quadrant_pillars.append(card_data)
             try:
                 c_year = int(str(contract)[:4])
@@ -659,7 +659,7 @@ def get_squad_audit_report(save_id="carreira_ativa", season_year=None):
             card_data["quadrant"] = "pillars"
             if pos_meta["is_starter"]:
                 card_data["staff_advice"] = (
-                    f"Titular absoluto da posição {pos} ({apps} jogos). Pilar tático do time comandado por Beto Junior. Manter intocável."
+                    f"Titular absoluto da posição {pos} ({apps} jogos). Pilar tático do time comandado por {manager_name}. Manter intocável."
                 )
             else:
                 card_data["staff_advice"] = (

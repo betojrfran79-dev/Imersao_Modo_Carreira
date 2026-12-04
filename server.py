@@ -21,6 +21,7 @@ import subprocess
 import random
 import database
 import fcm_resolver
+import game_config
 import updater
 import media_engine
 import squad_committee_engine
@@ -29,7 +30,7 @@ import press_conference_engine
 if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8')
 
-PORT = int(os.environ.get("PORT", 8000))
+PORT = game_config.get_default_port()
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 UPLOADS_DIR = os.path.join(BASE_DIR, "uploads")
 os.makedirs(UPLOADS_DIR, exist_ok=True)
@@ -40,26 +41,29 @@ REPO_CREST_DIR = os.path.join(REPO_DIR, "crest")
 
 def fetch_online_asset(asset_type, fname):
     """
-    Busca on-demand a miniface ou escudo direto do repositório público do FC Mania no GitHub.
-    Salva em cache local em uploads/ para carregamento instantâneo nas próximas requisições.
+    Busca on-demand a miniface ou escudo direto do site oficial patchfcm.fcmania.com.br
+    (FCM 27 / FCM 26 em .webp) com fallback para o repositório GitHub.
+    Salva em cache local isolado em uploads/ para carregamento instantâneo.
     """
     if not fname or fname == "notfound.png":
         return None
-    target_cache_dir = os.path.join(UPLOADS_DIR, f"cache_{asset_type}")
+    target_cache_dir = game_config.get_asset_cache_dir(UPLOADS_DIR, asset_type)
     os.makedirs(target_cache_dir, exist_ok=True)
-    cached_file = os.path.join(target_cache_dir, fname)
-    if os.path.exists(cached_file):
-        return cached_file
-    
-    folders = ["Heads", "heads"] if asset_type == "heads" else ["crest", "Crest"]
-    for folder in folders:
-        url = f"https://raw.githubusercontent.com/betojrfran79-dev/sigalapelota-fcmania/main/{folder}/{fname}"
+
+    stem, _ = os.path.splitext(fname)
+    for ext in (".webp", ".png", ".jpg"):
+        existing = os.path.join(target_cache_dir, f"{stem}{ext}")
+        if os.path.exists(existing) and os.path.getsize(existing) > 0:
+            return existing
+
+    for url, save_name in game_config.get_patchfcm_asset_urls(asset_type, fname):
         try:
             req = urllib_request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib_request.urlopen(req, timeout=3.0) as resp:
+            with urllib_request.urlopen(req, timeout=4.0) as resp:
                 if resp.status == 200:
                     data = resp.read()
-                    if data:
+                    if data and len(data) > 64:
+                        cached_file = os.path.join(target_cache_dir, save_name)
                         with open(cached_file, "wb") as f:
                             f.write(data)
                         return cached_file
@@ -343,19 +347,31 @@ echo Concluido!
 pause
 """
 
+    sync_folder = game_config.get_sync_folder_name()
+    game_lbl = game_config.get_game_label()
+    patch_lbl = game_config.get_patch_label()
+
+    with open(src_lua, "r", encoding="utf-8", errors="ignore") as _sf:
+        lua_payload = _sf.read()
+    if game_config.is_fc27():
+        lua_payload = lua_payload.replace('local folder_name = "Imersao_Modo_Carreira"', f'local folder_name = "{sync_folder}"')
+        lua_payload = lua_payload.replace('\\Imersao_Modo_Carreira\\', f'\\{sync_folder}\\')
+        lua_payload = lua_payload.replace('http://localhost:8000', f'http://localhost:{PORT}')
+
     for desk in desktops:
         if not os.path.exists(desk):
             continue
             
-        tf = os.path.join(desk, "Imersao_Modo_Carreira")
+        tf = os.path.join(desk, sync_folder)
         try:
             os.makedirs(tf, exist_ok=True)
             dest_lua = os.path.join(tf, "EXTRAIR_DADOS_CARREIRA.lua")
-            shutil.copy2(src_lua, dest_lua)
+            with open(dest_lua, "w", encoding="utf-8") as _df:
+                _df.write(lua_payload)
             
             readme_p = os.path.join(tf, "LEIA-ME_INSTALACAO_FCM.txt")
             with open(readme_p, "w", encoding="utf-8") as rf:
-                rf.write(readme_content)
+                rf.write(readme_content.replace("FCM 26", patch_lbl).replace("EA SPORTS FC 26", game_lbl))
                 
             bat_p = os.path.join(tf, "ABRIR_PASTAS_E_VER_SCRIPTS.bat")
             with open(bat_p, "w", encoding="utf-8") as bf:
@@ -367,51 +383,38 @@ pause
         except Exception as e:
             print(f"[Imersão Modo Carreira] Erro ao gravar em {tf}: {e}")
 
-        # Migrar arquivos legados de pastas antigas se existirem
-        try:
-            for old_name in ["Imersão_Carreira_FC", "Imersao_Carreira_FC", "Imerso_Carreira_FC", "Imersǜo_Carreira_FC", "Dados_Carreira_FC"]:
-                old_path = os.path.join(desk, old_name)
-                if os.path.exists(old_path) and os.path.isdir(old_path) and old_path != tf:
-                    for sub in os.listdir(old_path):
-                        if sub.endswith((".json", ".csv", ".lua")):
-                            sub_p = os.path.join(old_path, sub)
-                            dest_sub_p = os.path.join(tf, sub)
-                            if not os.path.exists(dest_sub_p) and os.path.isfile(sub_p):
-                                shutil.copy2(sub_p, dest_sub_p)
-        except Exception:
-            pass
+        # Migrar arquivos legados de pastas antigas se existirem (apenas FC 26)
+        if not game_config.is_fc27():
+            try:
+                for old_name in ["Imersão_Carreira_FC", "Imersao_Carreira_FC", "Imerso_Carreira_FC", "Imersǜo_Carreira_FC", "Dados_Carreira_FC"]:
+                    old_path = os.path.join(desk, old_name)
+                    if os.path.exists(old_path) and os.path.isdir(old_path) and old_path != tf:
+                        for sub in os.listdir(old_path):
+                            if sub.endswith((".json", ".csv", ".lua")):
+                                sub_p = os.path.join(old_path, sub)
+                                dest_sub_p = os.path.join(tf, sub)
+                                if not os.path.exists(dest_sub_p) and os.path.isfile(sub_p):
+                                    shutil.copy2(sub_p, dest_sub_p)
+            except Exception:
+                pass
 
-        # Também copiar direto na raiz do Desktop para acesso imediato
-        try:
-            root_lua = os.path.join(desk, "EXTRAIR_DADOS_CARREIRA.lua")
-            shutil.copy2(src_lua, root_lua)
-            deployed_files.append(root_lua)
-        except Exception:
-            pass
+            # Também copiar direto na raiz do Desktop para acesso imediato (apenas FC 26)
+            try:
+                root_lua = os.path.join(desk, "EXTRAIR_DADOS_CARREIRA.lua")
+                shutil.copy2(src_lua, root_lua)
+                deployed_files.append(root_lua)
+            except Exception:
+                pass
 
-    # Também tentar copiar direto na pasta do Live Editor se ela existir no disco!
-    possible_fcm_paths = [
-        r"C:\Program Files\EA Games\EA SPORTS FC 26\FCM 26\Live Editor\lua",
-        r"C:\Program Files\EA Games\EA SPORTS FC 26\FCM 26\Live Editor\lua\scripts",
-        r"C:\Program Files\EA Games\EA SPORTS FC 25\FCM 25\Live Editor\lua",
-        r"C:\Program Files\EA Games\EA SPORTS FC 25\FCM 25\Live Editor\lua\scripts",
-        r"C:\Program Files\EA Games\EA SPORTS FC\Live Editor\lua\scripts",
-        r"C:\Program Files\EA Games\EA SPORTS FC 25\Live Editor\lua\scripts",
-        r"C:\Program Files\EA Games\EA SPORTS FC 24\Live Editor\lua\scripts",
-        r"C:\Program Files (x86)\EA Games\EA SPORTS FC\Live Editor\lua\scripts",
-        r"C:\FC 26 Live Editor\lua\scripts",
-        r"C:\FC 26 Live Editor\lua",
-        r"C:\FC 25 Live Editor\lua\scripts",
-        r"C:\FC 24 Live Editor\lua\scripts",
-        r"D:\Program Files\EA Games\EA SPORTS FC\Live Editor\lua\scripts",
-        r"D:\EA Games\EA SPORTS FC\Live Editor\lua\scripts"
-    ]
-    for lp in possible_fcm_paths:
+    # Também tentar copiar direto na pasta do Live Editor da edição ativa se ela existir no disco!
+    for lp in game_config.get_live_editor_lua_dirs():
         if os.path.exists(lp):
             try:
-                shutil.copy2(src_lua, os.path.join(lp, "EXTRAIR_DADOS_CARREIRA.lua"))
-                print(f"[Career Vault] 🎯 Copiado automaticamente para o Live Editor: {lp}")
-                deployed_files.append(os.path.join(lp, "EXTRAIR_DADOS_CARREIRA.lua"))
+                dest_le_lua = os.path.join(lp, "EXTRAIR_DADOS_CARREIRA.lua")
+                with open(dest_le_lua, "w", encoding="utf-8") as _lf:
+                    _lf.write(lua_payload)
+                print(f"[Career Vault {game_lbl}] 🎯 Copiado automaticamente para o Live Editor: {lp}")
+                deployed_files.append(dest_le_lua)
             except Exception:
                 pass
 
@@ -470,13 +473,10 @@ def check_and_auto_sync_scout(save_id="carreira_ativa"):
     if not _scout_sync_lock.acquire(blocking=False):
         return
     try:
-        uprof = os.environ.get("USERPROFILE", "C:\\Users\\Roberto")
-        cands = [
-            os.path.join(uprof, "Desktop", "Imersao_Modo_Carreira", "SCOUT_LIVE_DATABASE.json"),
-            os.path.join(uprof, "Desktop", "Imersao_Modo_Carreira", "jogadores_contratos.csv"),
-            os.path.join(uprof, "OneDrive", "Desktop", "Imersao_Modo_Carreira", "SCOUT_LIVE_DATABASE.json"),
-            os.path.join(uprof, "OneDrive", "Desktop", "Imersao_Modo_Carreira", "jogadores_contratos.csv"),
-        ]
+        cands = (
+            game_config.get_sync_file_candidates("SCOUT_LIVE_DATABASE.json", include_legacy_loose=False)
+            + game_config.get_sync_file_candidates("jogadores_contratos.csv", include_legacy_loose=False)
+        )
         max_mt = 0
         for p in cands:
             if os.path.exists(p):
@@ -498,16 +498,7 @@ def check_and_auto_import_desktop():
     if not _import_lock.acquire(blocking=False):
         return  # Outra thread já está sincronizando, não bloqueia a resposta HTTP
     try:
-        uprof = os.environ.get("USERPROFILE", "C:\\Users\\Roberto")
-        search_files = [
-            os.path.join(uprof, "Desktop", "Imersao_Modo_Carreira", "DADOS_CARREIRA.json"),
-            os.path.join(uprof, "Desktop", "DADOS_CARREIRA.json"),
-            os.path.join(uprof, "OneDrive", "Desktop", "Imersao_Modo_Carreira", "DADOS_CARREIRA.json"),
-            os.path.join(uprof, "OneDrive", "Desktop", "DADOS_CARREIRA.json"),
-            os.path.join(uprof, "OneDrive", "Área de Trabalho", "Imersao_Modo_Carreira", "DADOS_CARREIRA.json"),
-            os.path.join(uprof, "Área de Trabalho", "Imersao_Modo_Carreira", "DADOS_CARREIRA.json"),
-            os.path.join(BASE_DIR, "DADOS_CARREIRA.json")
-        ]
+        search_files = game_config.get_sync_file_candidates("DADOS_CARREIRA.json", include_legacy_loose=True)
         existing_files = []
         for fp in search_files:
             if os.path.exists(fp):
@@ -572,9 +563,21 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             return
 
-        ctype, _ = mimetypes.guess_type(target)
-        if not ctype:
+        t_low = target.lower()
+        if t_low.endswith(".webp"):
+            ctype = "image/webp"
+        elif t_low.endswith(".png"):
             ctype = "image/png"
+        elif t_low.endswith((".jpg", ".jpeg")):
+            ctype = "image/jpeg"
+        elif t_low.endswith(".svg"):
+            ctype = "image/svg+xml"
+        elif t_low.endswith(".ico"):
+            ctype = "image/x-icon"
+        else:
+            ctype, _ = mimetypes.guess_type(target)
+            if not ctype:
+                ctype = "image/png"
 
         is_nf = os.path.basename(target).lower() in ["notfound.png", "default_crest.png"]
         try:
@@ -730,6 +733,14 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
             save_id = query.get("save_id", ["carreira_ativa"])[0]
             season_year = query.get("season_year", [None])[0]
             comp_name = query.get("comp_name", [None])[0]
+
+            # 0.0 Informações do Ambiente Ativo (EA FC 26 vs EA FC 27)
+            if path == "/api/environment":
+                env_info = game_config.get_environment_summary()
+                fcm_db = fcm_resolver.find_fcm_db()
+                env_info["fcm_db"] = os.path.basename(fcm_db) if fcm_db else ""
+                env_info["fcm_db_ready"] = bool(fcm_db and os.path.exists(fcm_db))
+                return self.send_json(env_info)
 
             # 0. Ícone Oficial do Projeto & Favicon
             if path in ("/siga_logo.ico", "/favicon.ico"):
@@ -964,7 +975,13 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
                 if os.path.exists(cache_png) and os.path.getsize(cache_png) > 0:
                     return self.serve_image(cache_png)
 
-                # D. Se existe PNG local direto no repositório FC Mania ou pasta assets
+                # D. No modo FC 27, prioriza o asset oficial FCM 27 do patchfcm.fcmania.com.br (em cache local)
+                if game_config.is_fc27():
+                    online_head = fetch_online_asset("heads", fname)
+                    if online_head and os.path.exists(online_head):
+                        return self.serve_image(online_head)
+
+                # E. Se existe PNG local direto no repositório FC Mania ou pasta assets
                 fpath = os.path.join(REPO_HEADS_DIR, fname)
                 local_asset = os.path.join(BASE_DIR, "assets", "heads", fname)
                 if os.path.exists(fpath):
@@ -972,7 +989,7 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
                 if os.path.exists(local_asset):
                     return self.serve_image(local_asset)
 
-                # E. On-Demand Cloud Fetch (caso o usuário não possua a pasta baixada localmente)
+                # F. On-Demand Cloud Fetch (caso o usuário não possua a pasta baixada localmente)
                 online_head = fetch_online_asset("heads", fname)
                 if online_head and os.path.exists(online_head):
                     return self.serve_image(online_head)
@@ -987,6 +1004,13 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
                 fname = os.path.basename(path.split("?")[0])
                 if fname == "default_crest.png":
                     fname = "notfound.png"
+
+                # No modo FC 27, prioriza escudos oficiais FCM 27 do patchfcm.fcmania.com.br (com cache local)
+                if game_config.is_fc27() and fname != "notfound.png":
+                    online_crest = fetch_online_asset("crest", fname)
+                    if online_crest and os.path.exists(online_crest):
+                        return self.serve_image(online_crest)
+
                 fpath = os.path.join(REPO_CREST_DIR, fname)
                 local_crest = os.path.join(BASE_DIR, "assets", "crest", fname)
                 if os.path.exists(fpath):
@@ -1375,8 +1399,8 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
 
                 cur.execute("SELECT current_team_id, current_team_name FROM saves WHERE id = ?", (save_id,))
                 save_info = cur.fetchone()
-                user_tid = int(save_info["current_team_id"] or 112810) if save_info else 112810
-                user_tname = str(save_info["current_team_name"] or "Madureira").lower() if save_info else "madureira"
+                user_tid = int(save_info["current_team_id"] or 0) if save_info else 0
+                user_tname = str(save_info["current_team_name"] or "").lower() if save_info else ""
 
                 filtered_matches = []
                 active_comp_names = {database.normalize_competition_name(c.get("competition_name") or "") for c in competitions if c.get("competition_name")}
@@ -1559,13 +1583,18 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
                 found_dir = None
                 best_mtime = 0
 
-                known_folders = [
-                    "Imersao_Modo_Carreira",
-                    "Imersão_Modo_Carreira",
-                    "Imersao_Carreira_FC",
-                    "Imersão_Carreira_FC",
-                    "Dados_Carreira_FC"
-                ]
+                # 1. Procurar nas pastas conhecidas oficiais (isolando FC 27 de FC 26)
+                sync_folder = game_config.get_sync_folder_name()
+                if game_config.is_fc27():
+                    known_folders = [sync_folder]
+                else:
+                    known_folders = [
+                        "Imersao_Modo_Carreira",
+                        "Imersão_Modo_Carreira",
+                        "Imersao_Carreira_FC",
+                        "Imersão_Carreira_FC",
+                        "Dados_Carreira_FC"
+                    ]
 
                 candidate_filenames = [
                     "DADOS_CARREIRA.json",
@@ -1574,7 +1603,6 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
                     "dados_carreira_sync.json"
                 ]
 
-                # 1. Procurar nas pastas conhecidas oficiais
                 for sroot in search_roots:
                     if not os.path.exists(sroot):
                         continue
@@ -1590,43 +1618,53 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
                                         target_file = cand
                                         found_dir = cand_dir
 
-                # 2. Procurar em subpastas com nomes aproximados
-                for root in search_roots:
-                    if not os.path.exists(root):
-                        continue
-                    try:
-                        for d in os.listdir(root):
-                            full_d = os.path.join(root, d)
-                            if os.path.isdir(full_d):
-                                d_lower = d.lower()
-                                if any(skip in d_lower for skip in ["backup", "antig", "arquivo", "old"]):
-                                    continue
-                                if any(k in d_lower for k in ["imer", "modo", "carreira", "fc", "dado"]):
-                                    for fname in candidate_filenames:
-                                        cand = os.path.join(full_d, fname)
-                                        if os.path.exists(cand):
-                                            mt = os.path.getmtime(cand)
-                                            if mt > best_mtime:
-                                                best_mtime = mt
-                                                target_file = cand
-                                                found_dir = full_d
-                    except Exception:
-                        pass
-
-                    # 3. Procurar diretamente na raiz
+                # 2. Procurar em subpastas aproximadas (apenas FC 26; no FC 27 só BASE_DIR extra)
+                if game_config.is_fc27():
                     for fname in candidate_filenames:
-                        cand = os.path.join(root, fname)
+                        cand = os.path.join(BASE_DIR, fname)
                         if os.path.exists(cand):
                             mt = os.path.getmtime(cand)
                             if mt > best_mtime:
                                 best_mtime = mt
                                 target_file = cand
-                                found_dir = root
+                                found_dir = BASE_DIR
+                else:
+                    for root in search_roots:
+                        if not os.path.exists(root):
+                            continue
+                        try:
+                            for d in os.listdir(root):
+                                full_d = os.path.join(root, d)
+                                if os.path.isdir(full_d):
+                                    d_lower = d.lower()
+                                    if any(skip in d_lower for skip in ["backup", "antig", "arquivo", "old", "fc27", "_27"]):
+                                        continue
+                                    if any(k in d_lower for k in ["imer", "modo", "carreira", "fc", "dado"]):
+                                        for fname in candidate_filenames:
+                                            cand = os.path.join(full_d, fname)
+                                            if os.path.exists(cand):
+                                                mt = os.path.getmtime(cand)
+                                                if mt > best_mtime:
+                                                    best_mtime = mt
+                                                    target_file = cand
+                                                    found_dir = full_d
+                        except Exception:
+                            pass
+
+                        # 3. Procurar diretamente na raiz
+                        for fname in candidate_filenames:
+                            cand = os.path.join(root, fname)
+                            if os.path.exists(cand):
+                                mt = os.path.getmtime(cand)
+                                if mt > best_mtime:
+                                    best_mtime = mt
+                                    target_file = cand
+                                    found_dir = root
 
                 if not target_file:
                     return self.send_json({
                         "status": "not_found",
-                        "message": "Nenhum arquivo de backup recente encontrado na pasta Imersao_Modo_Carreira da Área de Trabalho. Execute o script Lua no Live Editor (F9)."
+                        "message": f"Nenhum arquivo de backup recente encontrado na pasta {sync_folder} da Área de Trabalho. Execute o script Lua no Live Editor (F9)."
                     }, 404)
                 
                 with open(target_file, "r", encoding="utf-8", errors="ignore") as f:
@@ -2159,16 +2197,16 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
                 return self.send_json({"status": "error", "message": "Caminho da pasta não informado."}, 400)
 
             if path == "/api/analyze-media":
-                db_club = "Madureira"
-                db_manager = "Beto Junior"
+                db_club = "Seu Clube"
+                db_manager = "Treinador"
                 try:
                     conn = database.get_db()
                     cur = conn.cursor()
                     cur.execute("SELECT current_team_name, manager_name FROM saves WHERE id = 'carreira_ativa'")
                     row = cur.fetchone()
                     if row:
-                        db_club = row["current_team_name"] or "Madureira"
-                        db_manager = row["manager_name"] or "Beto Junior"
+                        db_club = row["current_team_name"] or "Seu Clube"
+                        db_manager = row["manager_name"] or "Treinador"
                     conn.close()
                 except Exception as e:
                     print("[Server] Erro ao consultar save ativo para analyze-media:", e)
@@ -2190,8 +2228,8 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
                 return self.send_json(res)
 
             if path == "/api/media/ai-chat":
-                db_club = "Madureira"
-                db_manager = "Beto Junior"
+                db_club = "Seu Clube"
+                db_manager = "Treinador"
                 save_id = payload.get("save_id", "carreira_ativa")
                 try:
                     conn = database.get_db()
@@ -2199,8 +2237,8 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
                     cur.execute("SELECT current_team_name, manager_name FROM saves WHERE id = ?", (save_id,))
                     row = cur.fetchone()
                     if row:
-                        db_club = row["current_team_name"] or "Madureira"
-                        db_manager = row["manager_name"] or "Beto Junior"
+                        db_club = row["current_team_name"] or "Seu Clube"
+                        db_manager = row["manager_name"] or "Treinador"
                     conn.close()
                 except Exception as e:
                     print("[Server] Erro ao consultar save ativo para ai-chat:", e)
@@ -3508,16 +3546,17 @@ Retorne exclusivamente o objeto JSON válido, sem texto explicativo nem markdown
             if path == "/api/setup/open_folder":
                 uprof = os.environ.get("USERPROFILE", os.path.expanduser("~"))
                 raw_path = payload.get("folder_path", "").strip() if payload else ""
+                sync_folder = game_config.get_sync_folder_name()
                 
                 if not raw_path:
-                    desk_candidate = os.path.join(uprof, "Desktop", "Imersao_Modo_Carreira")
-                    onedrive_candidate = os.path.join(uprof, "OneDrive", "Desktop", "Imersao_Modo_Carreira")
+                    desk_candidate = os.path.join(uprof, "Desktop", sync_folder)
+                    onedrive_candidate = os.path.join(uprof, "OneDrive", "Desktop", sync_folder)
                     legacy_candidate = os.path.join(uprof, "Desktop", "Dados_Carreira_FC")
                     if os.path.exists(desk_candidate):
                         folder_to_open = desk_candidate
                     elif os.path.exists(onedrive_candidate):
                         folder_to_open = onedrive_candidate
-                    elif os.path.exists(legacy_candidate):
+                    elif not game_config.is_fc27() and os.path.exists(legacy_candidate):
                         folder_to_open = legacy_candidate
                     else:
                         folder_to_open = desk_candidate
@@ -3539,8 +3578,9 @@ Retorne exclusivamente o objeto JSON válido, sem texto explicativo nem markdown
 
             if path == "/api/setup/prepare_desktop_folder":
                 try:
+                    sync_folder = game_config.get_sync_folder_name()
                     deployed_folders, deployed_files = deploy_scripts_to_all_desktops()
-                    primary_folder = deployed_folders[0] if deployed_folders else os.path.join(os.environ.get("USERPROFILE", os.path.expanduser("~")), "Desktop", "Imersao_Modo_Carreira")
+                    primary_folder = deployed_folders[0] if deployed_folders else os.path.join(os.environ.get("USERPROFILE", os.path.expanduser("~")), "Desktop", sync_folder)
                     opened = open_in_windows_explorer(primary_folder)
                     return self.send_json({
                         "status": "success",
@@ -3548,10 +3588,25 @@ Retorne exclusivamente o objeto JSON válido, sem texto explicativo nem markdown
                         "deployed_folders": deployed_folders,
                         "total_files_copied": len(deployed_files),
                         "opened": opened,
-                        "message": f"Sucesso! Pasta Imersao_Modo_Carreira preparada na Área de Trabalho e script EXTRAIR_DADOS_CARREIRA.lua gravado ({len(deployed_folders)} pastas atualizadas)."
+                        "message": f"Sucesso! Pasta {sync_folder} preparada na Área de Trabalho e script EXTRAIR_DADOS_CARREIRA.lua gravado ({len(deployed_folders)} pastas atualizadas)."
                     })
                 except Exception as err:
                     return self.send_json({"status": "error", "message": f"Erro ao preparar pasta: {err}"}, 500)
+
+            if path == "/api/environment/live_editor_dir":
+                new_le_dir = str(payload.get("live_editor_dir", "")).strip()
+                database.set_app_setting("live_editor_dir", new_le_dir)
+                if new_le_dir:
+                    save_env_var("LIVE_EDITOR_DIR", new_le_dir)
+                    heads_auto = os.path.join(new_le_dir, "mods", "legacy", "data", "ui", "imgAssets", "heads")
+                    database.set_app_setting("heads_dir", heads_auto)
+                    fcm_resolver.LIVE_EDITOR_HEADS_DIR = heads_auto
+                return self.send_json({
+                    "status": "success",
+                    "live_editor_dir": new_le_dir,
+                    "exists": os.path.exists(new_le_dir) if new_le_dir else False,
+                    "environment": game_config.get_environment_summary()
+                })
 
             if path == "/api/setup/save_gemini_key":
                 key = str(payload.get("api_key", "")).strip()
@@ -3610,12 +3665,9 @@ Retorne exclusivamente o objeto JSON válido, sem texto explicativo nem markdown
 
                 # Se não enviou lista específica, captura todos os que estão sem miniface
                 if not player_ids:
-                    # Varre os arquivos
+                    # Varre os arquivos da edição ativa
                     seen = set()
-                    for jpath in [
-                        os.path.join(os.environ.get("USERPROFILE", "C:\\Users\\Roberto"), "Desktop", "Imersao_Modo_Carreira", "DADOS_CARREIRA.json"),
-                        os.path.join(BASE_DIR, "DADOS_CARREIRA.json")
-                    ]:
+                    for jpath in game_config.get_sync_file_candidates("DADOS_CARREIRA.json", include_legacy_loose=False):
                         if os.path.exists(jpath):
                             try:
                                 with open(jpath, "r", encoding="utf-8", errors="ignore") as f:
@@ -3630,11 +3682,7 @@ Retorne exclusivamente o objeto JSON válido, sem texto explicativo nem markdown
                                 pass
                             break
 
-                    for ypath in [
-                        os.path.join(os.environ.get("USERPROFILE", "C:\\Users\\Roberto"), "Desktop", "BASE_JOVENS_EXTRAIDA.json"),
-                        os.path.join(os.environ.get("USERPROFILE", "C:\\Users\\Roberto"), "Desktop", "Imersao_Modo_Carreira", "BASE_JOVENS_EXTRAIDA.json"),
-                        os.path.join(BASE_DIR, "BASE_JOVENS_EXTRAIDA.json")
-                    ]:
+                    for ypath in game_config.get_sync_file_candidates("BASE_JOVENS_EXTRAIDA.json", include_legacy_loose=False):
                         if os.path.exists(ypath):
                             try:
                                 with open(ypath, "r", encoding="utf-8", errors="ignore") as f:
@@ -3687,16 +3735,16 @@ else
 end
 '''
                 saved_locations = []
-                # Salvar na pasta do Live Editor se existir
-                le_lua_folder = r"C:\FC 26 Live Editor\lua"
-                if os.path.exists(le_lua_folder):
-                    le_path = os.path.join(le_lua_folder, "capturar_minifaces.lua")
-                    try:
-                        with open(le_path, "w", encoding="utf-8") as f:
-                            f.write(lua_code)
-                        saved_locations.append(le_path)
-                    except Exception:
-                        pass
+                # Salvar nas pastas do Live Editor da edição ativa se existirem
+                for le_lua_folder in game_config.get_live_editor_lua_dirs():
+                    if os.path.exists(le_lua_folder):
+                        le_path = os.path.join(le_lua_folder, "capturar_minifaces.lua")
+                        try:
+                            with open(le_path, "w", encoding="utf-8") as f:
+                                f.write(lua_code)
+                            saved_locations.append(le_path)
+                        except Exception:
+                            pass
 
                 # Salvar no workspace
                 ws_path = os.path.join(BASE_DIR, "CAPTURAR_MINIFACES.lua")
@@ -3781,10 +3829,10 @@ class CareerVaultServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 if __name__ == "__main__":
     print(f"==================================================")
-    print(f"🏆 IMERSÃO MODO CARREIRA - EA FC - SERVIDOR INICIADO")
+    print(f"🏆 IMERSÃO MODO CARREIRA - {game_config.get_game_label()} ({game_config.get_patch_label()}) - SERVIDOR INICIADO")
     print(f"📁 Banco de Dados FC Mania: {fcm_resolver.find_fcm_db()}")
-    print(f"📁 Minifaces (Heads): {REPO_HEADS_DIR}")
-    print(f"📁 Escudos (Crests): {REPO_CREST_DIR}")
+    print(f"📁 Pasta de Sincronização: Desktop\\{game_config.get_sync_folder_name()}")
+    print(f"🌐 Fonte Online de Imagens: {game_config.get_environment_summary()['patchfcm_source']}")
     print(f"👉 Acesse no Navegador: http://localhost:{PORT}")
     print(f"==================================================")
     

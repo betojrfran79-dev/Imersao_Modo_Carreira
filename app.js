@@ -75,6 +75,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initSetupWizard();
 
   // Carregar dados iniciais de todas as abas
+  loadAppEnvironment();
   loadDashboardData();
   loadManagerData();
   loadSeasonsList();
@@ -97,6 +98,31 @@ function initLucideIcons() {
   if (window.lucide) {
     lucide.createIcons();
   }
+}
+
+async function loadAppEnvironment() {
+  try {
+    const res = await fetch(`${API_BASE}/environment?_t=${Date.now()}`);
+    if (!res.ok) return;
+    const env = await res.json();
+    window.__APP_ENV__ = env;
+    const is27 = env.edition === "fc27";
+    const badge = document.querySelector(".brand-badge");
+    if (badge) {
+      badge.textContent = is27 ? "FC 27" : "FC 26";
+      if (is27) {
+        badge.style.background = "linear-gradient(135deg, #10b981, #0ea5e9)";
+        badge.style.color = "#04131a";
+        badge.style.boxShadow = "0 0 14px rgba(16, 185, 129, 0.45)";
+      }
+      badge.title = `${env.game_label} • ${env.patch_label} • Pasta: ${env.sync_folder}`;
+    }
+    const brandSub = document.querySelector(".brand-sub");
+    if (brandSub && is27) {
+      brandSub.textContent = `${env.game_label} • ${env.patch_label} • AMBIENTE DEDICADO`;
+    }
+    document.title = `Imersão Modo Carreira - ${env.game_label}`;
+  } catch (e) {}
 }
 
 function formatCurrency(val) {
@@ -515,7 +541,7 @@ function populateStandingsCompDropdown() {
     ...Object.keys(knockouts)
   ]);
 
-  const userTeamName = (cachedDashboardData?.save?.current_team_name || "Madureira").toLowerCase();
+  const userTeamName = (cachedDashboardData?.save?.current_team_name || "").toLowerCase();
   
   const sortedNames = Array.from(allCompNames).filter(name => {
     if (!name || name.startsWith("Liga #") || name.startsWith("Competi") || name.toLowerCase() === "null") {
@@ -621,11 +647,13 @@ function renderSelectedCompetitionStandings() {
     }
   }
 
+  const compRule = (currentStandingsData.competition_rules || {})[compName] || null;
   const isBrasileirao = compName.toLowerCase().includes("brasileir") && compName.toLowerCase().includes("série a");
   const isLibertadores = compName.toLowerCase().includes("libertadores") || compName.toLowerCase().includes("conmebol");
   const isCopaDoBrasil = compName.toLowerCase().includes("copa do brasil");
   const isCariocao = compName.toLowerCase().includes("carioc");
   const isSupercopa = compName.toLowerCase().includes("supercopa");
+  const hideTableForComp = compRule ? Boolean(compRule.hide_table) : (isCopaDoBrasil || isSupercopa);
 
   // Atualizar Hero Banner
   const heroTitle = document.getElementById("standingsHeroTitle");
@@ -636,14 +664,14 @@ function renderSelectedCompetitionStandings() {
 
   const heroDesc = document.getElementById("standingsHeroDesc");
   if (heroDesc) {
-    if (isBrasileirao) {
+    if (compRule && compRule.hero_desc) {
+      heroDesc.textContent = compRule.hero_desc;
+    } else if (isBrasileirao) {
       heroDesc.textContent = "Campeonato Brasileiro • Disputa em pontos corridos por título, vagas na Copa Libertadores, Sul-Americana e permanência na elite.";
     } else if (isLibertadores) {
       heroDesc.textContent = "CONMEBOL Libertadores • Fase de grupos (4 clubes por chave) e fases eliminatórias de mata-mata (jogos de ida e volta) até a Glória Eterna.";
     } else if (isCopaDoBrasil) {
-      heroDesc.textContent = "Copa do Brasil • Torneio nacional eliminatório mais democrático do país disputado em jogos de ida e volta.";
-    } else if (isCariocao) {
-      heroDesc.textContent = "Campeonato Estadual • Fase de grupos e fases eliminatórias de mata-mata pelo troféu estadual.";
+      heroDesc.textContent = "Copa do Brasil • Torneio nacional eliminatório disputado em jogo único nas fases iniciais e ida e volta nas fases finais.";
     } else if (isSupercopa) {
       heroDesc.textContent = "Supercopa do Brasil • Duelo decisivo dos campeões nacionais valendo a supertaça em jogo único.";
     } else {
@@ -704,18 +732,18 @@ function renderSelectedCompetitionStandings() {
   const tableTitleEl = document.getElementById("standingsTableTitle");
 
   if (tableTitleEl) {
-    if (isLibertadores) {
-      tableTitleEl.innerHTML = '<i data-lucide="shield" style="width: 16px; height: 16px; color: #38bdf8;"></i> Fase de Grupos (Grupo C) • 4 Clubes • 6 Rodadas';
+    if (compRule && compRule.table_title) {
+      tableTitleEl.innerHTML = `<i data-lucide="table" style="width: 16px; height: 16px; color: #fbbf24;"></i> ${escapeHtml(compRule.table_title)}`;
+    } else if (isLibertadores) {
+      tableTitleEl.innerHTML = '<i data-lucide="shield" style="width: 16px; height: 16px; color: #38bdf8;"></i> Fase de Grupos • 4 Clubes • 6 Rodadas';
     } else if (isBrasileirao) {
       tableTitleEl.innerHTML = '<i data-lucide="table" style="width: 16px; height: 16px; color: #fbbf24;"></i> Tabela de Pontos Corridos • 20 Clubes • 38 Rodadas';
-    } else if (isCariocao) {
-      tableTitleEl.innerHTML = '<i data-lucide="trophy" style="width: 16px; height: 16px; color: #f59e0b;"></i> Campeonato Estadual • Fase de Grupos';
     } else {
       tableTitleEl.innerHTML = `<i data-lucide="table" style="width: 16px; height: 16px;"></i> ${escapeHtml(compName)}`;
     }
   }
 
-  if (rows.length > 0 && !isCopaDoBrasil && !isSupercopa) {
+  if (rows.length > 0 && !hideTableForComp) {
     if (tableCard && (!hasBothStages || currentStandingsViewMode !== 'knockout')) {
       tableCard.style.display = "block";
     }
@@ -734,7 +762,13 @@ function renderSelectedCompetitionStandings() {
 
         let zoneClass = "zone-normal";
         let zoneLabel = "";
-        if (isBrasileirao) {
+        if (compRule && Array.isArray(compRule.zones) && compRule.zones.length > 0) {
+          const matchedZ = compRule.zones.find(z => r.position >= z.min && r.position <= z.max);
+          if (matchedZ) {
+            zoneClass = matchedZ.class || "zone-normal";
+            zoneLabel = matchedZ.label || "";
+          }
+        } else if (isBrasileirao) {
           if (r.position <= 4) {
             zoneClass = "zone-g4";
             zoneLabel = "Fase de Grupos Libertadores";
@@ -747,28 +781,6 @@ function renderSelectedCompetitionStandings() {
           } else if (r.position >= 17) {
             zoneClass = "zone-z4";
             zoneLabel = "Zona de Rebaixamento";
-          }
-        } else if (isLibertadores) {
-          if (r.position <= 2) {
-            zoneClass = "zone-g4";
-            zoneLabel = "Classificado às Oitavas de Final (Mata-Mata)";
-          } else if (r.position === 3) {
-            zoneClass = "zone-sula";
-            zoneLabel = "Vaga Playoff Copa Sul-Americana";
-          } else {
-            zoneClass = "zone-z4";
-            zoneLabel = "Eliminado da Competição";
-          }
-        } else if (isCariocao) {
-          if (r.position <= 4) {
-            zoneClass = "zone-g4";
-            zoneLabel = "Semifinais do Cariocão";
-          } else if (r.position <= 8) {
-            zoneClass = "zone-sula";
-            zoneLabel = "Taça Rio";
-          } else if (r.position >= totalTeams) {
-            zoneClass = "zone-z4";
-            zoneLabel = "Rebaixamento";
           }
         } else {
           if (r.position <= 2) zoneClass = "zone-g4";
@@ -816,31 +828,14 @@ function renderSelectedCompetitionStandings() {
       }).join('');
     }
 
-    // Renderizar Legenda Dinâmica
+    // Renderizar Legenda Dinâmica (via motor oficial de regras competition_rules.py)
     const legendBar = document.getElementById("standingsLegendBar");
     if (legendBar) {
-      if (isLibertadores) {
+      if (compRule && Array.isArray(compRule.zones) && compRule.zones.length > 0) {
         legendBar.style.display = "flex";
-        legendBar.innerHTML = `
-          <span class="legend-zone-item"><span class="zone-pill g4"></span> 1º e 2º (Classificados às Oitavas de Final)</span>
-          <span class="legend-zone-item"><span class="zone-pill sula"></span> 3º (Vaga Copa Sul-Americana)</span>
-          <span class="legend-zone-item"><span class="zone-pill z4"></span> 4º (Eliminado)</span>
-        `;
-      } else if (isBrasileirao) {
-        legendBar.style.display = "flex";
-        legendBar.innerHTML = `
-          <span class="legend-zone-item"><span class="zone-pill g4"></span> G-4 (Fase de Grupos)</span>
-          <span class="legend-zone-item"><span class="zone-pill g6"></span> G-6 (Qualificatória)</span>
-          <span class="legend-zone-item"><span class="zone-pill sula"></span> Sul-Americana (7º ao 12º)</span>
-          <span class="legend-zone-item"><span class="zone-pill z4"></span> Zona de Rebaixamento (Z-4)</span>
-        `;
-      } else if (isCariocao) {
-        legendBar.style.display = "flex";
-        legendBar.innerHTML = `
-          <span class="legend-zone-item"><span class="zone-pill g4"></span> 1º ao 4º (Semifinais Cariocão)</span>
-          <span class="legend-zone-item"><span class="zone-pill sula"></span> 5º ao 8º (Taça Rio)</span>
-          <span class="legend-zone-item"><span class="zone-pill z4"></span> 12º (Rebaixamento)</span>
-        `;
+        legendBar.innerHTML = compRule.zones.map(z =>
+          `<span class="legend-zone-item"><span class="zone-pill ${z.pill || 'g4'}"></span> ${escapeHtml(z.label)}</span>`
+        ).join("");
       } else {
         legendBar.style.display = "none";
       }
@@ -1510,8 +1505,8 @@ async function loadSeasonDetails(seasonYear) {
 function isUserClubMatch(m) {
   if (!m) return false;
   if (Number(m.is_user_match) === 1) return true;
-  const userTid = Number(cachedDashboardData?.save?.current_team_id || 112810);
-  const userClub = (cachedDashboardData?.save?.current_team_name || "madureira").toLowerCase().trim();
+  const userTid = Number(cachedDashboardData?.save?.current_team_id || 0);
+  const userClub = (cachedDashboardData?.save?.current_team_name || "").toLowerCase().trim();
   const hId = Number(m.id_time_mandante || m.mandante_id || m.home_team_id || 0);
   const aId = Number(m.id_time_visitante || m.visitante_id || m.away_team_id || 0);
   if (userTid > 0 && (hId === userTid || aId === userTid)) return true;
@@ -6565,7 +6560,19 @@ function renderDashboardNextMatch(proximosJogos) {
   if (validProximos && validProximos.length > 0) {
     const nm = validProximos[0];
 
-    if (compTag) compTag.textContent = nm.competicao || nm.competition_name || "Competição";
+    if (compTag) {
+      const compBase = nm.competicao || nm.competition_name || "Competição";
+      const stageBadge = nm.stage_badge || nm.stage_name || nm.fase_nome || "";
+      if (nm.is_final) {
+        compTag.innerHTML = `${escapeHtml(compBase)} <span style="margin-left:6px;padding:2px 8px;border-radius:999px;background:rgba(250,204,21,0.18);border:1px solid rgba(250,204,21,0.55);color:#fde047;font-weight:800;font-size:0.72rem;letter-spacing:0.02em;">${escapeHtml(stageBadge || '🏆 FINAL')}</span>`;
+      } else if (nm.is_knockout) {
+        compTag.innerHTML = `${escapeHtml(compBase)} <span style="margin-left:6px;padding:2px 8px;border-radius:999px;background:rgba(249,115,22,0.18);border:1px solid rgba(249,115,22,0.55);color:#fdba74;font-weight:800;font-size:0.72rem;letter-spacing:0.02em;">${escapeHtml(stageBadge || '⚔️ MATA-MATA')}</span>`;
+      } else if (stageBadge) {
+        compTag.innerHTML = `${escapeHtml(compBase)} <span style="margin-left:6px;padding:2px 7px;border-radius:999px;background:rgba(148,163,184,0.14);border:1px solid rgba(148,163,184,0.3);color:#cbd5e1;font-weight:600;font-size:0.7rem;">${escapeHtml(stageBadge)}</span>`;
+      } else {
+        compTag.textContent = compBase;
+      }
+    }
     
     // Badge de contagem regressiva
     if (countBadge) {
@@ -6639,7 +6646,7 @@ function renderDashboardNextMatch(proximosJogos) {
       countBadge.textContent = "Temporada Encerrada";
       countBadge.className = "badge-tag gold";
     }
-    const currentClub = cachedDashboardData?.save?.current_team_name || "Madureira";
+    const currentClub = cachedDashboardData?.save?.current_team_name || "Seu Clube";
     const currentCrest = cachedDashboardData?.team_crest || "/assets/default_crest.png";
 
     if (homeName) homeName.textContent = currentClub;
@@ -6723,7 +6730,7 @@ function renderCalendarMatchesGrid() {
 
   const proximos = cachedCalendarData.proximos_jogos || [];
   let concluidos = cachedCalendarData.partidas_concluidas || [];
-  const userClub = (cachedDashboardData?.save?.current_team_name || "Madureira").toLowerCase();
+  const userClub = (cachedDashboardData?.save?.current_team_name || "").toLowerCase();
 
   // Filtrar jogos concluídos conforme o escopo (Só Jogos do Meu Time vs Todos os Jogos dos Meus Campeonatos)
   if (currentCalendarTeamScope === "USER_ONLY") {
@@ -6777,7 +6784,7 @@ function renderCalendarMatchesGrid() {
     const aCrest = m.away_crest || (aId ? `/assets/crest/l${aId}.png` : '/assets/default_crest.png');
 
     const isUserMatch = isUserClubMatch(m);
-    const isUserHome = isUserMatch && ((m.mando === "CASA") || hName.toLowerCase().includes(userClub) || Number(hId) === Number(cachedDashboardData?.save?.current_team_id || 112810));
+    const isUserHome = isUserMatch && ((m.mando === "CASA") || (userClub && hName.toLowerCase().includes(userClub)) || (Number(cachedDashboardData?.save?.current_team_id || 0) > 0 && Number(hId) === Number(cachedDashboardData?.save?.current_team_id)));
     const isUserAway = isUserMatch && !isUserHome;
     const oppId = isUserHome ? aId : hId;
     const oppName = isUserHome ? aName : hName;
@@ -6825,7 +6832,10 @@ function renderCalendarMatchesGrid() {
               <span style="opacity: 0.5;">•</span>
               <span style="color: ${isUserHome ? '#10b981' : '#3b82f6'}; font-weight: 700;">${isUserHome ? 'CASA' : 'FORA'}</span>
             ` : ''}
-            ${m.fase_nome ? `<span style="opacity: 0.5;">•</span><span style="color: #cbd5e1;">${escapeHtml(m.fase_nome)}</span>` : ''}
+            ${(m.stage_badge || m.fase_nome) ? `
+              <span style="opacity: 0.5;">•</span>
+              <span style="${m.is_final ? 'color:#fde047;font-weight:800;background:rgba(250,204,21,0.14);border:1px solid rgba(250,204,21,0.45);padding:1px 7px;border-radius:999px;' : (m.is_knockout ? 'color:#fdba74;font-weight:700;background:rgba(249,115,22,0.14);border:1px solid rgba(249,115,22,0.45);padding:1px 7px;border-radius:999px;' : 'color:#cbd5e1;')}">${escapeHtml(m.stage_badge || m.fase_nome)}</span>
+            ` : ''}
           </div>
           ${isUserMatch ? `
             <button class="cal-h2h-btn" onclick="navigateToH2H(${oppId}, '${escapeJs(oppName)}')" title="Ver Raio-X contra ${escapeHtml(oppName)}">
@@ -8957,10 +8967,27 @@ function renderScoutPadDossier(data) {
   if (userCrest) userCrest.src = user.crest_url || "/assets/default_crest.png";
 
   const userClubName = document.getElementById("spUserClubName");
-  if (userClubName) userClubName.textContent = `${(user.team_name || "MADUREIRA").toUpperCase()} EC • SCOUT & DESEMPENHO`;
+  if (userClubName) userClubName.textContent = `${(user.team_name || "CLUBE ATIVO").toUpperCase()} • SCOUT & DESEMPENHO`;
+
+  const spManagerSub = document.getElementById("spManagerSubtitle");
+  if (spManagerSub) {
+    const mgrLbl = (user.manager_name || cachedDashboardData?.save?.manager_name || "TREINADOR").toUpperCase();
+    spManagerSub.textContent = `DOSSIÊ PRÉ-JOGO CONFIDENCIAL • COMISSÃO TÉCNICA DE ${mgrLbl}`;
+  }
+
+  const spWifiLabel = document.getElementById("spWifiLabel");
+  if (spWifiLabel) {
+    const ctLabel = user.ct_name || (user.team_name ? `CT do ${user.team_name}` : "CT do Clube");
+    spWifiLabel.innerHTML = `<i data-lucide="wifi"></i> ${escapeHtml(ctLabel)} (5G)`;
+  }
+
+  const spH2hWinsLabel = document.getElementById("spH2hWinsLabel");
+  if (spH2hWinsLabel) {
+    spH2hWinsLabel.textContent = `Vitórias do ${user.team_name || "Clube"}`;
+  }
 
   const compStage = document.getElementById("spCompStage");
-  const actYear = match.date ? (match.date.split('/')[2] || "2030") : "2030";
+  const actYear = match.date ? (match.date.split('/')[2] || currentSeasonYear || "") : (currentSeasonYear || "");
   if (compStage) compStage.textContent = `${match.competition || "Campeonato"} ${actYear} • ${match.stage || "Decisão"}`;
 
   const spHeaderTitle = document.getElementById("spHeaderSeasonTitle");
@@ -9019,7 +9046,9 @@ function renderScoutPadDossier(data) {
   if (metricStatus) metricStatus.textContent = match.metric_status || (match.is_knockout ? "Mata-Mata" : "Campeonato Nacional");
 
   const metricVenue = document.getElementById("spMetricVenue");
-  if (metricVenue) metricVenue.textContent = isHome ? "Conselheiro Galvão" : (opp.team_name ? `Estádio do ${opp.team_name}` : "Fora");
+  if (metricVenue) {
+    metricVenue.textContent = match.venue_short || (isHome ? (user.stadium_short || `Estádio do ${user.team_name || "Clube"}`) : (opp.team_name ? `Estádio do ${opp.team_name}` : "Fora"));
+  }
 
   const metricVenueRecord = document.getElementById("spMetricVenueRecord");
   if (metricVenueRecord) {
@@ -9027,15 +9056,15 @@ function renderScoutPadDossier(data) {
   }
 
   const metricLabelAdv = document.getElementById("spMetricLabelAdv");
-  if (metricLabelAdv) metricLabelAdv.textContent = match.is_knockout ? "Vantagem Agregada" : "Objetivo da Partida";
+  if (metricLabelAdv) metricLabelAdv.textContent = match.metric_label_adv || (match.is_knockout ? "Cenário do Mata-Mata" : "Objetivo da Partida");
 
   const legendHome = document.getElementById("spLegendHome");
-  if (legendHome) legendHome.textContent = user.team_name || "Madureira";
+  if (legendHome) legendHome.textContent = user.team_name || "Seu Clube";
   const legendAway = document.getElementById("spLegendAway");
   if (legendAway) legendAway.textContent = opp.team_name || "Adversário";
 
   const formHomeName = document.getElementById("spFormHomeName");
-  if (formHomeName) formHomeName.textContent = user.team_name || "Madureira";
+  if (formHomeName) formHomeName.textContent = user.team_name || "Seu Clube";
   const formHomeCrest = document.getElementById("spFormHomeCrest");
   if (formHomeCrest) formHomeCrest.src = user.crest_url || "/assets/default_crest.png";
 
@@ -10190,7 +10219,8 @@ function setBoardroomChoices(choicesArray) {
       ${c.tag ? `<span class="tag-action">${escapeHtml(c.tag)}</span>` : ""}
     `;
     btn.onclick = () => {
-      addDialogueBubble("manager", "Beto Junior (Treinador)", `"${escapeHtml(c.text)}"`, "/uploads/manager_carreira_ativa.png");
+      const mgrTitle = `${cachedDashboardData?.save?.manager_name || "Treinador"} (Treinador)`;
+      addDialogueBubble("manager", mgrTitle, `"${escapeHtml(c.text)}"`, "/uploads/manager_carreira_ativa.png");
       list.innerHTML = `<span style="font-size: 0.8rem; color: #94a3b8; font-style: italic;">Aguardando deliberação da Diretoria...</span>`;
       c.action();
     };

@@ -133,8 +133,8 @@ window.resolveCurrentCareerMeta = async function() {
     } catch (e) {}
   }
 
-  clubName = clubName || "Madureira";
-  managerName = managerName || "Beto Junior";
+  clubName = clubName || "Meu Clube";
+  managerName = managerName || "Treinador";
   seasonYear = seasonYear || "2026";
 
   const badgeClub = document.getElementById("studioClubNameBadge");
@@ -991,7 +991,7 @@ async function savePostToCareerVault(postData) {
 
     const payload = {
       save_id: saveId,
-      season_year: postData.season_year || "2027",
+      season_year: postData.season_year || window.cachedDashboardData?.active_season || "2026",
       post_type: "tweet_and_news",
       author_name: postData.author_name,
       author_handle: postData.author_handle,
@@ -1035,8 +1035,8 @@ async function savePostToCareerVault(postData) {
 
 // Gerador de respostas autênticas garantidas (mínimo de 3 comentários para o post do X)
 function generateFallbackCommentsForPost(postData) {
-  const clubName = postData?.club_name || window.cachedDashboardData?.save?.current_team_name || "Madureira";
-  const managerName = postData?.manager_name || window.cachedDashboardData?.save?.manager_name || "Beto Junior";
+  const clubName = postData?.club_name || window.cachedDashboardData?.save?.current_team_name || "Meu Clube";
+  const managerName = postData?.manager_name || window.cachedDashboardData?.save?.manager_name || "Treinador";
   
   const pool = [
     {
@@ -1277,7 +1277,7 @@ function buildNewsSideWidgetHtml(news, clubName) {
   const top4 = standings.slice(0, 4);
   const standingsRowsHtml = top4.length > 0 ? top4.map((s, idx) => {
     const posNum = parseInt(s.position || s.pos || (idx + 1), 10) || (idx + 1);
-    const isMe = (s.team_name || "").toLowerCase() === (clubName || "").toLowerCase() || (s.team_name || "").toLowerCase().includes("madureira");
+    const isMe = (s.team_name || "").toLowerCase() === (clubName || "").toLowerCase();
     const pointsNum = (s.points !== undefined && s.points !== null) ? s.points : 0;
     const playedNum = s.played || s.matches_played || 0;
     const teamNameStr = s.team_name || s.name || "Clube";
@@ -1324,7 +1324,7 @@ function buildNewsSideWidgetHtml(news, clubName) {
           </div>
         </div>
         <div style="font-size: 0.7rem; color: #94a3b8; text-align: center;">
-          ${isHome ? '🏟️ Mandante: Estádio Aniceto Moscoso' : '✈️ Visitante: Duelo fora de casa'}
+          ${isHome ? '🏟️ Mandante: Em casa com a torcida' : '✈️ Visitante: Duelo fora de casa'}
         </div>
       </div>
     `;
@@ -1371,7 +1371,7 @@ function buildNewsSideWidgetHtml(news, clubName) {
       <!-- Rodapé / Assinatura da Sala de Imprensa -->
       <div style="margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.08); display: flex; align-items: center; justify-content: space-between;">
         <span style="font-size: 0.65rem; font-weight: 700; color: rgba(255,255,255,0.6); text-transform: uppercase; letter-spacing: 0.05em;">SIGA LA PELOTA NEWS</span>
-        <span style="font-size: 0.65rem; font-family: monospace; color: #facc15;">EA FC 26</span>
+        <span style="font-size: 0.65rem; font-family: monospace; color: #facc15;">${(window.__APP_ENV__ && window.__APP_ENV__.game_label) || "EA FC 26"}</span>
       </div>
     </div>
   `;
@@ -1386,6 +1386,9 @@ function renderNewspaperCard(news, mediaUrl, mediaType, videoStart, videoEnd, cl
 
   const dateStr = new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' });
   const journalist = news.journalist || "Redação Siga La Pelota";
+  const activeSeason = String(news.season_year || window.cachedDashboardData?.active_season || "2026");
+  const managerName = news.manager_name || window.cachedDashboardData?.save?.manager_name || "Treinador";
+  clubName = clubName || news.club_name || window.cachedDashboardData?.save?.current_team_name || "Meu Clube";
 
   let cleanMediaUrl = mediaUrl || '';
   if (!cleanMediaUrl && window.SocialStudioState?.latestMedia?.url) {
@@ -1396,7 +1399,7 @@ function renderNewspaperCard(news, mediaUrl, mediaType, videoStart, videoEnd, cl
   }
 
   let mediaWideHtml = '';
-  const captionText = news.caption || `${clubName} em campo • Melhores momentos • Temporada 2030`;
+  const captionText = news.caption || `${clubName} em campo • Melhores momentos • Temporada ${activeSeason}`;
 
   if (cleanMediaUrl) {
     if (mediaType === 'video') {
@@ -1503,7 +1506,7 @@ function renderNewspaperCard(news, mediaUrl, mediaType, videoStart, videoEnd, cl
         
         <!-- Chapéu / Categoria -->
         <div style="font-size: 0.8rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; color: #c4170c; margin-bottom: 8px;">
-          ${(news.competition || window.SocialStudioState?.lastMatchCompetition || 'COPA DO BRASIL 2030').toUpperCase()}
+          ${(news.competition || window.SocialStudioState?.lastMatchCompetition || `TEMPORADA ${activeSeason}`).toUpperCase()}
         </div>
 
         <!-- Manchete Principal (Editável) -->
@@ -1521,7 +1524,7 @@ function renderNewspaperCard(news, mediaUrl, mediaType, videoStart, videoEnd, cl
           <div style="display: flex; align-items: center; gap: 12px;">
             <img src="/assets/avatars/sigalapelotanews.png" style="width: 36px; height: 36px; border-radius: 50%; object-fit: cover; border: 1px solid #cbd5e1;" onerror="this.src='/assets/avatars/AndreRizek.jpg'" />
             <div>
-              <div>Por <strong class="editable-field" contenteditable="true" id="editableNewsJournalist" style="color: #0f172a; padding: 1px 4px;" title="Clique para editar o jornalista">${journalist}</strong> — Rio de Janeiro</div>
+              <div>Por <strong class="editable-field" contenteditable="true" id="editableNewsJournalist" style="color: #0f172a; padding: 1px 4px;" title="Clique para editar o jornalista">${journalist}</strong> — Redação Esportiva</div>
               <div style="font-size: 0.74rem; color: #94a3b8;">${dateStr} • Atualizado há 15 minutos</div>
             </div>
           </div>
@@ -1539,7 +1542,7 @@ function renderNewspaperCard(news, mediaUrl, mediaType, videoStart, videoEnd, cl
           <!-- Coluna Esquerda: Lead da Matéria -->
           <div style="font-size: 1.05rem; line-height: 1.75; color: #1e293b; display: flex; flex-direction: column; justify-content: center;">
             <p class="editable-field" contenteditable="true" id="editableNewsLead" style="font-size: 1.14rem; font-weight: 500; color: #0f172a; margin: 0; line-height: 1.7; padding: 2px 4px;" title="Clique para editar parágrafo">
-              ${news.lead || (news.body ? news.body.split('\n')[0] : `O <strong>${clubName}</strong> de Beto Junior mantém ritmo forte na temporada e consolida sua estratégia rumo aos grandes objetivos da competição.`)}
+              ${news.lead || (news.body ? news.body.split('\n')[0] : `O <strong>${clubName}</strong> de ${managerName} mantém ritmo forte na temporada ${activeSeason} e consolida sua estratégia rumo aos grandes objetivos da competição.`)}
             </p>
           </div>
 
@@ -1553,16 +1556,16 @@ function renderNewspaperCard(news, mediaUrl, mediaType, videoStart, videoEnd, cl
           
           <!-- Parágrafo de Apuração / Bastidores Siga La Pelota -->
           <p class="editable-field" contenteditable="true" id="editableNewsP1" style="margin: 0 0 20px 0; padding: 2px 4px;" title="Clique para editar parágrafo">
-            ${news.analysis_paragraph_1 || `O <strong>Siga La Pelota</strong> apurou que a comissão técnica de Beto Junior já traçou o planejamento estratégico para a sequência da temporada, priorizando a consistência física e o entrosamento do elenco titular.`}
+            ${news.analysis_paragraph_1 || `O <strong>Siga La Pelota</strong> apurou que a comissão técnica de ${managerName} já traçou o planejamento estratégico para a sequência da temporada ${activeSeason}, priorizando a consistência física e o entrosamento do elenco titular.`}
           </p>
 
-          <!-- Box de Aspas / Declaração de Beto Junior -->
+          <!-- Box de Aspas / Declaração do Treinador -->
           <div style="border-left: 4px solid #c4170c; padding: 14px 22px; background: #f8fafc; margin: 26px 0; border-radius: 0 8px 8px 0; box-shadow: 0 2px 8px rgba(0,0,0,0.04);">
             <div class="editable-field" contenteditable="true" id="editableNewsQuote" style="font-style: italic; color: #0f172a; font-weight: 500; font-size: 1.08rem; line-height: 1.55; padding: 2px 4px;" title="Clique para editar as aspas">
-              "${news.quote || 'Estamos trabalhando forte com pés no chão para manter o Madureira competindo no mais alto nível a cada rodada.'}"
+              "${news.quote || `Estamos trabalhando forte com pés no chão para manter o ${clubName} competindo no mais alto nível a cada rodada.`}"
             </div>
             <div style="font-size: 0.8rem; color: #64748b; margin-top: 8px; font-weight: 700; text-transform: uppercase;">
-              — Beto Junior, técnico do ${clubName}
+              — ${managerName}, técnico do ${clubName}
             </div>
           </div>
 
@@ -1578,7 +1581,7 @@ function renderNewspaperCard(news, mediaUrl, mediaType, videoStart, videoEnd, cl
               <span>Cenário da Temporada & Dados do Save</span>
             </div>
             <div class="editable-field" contenteditable="true" id="editableNewsSidebar" style="font-size: 0.92rem; color: #334155; line-height: 1.6; padding: 2px 4px;" title="Clique para editar o resumo da temporada">
-              ${news.sidebar_info || `O ${clubName} de Beto Junior mantém alta regularidade na temporada 2030, figurando entre os principais competidores do futebol nacional.`}
+              ${news.sidebar_info || `O ${clubName} de ${managerName} mantém alta regularidade na temporada ${activeSeason}, figurando entre os principais competidores do campeonato.`}
             </div>
           </div>
 
@@ -1586,8 +1589,8 @@ function renderNewspaperCard(news, mediaUrl, mediaType, videoStart, videoEnd, cl
 
         <!-- Rodapé Editorial -->
         <div style="margin-top: 32px; padding-top: 16px; border-top: 1px solid #e2e8f0; display: flex; align-items: center; justify-content: space-between; font-size: 0.75rem; color: #94a3b8;">
-          <span>© 2026-2030 Portal Siga La Pelota • Central de Cobertura Esportiva</span>
-          <span>Carreira Ativa: Beto Junior • Madureira</span>
+          <span>© ${activeSeason} Portal Siga La Pelota • Central de Cobertura Esportiva</span>
+          <span>Carreira Ativa: ${managerName} • ${clubName}</span>
         </div>
 
       </div>
@@ -1800,8 +1803,8 @@ window.viewSavedPostDetail = function(postId, isSilent = false, switchTab = true
   if (!Array.isArray(comments) || comments.length < 3) {
     comments = generateFallbackCommentsForPost({
       ...post,
-      club_name: window.cachedDashboardData?.save?.current_team_name || "Madureira",
-      manager_name: window.cachedDashboardData?.save?.manager_name || "Beto Junior"
+      club_name: window.cachedDashboardData?.save?.current_team_name || "Meu Clube",
+      manager_name: window.cachedDashboardData?.save?.manager_name || "Treinador"
     });
     post.comments = comments;
   }
@@ -1818,7 +1821,7 @@ window.viewSavedPostDetail = function(postId, isSilent = false, switchTab = true
     newspaper: post.newspaper_data
   };
 
-  const clubName = window.cachedDashboardData?.save?.current_team_name || "Madureira";
+  const clubName = window.cachedDashboardData?.save?.current_team_name || "Meu Clube";
   const clubCrest = window.cachedDashboardData?.team_crest || null;
 
   let activeMediaUrl = post.media_url || '';
@@ -2162,9 +2165,9 @@ window.initSportsAiChat = function() {
   const mgrBadge = document.getElementById("studioManagerNameBadge");
   const seasonBadge = document.getElementById("studioSeasonBadge");
   
-  const currentClub = window.cachedDashboardData?.save?.current_team_name || "Madureira";
-  const currentMgr = window.cachedDashboardData?.save?.manager_name || "Beto Junior";
-  const currentSeason = window.cachedDashboardData?.active_season || "2030";
+  const currentClub = window.cachedDashboardData?.save?.current_team_name || "Meu Clube";
+  const currentMgr = window.cachedDashboardData?.save?.manager_name || "Treinador";
+  const currentSeason = window.cachedDashboardData?.active_season || "2026";
 
   if (clubBadge) clubBadge.textContent = currentClub;
   if (mgrBadge) mgrBadge.textContent = currentMgr;
@@ -2178,7 +2181,7 @@ window.initSportsAiChat = function() {
         role: "assistant",
         sender: journalist,
         avatar: getJournalistAvatar(journalist),
-        content: `Fala, ${currentMgr}! Sou ${journalist}. Estou acompanhando de perto o ${currentClub} nesta temporada ${currentSeason}, com a grande campanha na Libertadores (goleada de 4x0 no Inter e classificação para as Quartas contra o Racing) e na Copa do Brasil (5x2 no Criciúma). O que você gostaria que eu redija para a capa do jornal ou repercussão hoje?`,
+        content: `Fala, ${currentMgr}! Sou ${journalist}. Estou acompanhando de perto o ${currentClub} nesta temporada ${currentSeason}, conectado aos dados reais de elenco, tabela e calendário do seu save. O que você gostaria que eu redija para a capa do jornal ou repercussão hoje?`,
         article: null
       }
     ];
@@ -2192,8 +2195,8 @@ window.renderSportsChatMessages = function() {
   const container = document.getElementById("sportsChatMessagesContainer");
   if (!container) return;
 
-  const mgrAvatar = window.cachedDashboardData?.manager_avatar || "/assets/avatars/beto_junior.png";
-  const currentMgr = window.cachedDashboardData?.save?.manager_name || "Beto Junior";
+  const mgrAvatar = window.cachedDashboardData?.manager_avatar || "/assets/avatars/AndreRizek.jpg";
+  const currentMgr = window.cachedDashboardData?.save?.manager_name || "Treinador";
 
   let html = "";
   window.SportsAiChatState.messages.forEach((msg, idx) => {
@@ -2296,8 +2299,8 @@ window.sendSportsChatMessage = async function() {
   if (!text || window.SportsAiChatState.isLoading) return;
 
   const journalist = window.SportsAiChatState.activeJournalist || "André Rizek";
-  const currentClub = window.cachedDashboardData?.save?.current_team_name || "Madureira";
-  const currentMgr = window.cachedDashboardData?.save?.manager_name || "Beto Junior";
+  const currentClub = window.cachedDashboardData?.save?.current_team_name || "Meu Clube";
+  const currentMgr = window.cachedDashboardData?.save?.manager_name || "Treinador";
   const saveId = window.currentSaveId || "carreira_ativa";
 
   // Adiciona a mensagem do usuário ao histórico local
@@ -2398,8 +2401,8 @@ window.handleSportsChatJournalistChange = function() {
   const newJournalist = select.value;
   window.SportsAiChatState.activeJournalist = newJournalist;
 
-  const currentMgr = window.cachedDashboardData?.save?.manager_name || "Beto Junior";
-  const currentClub = window.cachedDashboardData?.save?.current_team_name || "Madureira";
+  const currentMgr = window.cachedDashboardData?.save?.manager_name || "Treinador";
+  const currentClub = window.cachedDashboardData?.save?.current_team_name || "Meu Clube";
 
   window.SportsAiChatState.messages.push({
     role: "assistant",
@@ -2530,8 +2533,8 @@ window.publishChatArticleToNewspaper = async function(msgIndex) {
     newspaper: newsData
   };
 
-  const clubName = window.cachedDashboardData?.save?.current_team_name || "Madureira";
-  const clubCrest = window.cachedDashboardData?.team_crest || "/assets/crests/madureira.png";
+  const clubName = window.cachedDashboardData?.save?.current_team_name || "Meu Clube";
+  const clubCrest = window.cachedDashboardData?.team_crest || "/assets/default_crest.png";
   
   // Obter mídia anexada se houver
   const media = window.SocialStudioState.latestMedia;

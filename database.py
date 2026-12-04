@@ -652,14 +652,8 @@ def purge_all_mock_data(save_id=None):
     init_db()
 
     # 3. Arquivar e remover arquivos de sincronização antigos nas mesmas pastas monitoradas pelo auto-import
+    import game_config
     uprof = os.environ.get("USERPROFILE", "C:\\Users\\Roberto")
-    search_roots = [
-        BASE_DIR,
-        os.path.join(uprof, "Desktop"),
-        os.path.join(uprof, "OneDrive", "Desktop"),
-        os.path.join(uprof, "OneDrive", "Área de Trabalho"),
-        os.path.join(uprof, "Área de Trabalho"),
-    ]
     sync_dirs = []
     seen_dirs = set()
     def _add_dir(p):
@@ -669,21 +663,40 @@ def purge_all_mock_data(save_id=None):
                 seen_dirs.add(np)
                 sync_dirs.append(p)
 
-    for root in search_roots:
-        _add_dir(root)
-        if not os.path.isdir(root):
-            continue
-        try:
-            for d in os.listdir(root):
-                full_d = os.path.join(root, d)
-                if os.path.isdir(full_d):
-                    d_lower = d.lower()
-                    if any(skip in d_lower for skip in ["backup", "antig", "arquivo", "old"]):
-                        continue
-                    if any(k in d_lower for k in ["imer", "modo", "carreira", "fc", "dado"]):
-                        _add_dir(full_d)
-        except Exception:
-            pass
+    if game_config.is_fc27():
+        # Isolamento estrito FC 27: NUNCA toca nas pastas do FC 26!
+        sync_folder = game_config.get_sync_folder_name()
+        for p in [
+            BASE_DIR,
+            os.path.join(uprof, "Desktop", sync_folder),
+            os.path.join(uprof, "OneDrive", "Desktop", sync_folder),
+            os.path.join(uprof, "OneDrive", "Área de Trabalho", sync_folder),
+            os.path.join(uprof, "Área de Trabalho", sync_folder),
+        ]:
+            _add_dir(p)
+    else:
+        search_roots = [
+            BASE_DIR,
+            os.path.join(uprof, "Desktop"),
+            os.path.join(uprof, "OneDrive", "Desktop"),
+            os.path.join(uprof, "OneDrive", "Área de Trabalho"),
+            os.path.join(uprof, "Área de Trabalho"),
+        ]
+        for root in search_roots:
+            _add_dir(root)
+            if not os.path.isdir(root):
+                continue
+            try:
+                for d in os.listdir(root):
+                    full_d = os.path.join(root, d)
+                    if os.path.isdir(full_d):
+                        d_lower = d.lower()
+                        if any(skip in d_lower for skip in ["backup", "antig", "arquivo", "old", "fc27", "_27"]):
+                            continue
+                        if any(k in d_lower for k in ["imer", "modo", "carreira", "fc", "dado"]):
+                            _add_dir(full_d)
+            except Exception:
+                pass
     stale_filenames = [
         "DADOS_CARREIRA.json",
         "IMERSAO_MODO_CARREIRA.json",
@@ -1656,7 +1669,7 @@ def sync_full_career(save_id, full_data, purge_previous=False):
         a_score = int(m.get("away_score", 0))
         comp = m.get("competition_name", "Campeonato")
         if not comp or comp.startswith("COBJ") or comp == "Campeonato Principal":
-            comp = full_data.get("league_name") or "Cariocão"
+            comp = full_data.get("league_name") or "Campeonato"
         u_id = int(m.get("user_team_id", team_id))
         motm_id = int(m.get("motm_player_id", 0))
         motm_name = m.get("motm_player_name", "")
@@ -1669,14 +1682,23 @@ def sync_full_career(save_id, full_data, purge_previous=False):
             continue
         comp = comp_norm
 
-        cur.execute("""
-        SELECT id, match_date FROM matches 
-        WHERE save_id = ? AND season_year = ? AND competition_name = ?
-          AND ((home_team_id = ? AND away_team_id = ?) 
-               OR (home_team_name = ? AND away_team_name = ?)
-               OR (home_team_name LIKE ? AND away_team_name LIKE ?))
-        ORDER BY id ASC LIMIT 1
-        """, (save_id, m_season, comp, h_id, a_id, h_name, a_name, f"%{h_name}%", f"%{a_name}%"))
+        if m_date and "/57" not in m_date:
+            cur.execute("""
+            SELECT id, match_date FROM matches 
+            WHERE save_id = ? AND season_year = ? AND competition_name = ?
+              AND (match_date = ? OR match_date IS NULL OR match_date = '' OR match_date LIKE '%/57%')
+              AND ((home_team_id = ? AND away_team_id = ?) 
+                   OR (home_team_name = ? AND away_team_name = ?))
+            ORDER BY id ASC LIMIT 1
+            """, (save_id, m_season, comp, m_date, h_id, a_id, h_name, a_name))
+        else:
+            cur.execute("""
+            SELECT id, match_date FROM matches 
+            WHERE save_id = ? AND season_year = ? AND competition_name = ?
+              AND ((home_team_id = ? AND away_team_id = ?) 
+                   OR (home_team_name = ? AND away_team_name = ?))
+            ORDER BY id ASC LIMIT 1
+            """, (save_id, m_season, comp, h_id, a_id, h_name, a_name))
         existing_m = cur.fetchone()
 
         if existing_m:
@@ -1840,8 +1862,32 @@ def sync_full_career(save_id, full_data, purge_previous=False):
 
     # 🌟 Detecção Automática de Pré-Contratos / Agentes Livres / Chegadas ao Elenco
     # Jogadores que ingressaram no clube do usuário com contrato assinado recente mas sem registro no buffer de compras da RAM
+    # REGRA CRÍTICA: Na 1ª temporada de qualquer carreira (sem temporada anterior no banco), o patch FCM grava
+    # a data de contrato do elenco inicial como 31/12/(ano-1) ou 01/01/ano. Nunca importar o elenco inicial como
+    # compra a custo zero — as contratações reais da 1ª temporada já chegam via full_data["transfers"].
+    cur.execute("""
+    SELECT 1 FROM seasons
+    WHERE save_id = ? AND CAST(season_year AS INTEGER) < CAST(? AS INTEGER)
+    LIMIT 1
+    """, (save_id, season_year))
+    has_prev_season = cur.fetchone() is not None
+    if not has_prev_season:
+        cur.execute("""
+        SELECT 1 FROM matches
+        WHERE save_id = ? AND CAST(season_year AS INTEGER) < CAST(? AS INTEGER)
+        LIMIT 1
+        """, (save_id, season_year))
+        has_prev_season = cur.fetchone() is not None
+    if not has_prev_season:
+        cur.execute("""
+        SELECT 1 FROM player_season_stats
+        WHERE save_id = ? AND CAST(season_year AS INTEGER) < CAST(? AS INTEGER)
+        LIMIT 1
+        """, (save_id, season_year))
+        has_prev_season = cur.fetchone() is not None
+
     player_contracts = full_data.get("player_contracts", {})
-    if isinstance(player_contracts, dict) and player_contracts:
+    if has_prev_season and isinstance(player_contracts, dict) and player_contracts:
         for p in full_data.get("players", []):
             p_tid = int(p.get("team_id") or 0)
             if p_tid != team_id:
@@ -1865,10 +1911,10 @@ def sync_full_career(save_id, full_data, purge_previous=False):
                 formatted_c_date = f"{c_day}/{c_month}/{c_year}"
             else:
                 formatted_c_date = f"01/01/{season_year}"
-                c_year = season_year
+                c_year = str(season_year)
 
-            # Se o contrato iniciou no ano da temporada atual
-            if c_year == season_year or (int(c_year) == int(season_year) - 1 and int(c_month or 1) >= 12):
+            # Apenas contratos iniciados estritamente no ano da temporada atual (nunca 31/12 do ano anterior do elenco inicial)
+            if str(c_year) == str(season_year):
                 # Verificar se o jogador já pertencia ao clube em temporadas anteriores (Renovação de Contrato)
                 cur.execute("""
                 SELECT id FROM player_season_stats
@@ -1945,6 +1991,14 @@ def sync_full_career(save_id, full_data, purge_previous=False):
 
         # Limpar tabela Cariocão (Taça Rio) se o time não disputou jogos nela
         cur.execute("DELETE FROM standings WHERE save_id = ? AND season_year = ? AND competition_name = 'Cariocão (Taça Rio)'", (save_id, season_year))
+
+        # Coletar tabelas de 1ª fase do usuário e todos os blocos de 2 clubes (para montar mata-matas de Estaduais/Copas automaticamente)
+        user_phase1_comps = {}
+        all_two_team_blocks = []
+        for _c in tabelas_classificacao:
+            _tab = _c.get("tabela") or _c.get("teams") or []
+            if len(_tab) == 2:
+                all_two_team_blocks.append((int(_c.get("comp_obj_id", 0)), str(_c.get("nome_completo") or _c.get("competicao") or _c.get("comp_name") or "").strip(), _tab))
 
         for c in tabelas_classificacao:
             tabela = c.get("tabela") or c.get("teams") or []
@@ -2113,6 +2167,15 @@ def sync_full_career(save_id, full_data, purge_previous=False):
             if not cname:
                 continue
 
+            # Registrar a tabela de 1ª fase para o construtor universal de mata-matas (Estaduais, Regionais, Série C/D)
+            if 4 <= total_teams <= 20:
+                user_phase1_comps[cname] = {
+                    "base_cid": cid,
+                    "team_ids": {int(r.get("team_id", 0)) for r in tabela if int(r.get("team_id", 0)) > 0},
+                    "total_teams": total_teams,
+                    "max_played": max((int(r.get("played") or r.get("jogos") or 0) for r in tabela), default=0),
+                }
+
             cur.execute("DELETE FROM standings WHERE save_id = ? AND season_year = ? AND competition_name = ?", (save_id, season_year, cname))
             for pos_idx, r in enumerate(tabela):
                 pos = int(r.get("position") or r.get("posicao") or (pos_idx + 1))
@@ -2148,6 +2211,180 @@ def sync_full_career(save_id, full_data, purge_previous=False):
                     is_user_team = excluded.is_user_team,
                     stage_order = excluded.stage_order
                 """, (save_id, season_year, cname, pos, t_id, t_name, played, wins, draws, losses, gf, ga, gd, pts, form, is_u, stage_order))
+
+        # =====================================================================
+        # CONSTRUTOR UNIVERSAL DE MATA-MATA (ESTADUAIS, REGIONAIS E SÉRIE C/D)
+        # Identifica automaticamente Quartas, Semifinais e Final a partir dos
+        # blocos de 2 clubes do jogo + partidas pós-1ª fase + próximos jogos.
+        # =====================================================================
+        upcoming_raw = full_data.get("upcoming_matches") or full_data.get("proximos_jogos") or []
+        for p1_comp, p1_meta in user_phase1_comps.items():
+            p1_low = p1_comp.lower()
+            # Série A/B são pontos corridos puros; Libertadores/Sul-Americana têm builder próprio
+            if any(skip in p1_low for skip in ("série a", "serie a", "série b", "serie b", "libertadores", "sul-americana", "sudamericana")):
+                continue
+            base_cid = p1_meta["base_cid"]
+            p1_tids = p1_meta["team_ids"]
+            p1_n = p1_meta["total_teams"]
+            if base_cid <= 0 or not p1_tids:
+                continue
+
+            # Buscar todos os blocos de 2 clubes pertencentes a essa competição (mesmos times e comp_obj_id logo após a 1ª fase)
+            matched_blocks = []
+            for b_cid, b_raw, b_tab in all_two_team_blocks:
+                if not (base_cid < b_cid <= base_cid + 30):
+                    continue
+                t1_id = int(b_tab[0].get("team_id", 0))
+                t2_id = int(b_tab[1].get("team_id", 0))
+                if t1_id > 0 and t2_id > 0 and t1_id in p1_tids and t2_id in p1_tids:
+                    matched_blocks.append((b_cid, b_tab))
+
+            if not matched_blocks:
+                continue
+
+            matched_blocks.sort(key=lambda x: x[0])
+
+            # Agrupar blocos por fase usando saltos de comp_obj_id (ex: [1804, 1805] = Semifinal; [1807] = Final)
+            clusters = []
+            for b_cid, b_tab in matched_blocks:
+                if not clusters or (b_cid - clusters[-1][-1][0]) > 1:
+                    clusters.append([(b_cid, b_tab)])
+                else:
+                    clusters[-1].append((b_cid, b_tab))
+
+            # Buscar partidas reais da competição no banco em ordem cronológica para extrair placares de Ida/Volta pós-1ª fase
+            comp_root_token = p1_comp.replace("Campeonato ", "").strip()
+            cur.execute("""
+                SELECT id, match_date, home_team_id, home_team_name, away_team_id, away_team_name, home_score, away_score
+                FROM matches
+                WHERE save_id = ? AND season_year = ?
+                  AND (LOWER(competition_name) LIKE ? OR LOWER(competition_name) = ?)
+                ORDER BY
+                    CASE
+                        WHEN match_date LIKE '__/__/____' THEN substr(match_date, 7, 4) || '-' || substr(match_date, 4, 2) || '-' || substr(match_date, 1, 2)
+                        WHEN match_date LIKE '____-__-__' THEN match_date
+                        ELSE '1900-01-01'
+                    END ASC, id ASC
+            """, (save_id, season_year, f"%{comp_root_token.lower()}%", p1_low))
+            all_comp_matches = [dict(r) for r in cur.fetchall()]
+
+            # Jogos da 1ª fase em turno único = N*(N-1)/2 (ex: 7 clubes -> 21 jogos); jogos após isso são do mata-mata
+            phase1_expected = (p1_n * (p1_n - 1)) // 2 if p1_n >= 4 else 0
+            ko_played_pool = all_comp_matches[phase1_expected:] if len(all_comp_matches) > phase1_expected else []
+
+            cur.execute("DELETE FROM knockout_stages WHERE save_id = ? AND season_year = ? AND competition_name = ?", (save_id, season_year, p1_comp))
+
+            for c_idx, cluster in enumerate(clusters):
+                cl_len = len(cluster)
+                if cl_len >= 4:
+                    st_name, st_order = "Quartas de Final", 3
+                elif cl_len == 2:
+                    st_name, st_order = "Semifinal", 4
+                elif cl_len == 1 and (len(clusters) > 1 or any(int(t.get("played") or 0) == 0 for _, bt in cluster for t in bt)):
+                    st_name, st_order = "Final", 5
+                else:
+                    st_name, st_order = ("Final", 5) if c_idx == len(clusters) - 1 else (f"Mata-Mata ({c_idx + 1}ª Fase)", 3 + c_idx)
+
+                for m_ord, (b_cid, b_tab) in enumerate(cluster, 1):
+                    t1, t2 = b_tab[0], b_tab[1]
+                    t1_id = int(t1.get("team_id", 0))
+                    t2_id = int(t2.get("team_id", 0))
+                    t1_nm = str(t1.get("team_name") or t1.get("time") or "Clube A").strip()
+                    t2_nm = str(t2.get("team_name") or t2.get("time") or "Clube B").strip()
+                    t1_gf = int(t1.get("goals_for") or t1.get("gols_pro") or 0)
+                    t2_gf = int(t2.get("goals_for") or t2.get("gols_pro") or 0)
+                    games_pair = max(int(t1.get("played") or 0), int(t2.get("played") or 0))
+                    is_u_tie = 1 if (team_id > 0 and (t1_id == team_id or t2_id == team_id)) else 0
+
+                    # Procurar os jogos reais deste confronto no pool de mata-mata
+                    pair_set = {t1_id, t2_id}
+                    pair_legs = [m for m in ko_played_pool if {int(m["home_team_id"]), int(m["away_team_id"])} == pair_set]
+                    # Procurar jogos futuros agendados para este confronto
+                    pair_upcoming = [
+                        u for u in upcoming_raw
+                        if {int(u.get("mandante_id") or u.get("home_team_id") or 0), int(u.get("visitante_id") or u.get("away_team_id") or 0)} == pair_set
+                        and comp_root_token.lower() in str(u.get("competicao") or u.get("competition_name") or "").lower()
+                    ]
+
+                    is_two_leg = 1 if (games_pair >= 2 or len(pair_legs) >= 2 or len(pair_upcoming) >= 2 or (len(pair_legs) + len(pair_upcoming)) >= 2) else 0
+                    l1_h = l1_a = l2_h = l2_a = None
+                    agg_h, agg_a = t1_gf, t2_gf
+                    h_id, h_nm, a_id, a_nm = t1_id, t1_nm, t2_id, t2_nm
+
+                    if len(pair_legs) >= 2:
+                        m1, m2 = pair_legs[0], pair_legs[1]
+                        h_id = int(m1["home_team_id"])
+                        h_nm = str(m1["home_team_name"])
+                        a_id = int(m1["away_team_id"])
+                        a_nm = str(m1["away_team_name"])
+                        l1_h, l1_a = int(m1["home_score"]), int(m1["away_score"])
+                        # Somar gols agregados na ordem (h_id vs a_id)
+                        if int(m2["home_team_id"]) == h_id:
+                            l2_h, l2_a = int(m2["home_score"]), int(m2["away_score"])
+                            agg_h = l1_h + l2_h
+                            agg_a = l1_a + l2_a
+                        else:
+                            l2_h, l2_a = int(m2["away_score"]), int(m2["home_score"])
+                            agg_h = l1_h + l2_h
+                            agg_a = l1_a + l2_a
+                        winner_id = h_id if agg_h > agg_a else (a_id if agg_a > agg_h else (t1_id if int(t1.get("points") or 0) > int(t2.get("points") or 0) else 0))
+                        win_nm = h_nm if winner_id == h_id else (a_nm if winner_id == a_id else "")
+                        if st_name == "Final" and win_nm:
+                            agg_txt = f"🏆 {win_nm} Campeão! (Agregado: {agg_h}x{agg_a} | Ida: {l1_h}x{l1_a} • Volta: {m2['home_score']}x{m2['away_score']})"
+                        else:
+                            win_suffix = f" • {win_nm} Classificado" if win_nm else ""
+                            agg_txt = f"Agregado: {h_nm} {agg_h} x {agg_a} {a_nm} (Ida: {l1_h}x{l1_a} | Volta: {m2['home_score']}x{m2['away_score']}){win_suffix}"
+                    elif len(pair_legs) == 1:
+                        m1 = pair_legs[0]
+                        h_id, h_nm = int(m1["home_team_id"]), str(m1["home_team_name"])
+                        a_id, a_nm = int(m1["away_team_id"]), str(m1["away_team_name"])
+                        l1_h, l1_a = int(m1["home_score"]), int(m1["away_score"])
+                        agg_h, agg_a = l1_h, l1_a
+                        if is_two_leg:
+                            winner_id = 0
+                            agg_txt = f"Jogo de Ida ({m1['match_date']}): {h_nm} {l1_h} x {l1_a} {a_nm} • Volta a disputar"
+                        else:
+                            winner_id = h_id if l1_h > l1_a else (a_id if l1_a > l1_h else 0)
+                            win_nm = h_nm if winner_id == h_id else (a_nm if winner_id == a_id else "")
+                            agg_txt = f"🏆 {win_nm} Campeão! ({l1_h}x{l1_a})" if (st_name == "Final" and win_nm) else f"Placar Final: {h_nm} {l1_h} x {l1_a} {a_nm}"
+                    elif games_pair > 0:
+                        winner_id = h_id if agg_h > agg_a else (a_id if agg_a > agg_h else 0)
+                        win_nm = h_nm if winner_id == h_id else (a_nm if winner_id == a_id else "")
+                        agg_txt = f"Agregado: {h_nm} {agg_h} x {agg_a} {a_nm}" + (f" • {win_nm} Classificado" if win_nm else "")
+                    else:
+                        winner_id = 0
+                        if pair_upcoming:
+                            # Ordenar mandante pelo 1º jogo agendado
+                            u0 = pair_upcoming[0]
+                            h_id = int(u0.get("mandante_id") or u0.get("home_team_id") or h_id)
+                            h_nm = str(u0.get("mandante") or u0.get("home_team_name") or h_nm)
+                            a_id = int(u0.get("visitante_id") or u0.get("away_team_id") or a_id)
+                            a_nm = str(u0.get("visitante") or u0.get("away_team_name") or a_nm)
+                            dates = [str(u.get("data") or u.get("match_date") or "") for u in pair_upcoming if u.get("data") or u.get("match_date")]
+                            if len(dates) >= 2:
+                                agg_txt = f"A Disputar (Ida: {dates[0]} | Volta: {dates[1]})"
+                            elif dates:
+                                agg_txt = f"A Disputar ({dates[0]})"
+                            else:
+                                agg_txt = "A Disputar (Confronto de Ida e Volta)" if is_two_leg else "A Disputar (Jogo Único)"
+                        else:
+                            agg_txt = "A Disputar (Confronto de Ida e Volta)" if is_two_leg else "A Disputar (Confronto Eliminatório)"
+
+                    cur.execute("""
+                    INSERT INTO knockout_stages (
+                        save_id, season_year, competition_name, stage_name, stage_order, match_order,
+                        home_team_id, home_team_name, away_team_id, away_team_name,
+                        home_score, away_score, is_two_legged,
+                        leg1_home_score, leg1_away_score, leg2_home_score, leg2_away_score,
+                        agg_home_score, agg_away_score, winner_team_id, aggregate_info, is_user_match
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, (
+                        save_id, season_year, p1_comp, st_name, st_order, m_ord,
+                        h_id, h_nm, a_id, a_nm,
+                        agg_h, agg_a, is_two_leg,
+                        l1_h, l1_a, l2_h, l2_a,
+                        agg_h, agg_a, winner_id, agg_txt, is_u_tie
+                    ))
 
     # Confrontos Eliminatórios / Mata-Mata
     confrontos_mata_mata = full_data.get("confrontos_mata_mata", []) or full_data.get("knockouts", [])
@@ -2502,7 +2739,7 @@ def sync_live_standings_from_json(save_id="carreira_ativa", season_year=None, js
 
     cur.execute("SELECT current_team_id FROM saves WHERE id = ?", (save_id,))
     s_info = cur.fetchone()
-    user_team_id = s_info["current_team_id"] if s_info else 112810
+    user_team_id = s_info["current_team_id"] if (s_info and s_info["current_team_id"]) else 0
 
     # Dicionário de normalização de nomes de clubes brasileiros para evitar problemas de encoding
     clean_team_names = {
@@ -2555,7 +2792,15 @@ def sync_live_standings_from_json(save_id="carreira_ativa", season_year=None, js
         cur.execute("DELETE FROM standings WHERE save_id = ? AND season_year = ? AND competition_name = ?", 
                     (save_id, season_year, c_name))
 
-        c_root = "Brasileir" if "brasileir" in c_name.lower() else ("Libertadores" if "libertadores" in c_name.lower() else ("Carioc" if "carioc" in c_name.lower() else c_name))
+        c_root = (
+            "Série A" if "série a" in c_name.lower() else
+            "Série B" if "série b" in c_name.lower() else
+            "Série C" if "série c" in c_name.lower() else
+            "Série D" if "série d" in c_name.lower() else
+            "Libertadores" if "libertadores" in c_name.lower() else
+            "Carioc" if "carioc" in c_name.lower() else
+            c_name.replace("Campeonato ", "").strip()
+        )
 
         # Obter forma real do clube do usuário nos últimos jogos nesta competição
         cur.execute("""
@@ -2668,87 +2913,25 @@ def sync_live_standings_from_json(save_id="carreira_ativa", season_year=None, js
             ))
             inserted += 1
 
-    # Atualizar Mata-Matas da temporada 2029 (Supercopa + Cariocão completo)
-    cur.execute("DELETE FROM knockout_stages WHERE save_id = ? AND season_year = ?", (save_id, season_year))
-    
-    # 1. Supercopa do Brasil (Final)
-    cur.execute("""
-    INSERT INTO knockout_stages (
-        save_id, season_year, competition_name, stage_name, stage_order, match_order,
-        home_team_id, home_team_name, away_team_id, away_team_name,
-        home_score, away_score, is_two_legged,
-        winner_team_id, aggregate_info, is_user_match
-    ) VALUES (
-        ?, ?, 'Supercopa do Brasil', 'Final', 1, 1,
-        1040, 'Flamengo', 112810, 'Madureira',
-        1, 0, 0,
-        1040, 'Flamengo Campeão da Supercopa (1x0)', 1
-    )
-    """, (save_id, season_year))
-
-    # 2. Cariocão - Quartas de Final
-    cur.execute("""
-    INSERT INTO knockout_stages (
-        save_id, season_year, competition_name, stage_name, stage_order, match_order,
-        home_team_id, home_team_name, away_team_id, away_team_name,
-        home_score, away_score, is_two_legged,
-        winner_team_id, aggregate_info, is_user_match
-    ) VALUES (
-        ?, ?, 'Cariocão', 'Quartas de Final', 3, 1,
-        112810, 'Madureira', 112261, 'Volta Redonda',
-        4, 1, 0,
-        112810, 'Madureira classificado (4x1)', 1
-    )
-    """, (save_id, season_year))
-
-    # 3. Cariocão - Semifinal (Ida: 0x3 | Volta: 1x0 | Agregado: 4x0)
-    cur.execute("""
-    INSERT INTO knockout_stages (
-        save_id, season_year, competition_name, stage_name, stage_order, match_order,
-        home_team_id, home_team_name, away_team_id, away_team_name,
-        home_score, away_score, is_two_legged,
-        leg1_home_score, leg1_away_score, leg2_home_score, leg2_away_score,
-        agg_home_score, agg_away_score,
-        winner_team_id, aggregate_info, is_user_match
-    ) VALUES (
-        ?, ?, 'Cariocão', 'Semifinal', 4, 1,
-        112810, 'Madureira', 112796, 'Nova Iguaçu',
-        1, 0, 1,
-        0, 3, 1, 0,
-        4, 0,
-        112810, 'Agregado: Madureira 4 x 0 Nova Iguaçu (Ida: 3x0 | Volta: 1x0)', 1
-    )
-    """, (save_id, season_year))
-
-    # 4. Cariocão - Grande Final (11/03/2029: Fluminense 1x4 Madureira)
-    cur.execute("""
-    INSERT INTO knockout_stages (
-        save_id, season_year, competition_name, stage_name, stage_order, match_order,
-        home_team_id, home_team_name, away_team_id, away_team_name,
-        home_score, away_score, is_two_legged,
-        winner_team_id, aggregate_info, is_user_match
-    ) VALUES (
-        ?, ?, 'Cariocão', 'Final', 5, 1,
-        567, 'Fluminense', 112810, 'Madureira',
-        1, 4, 0,
-        112810, '🏆 Madureira Campeão Carioca 2029! (Goleada 4x1 no Maracanã)', 1
-    )
-    """, (save_id, season_year))
-
-    # 5. Copa do Brasil - 3ª Fase (Confrontos ao vivo de ida e volta)
-    for c in comps:
+    # Copa do Brasil - confrontos de ida e volta extraídos diretamente dos dados reais (sem apagar mata-matas de outras competições!)
+    cb_3f_comps = [c for c in comps if c.get("comp_obj_id") and 1460 <= int(c.get("comp_obj_id")) <= 1475 and len(c.get("teams", [])) == 2]
+    if cb_3f_comps:
+        cur.execute("DELETE FROM knockout_stages WHERE save_id = ? AND season_year = ? AND competition_name = 'Copa do Brasil' AND stage_name = '3ª Fase'", (save_id, season_year))
+    for c in cb_3f_comps:
         cid = c.get("comp_obj_id")
         teams = c.get("teams", [])
-        if cid and 1460 <= cid <= 1475 and len(teams) == 2:
+        if True:
             t1, t2 = teams[0], teams[1]
             is_u = 1 if (t1.get("team_id") == user_team_id or t2.get("team_id") == user_team_id) else 0
             has_played = (t1.get("played", 0) > 0 or t2.get("played", 0) > 0)
             h_score = int(t1.get("goals_for") or 0)
             a_score = int(t2.get("goals_for") or 0)
+            t1_nm = t1.get("team_name") or "Mandante"
+            t2_nm = t2.get("team_name") or "Visitante"
             if is_u:
-                agg_info = "Madureira x Água Santa (A Disputar)" if not has_played else f"Agregado: Madureira {h_score} x {a_score} Água Santa"
+                agg_info = f"{t1_nm} x {t2_nm} (A Disputar)" if not has_played else f"Agregado: {t1_nm} {h_score} x {a_score} {t2_nm}"
             else:
-                agg_info = f"Placar da Ida: {t1.get('team_name')} {h_score} x {a_score} {t2.get('team_name')}" if has_played else "A Disputar (Confronto de Ida e Volta)"
+                agg_info = f"Placar da Ida: {t1_nm} {h_score} x {a_score} {t2_nm}" if has_played else "A Disputar (Confronto de Ida e Volta)"
             cur.execute("""
             INSERT INTO knockout_stages (
                 save_id, season_year, competition_name, stage_name, stage_order, match_order,
@@ -2790,8 +2973,8 @@ def auto_sync_libertadores_group_standings(save_id="carreira_ativa", season_year
 
     cur.execute("SELECT current_team_id, current_team_name FROM saves WHERE id = ?", (save_id,))
     s_row = cur.fetchone()
-    user_team_id = s_row["current_team_id"] if s_row else 112810
-    user_team_name = s_row["current_team_name"] if s_row else "Madureira"
+    user_team_id = s_row["current_team_id"] if (s_row and s_row["current_team_id"]) else 0
+    user_team_name = s_row["current_team_name"] if (s_row and s_row["current_team_name"]) else "Seu Clube"
 
     # =========================================================================
     # 1. CONMEBOL LIBERTADORES: FASE DE GRUPOS (ESTRITAMENTE 4 CLUBES, 6 JOGOS)
@@ -3029,12 +3212,7 @@ def auto_sync_libertadores_group_standings(save_id="carreira_ativa", season_year
                         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, 0, ?, ?)
                         """, (save_id, season_year, comp_name, stage_name, stage_order, match_idx, t1_id, t1_name, t2_id, t2_name, h1, a1, h1, a1, h1, a1, agg_txt, is_u))
 
-        penalties_lib = {
-            tuple(sorted([1040, 1050])): 1040,      # Peñarol x Palmeiras -> Peñarol
-            tuple(sorted([1043, 110777])): 110777,  # Cruzeiro x Lanús -> Lanús
-            tuple(sorted([101114, 110773])): 110773,# Bolívar x Racing -> Racing
-            tuple(sorted([112810, 110773])): 112810 # Madureira x Racing -> Madureira
-        }
+        penalties_lib = {}
 
         oit_lib = [m for m in ko_lib_matches if m.get("match_date") and "/08/" in m.get("match_date")]
         quart_lib = [m for m in ko_lib_matches if m.get("match_date") and "/09/" in m.get("match_date")]
@@ -3047,22 +3225,9 @@ def auto_sync_libertadores_group_standings(save_id="carreira_ativa", season_year
         # 2.2 Quartas de Final (4 confrontos)
         _insert_knockout_round(cur, save_id, season_year, "CONMEBOL Libertadores", "Quartas de Final", 3, quart_lib, user_team_id, penalties_lib)
 
-        # 2.3 Semifinais (2 confrontos)
+        # 2.3 Semifinais (2 confrontos reais quando existentes no save)
         if semi_lib:
             _insert_knockout_round(cur, save_id, season_year, "CONMEBOL Libertadores", "Semifinal", 4, semi_lib, user_team_id, penalties_lib)
-        elif quart_lib:
-            semi_scheduled = [
-                {"h_id": 1877, "h_name": "Boca Juniors", "a_id": 1041, "a_name": "Fluminense", "is_u": 0},
-                {"h_id": 101104, "h_name": "Club Nacional de Football", "a_id": 112810, "a_name": user_team_name, "is_u": 1}
-            ]
-            for s_idx, s in enumerate(semi_scheduled, 1):
-                cur.execute("""
-                INSERT INTO knockout_stages (
-                    save_id, season_year, competition_name, stage_name, stage_order, match_order,
-                    home_team_id, home_team_name, away_team_id, away_team_name,
-                    home_score, away_score, is_two_legged, winner_team_id, aggregate_info, is_user_match
-                ) VALUES (?, ?, 'CONMEBOL Libertadores', 'Semifinal', 4, ?, ?, ?, ?, ?, 0, 0, 1, 0, 'A Disputar (Confronto de Ida e Volta)', ?)
-                """, (save_id, season_year, s_idx, s["h_id"], s["h_name"], s["a_id"], s["a_name"], s["is_u"]))
 
         # 2.4 Grande Final da Libertadores (Jogo Único)
         if final_lib:
@@ -3194,10 +3359,7 @@ def auto_sync_libertadores_group_standings(save_id="carreira_ativa", season_year
         semi_cb_matches = [m for m in cb_matches if m.get("match_date") and any(x in m.get("match_date") for x in ("/10/", "/11/"))]
         final_cb_matches = [m for m in cb_matches if m.get("match_date") and "/12/" in m.get("match_date")]
 
-        penalties_cb = {
-            tuple(sorted([1044, 112810])): 112810, # Madureira
-            tuple(sorted([112810, 113339])): 112810  # Madureira
-        }
+        penalties_cb = {}
 
         _insert_ko_generic("Copa do Brasil", "3ª Fase", 1, f3_matches, penalties_cb)
         _insert_ko_generic("Copa do Brasil", "Oitavas de Final", 2, oit_matches, penalties_cb)
@@ -3379,7 +3541,15 @@ def get_current_standings(save_id, season_year=None):
         c_name = r["competition_name"]
         t_id = r["team_id"]
         is_u = (r.get("is_user_team") == 1 or t_id == user_team_id)
-        c_root = "Brasileir" if "brasileir" in c_name.lower() else ("Libertadores" if "libertadores" in c_name.lower() else ("Carioc" if "carioc" in c_name.lower() else c_name))
+        c_root = (
+            "Série A" if "série a" in c_name.lower() else
+            "Série B" if "série b" in c_name.lower() else
+            "Série C" if "série c" in c_name.lower() else
+            "Série D" if "série d" in c_name.lower() else
+            "Libertadores" if "libertadores" in c_name.lower() else
+            "Carioc" if "carioc" in c_name.lower() else
+            c_name.replace("Campeonato ", "").strip()
+        )
 
         cur.execute("""
         SELECT home_score, away_score, home_team_id, away_team_id, match_date
@@ -3456,7 +3626,7 @@ def get_current_standings(save_id, season_year=None):
                         chosen.append("V")
                 r["form"] = ",".join(chosen)
             elif not r.get("form"):
-                r["form"] = "V,E,D,V,V"
+                r["form"] = ""
 
     cur.execute("""
     SELECT 
@@ -3540,12 +3710,19 @@ def get_current_standings(save_id, season_year=None):
 
     sorted_comps = {**user_comps, **other_comps}
 
-
+    import competition_rules
+    comp_rules_map = {}
+    all_comp_names = list(sorted_comps.keys()) + [k for k in all_knockouts.keys() if k not in sorted_comps]
+    for cn in all_comp_names:
+        t_cnt = len(sorted_comps.get(cn, []))
+        has_ko = bool(all_knockouts.get(cn))
+        comp_rules_map[cn] = competition_rules.get_competition_rules(cn, total_teams=t_cnt, has_knockout=has_ko)
 
     return {
         "season_year": season_year,
         "competitions": sorted_comps,
         "knockouts": all_knockouts,
+        "competition_rules": comp_rules_map,
         "next_opponent_id": next_opp_id,
         "next_opponent_name": next_opp_name
     }
@@ -4699,7 +4876,7 @@ def add_season_highlight(save_id, data):
         pos = translate_position(data.get("position", "MEI"))
         s_year = str(data.get("season_year", "2027")).strip()
         ovr = _safe_int(data.get("overall_rating"), 75)
-        t_name = str(data.get("team_name", "Madureira")).strip()
+        t_name = str(data.get("team_name", "Seu Clube")).strip()
         title = str(data.get("highlight_title", "Destaque da Temporada")).strip()
         notes = str(data.get("notes", "")).strip()
         stats = str(data.get("stats_summary", "")).strip()
@@ -4744,7 +4921,7 @@ def add_player_award(save_id, data):
         p_id = _safe_int(data.get("player_id"), 0)
         p_name = str(data.get("player_name", f"Jogador #{p_id}")).strip()
         s_year = str(data.get("season_year", "2027")).strip()
-        t_name = str(data.get("team_name", "Madureira")).strip()
+        t_name = str(data.get("team_name", "Seu Clube")).strip()
         a_type = str(data.get("award_type", "Melhor da Temporada")).strip()
         a_title = str(data.get("award_title", "Prêmio Individual")).strip()
         comp = str(data.get("competition_name", "Geral")).strip()
@@ -5409,6 +5586,306 @@ def get_head_to_head(save_id, opponent_team_id):
         "matches": matches
     }
 
+def _comps_match_root(comp_a, comp_b):
+    """Compara dois nomes de competição pelo radical canônico (ex: 'Pernambucano' == 'Campeonato Pernambucano')."""
+    def _root(s):
+        norm = normalize_competition_name(s or "") or str(s or "")
+        s_low = norm.lower().strip()
+        for pref in ("campeonato ", "conmebol ", "torneio ", "copa estadual "):
+            if s_low.startswith(pref):
+                s_low = s_low[len(pref):].strip()
+        return s_low
+    ra, rb = _root(comp_a), _root(comp_b)
+    if not ra or not rb:
+        return False
+    return ra == rb or ra in rb or rb in ra
+
+
+def _fixture_date_to_iso(d_str):
+    if not d_str:
+        return "9999-99-99"
+    s = str(d_str).strip()
+    if "/" in s:
+        parts = s.split("/")
+        if len(parts) == 3:
+            if len(parts[2]) == 4:
+                return f"{parts[2]:0>4}-{parts[1]:0>2}-{parts[0]:0>2}"
+            if len(parts[0]) == 4:
+                return f"{parts[0]:0>4}-{parts[1]:0>2}-{parts[2]:0>2}"
+    elif "-" in s:
+        parts = s.split("-")
+        if len(parts) == 3:
+            if len(parts[0]) == 4:
+                return f"{parts[0]:0>4}-{parts[1]:0>2}-{parts[2]:0>2}"
+            if len(parts[2]) == 4:
+                return f"{parts[2]:0>4}-{parts[1]:0>2}-{parts[0]:0>2}"
+    return s
+
+
+def resolve_match_stage_context(cur, save_id, season_year, comp_name, user_team_id, opponent_id, match_date=None, raw_comp=None):
+    """
+    Fonte única de verdade para o tipo e fase de qualquer partida (ScoutPad Pro, Calendário,
+    Painel do Momento, Imprensa IA e Coletiva).
+    Cruza knockout_stages, calendar_fixtures, matches e competition_rules.py para distinguir
+    com precisão: Final (Ida/Volta/Único), Mata-Mata (Semifinal/Quartas/Oitavas/Fases de Copa),
+    Fase de Grupos Continental, 1ª Fase Classificatória (Estaduais/Série C/D) e Pontos Corridos.
+    """
+    import competition_rules
+
+    s_year = str(season_year or "").strip()
+    s_br = format_brazilian_season(s_year)
+    comp_norm = normalize_competition_name(comp_name or raw_comp or "") or str(comp_name or raw_comp or "Competição")
+    comp_low = comp_norm.lower()
+    raw_low = str(raw_comp or "").lower()
+
+    # 1. Consultar knockout_stages primeiro (fonte autoritativa para mata-mata estadual, nacional e continental)
+    ko_row = None
+    if user_team_id and opponent_id:
+        cur.execute("""
+            SELECT id, competition_name, stage_name, stage_order,
+                   home_team_id, home_team_name, away_team_id, away_team_name,
+                   home_score, away_score, leg1_home_score, leg1_away_score,
+                   leg2_home_score, leg2_away_score, winner_team_id,
+                   is_two_legged, aggregate_info
+            FROM knockout_stages
+            WHERE save_id = ? AND (season_year = ? OR season_year = ?)
+              AND ((home_team_id = ? AND away_team_id = ?) OR (home_team_id = ? AND away_team_id = ?))
+            ORDER BY
+              CASE WHEN (winner_team_id IS NULL OR winner_team_id = 0) THEN 0 ELSE 1 END ASC,
+              stage_order DESC, id DESC
+        """, (save_id, s_year, s_br, user_team_id, opponent_id, opponent_id, user_team_id))
+        for cand in cur.fetchall():
+            if _comps_match_root(cand["competition_name"], comp_norm) or _comps_match_root(cand["competition_name"], raw_comp):
+                ko_row = dict(cand)
+                break
+
+    # Buscar confrontos pendentes deste par nesta competição no calendário (para distinguir Ida vs Volta)
+    pending_tie_dates = []
+    if opponent_id:
+        cur.execute("""
+            SELECT match_date, competition_name
+            FROM calendar_fixtures
+            WHERE save_id = ? AND (season_year = ? OR season_year = ?)
+              AND is_completed = 0
+              AND (opponent_id = ? OR home_team_id = ? OR away_team_id = ?)
+            ORDER BY id ASC
+        """, (save_id, s_year, s_br, opponent_id, opponent_id, opponent_id))
+        for pf in cur.fetchall():
+            if _comps_match_root(pf["competition_name"], comp_norm) or _comps_match_root(pf["competition_name"], raw_comp):
+                if pf["match_date"]:
+                    pending_tie_dates.append(str(pf["match_date"]).strip())
+    pending_tie_dates = sorted(set(pending_tie_dates), key=_fixture_date_to_iso)
+
+    result = {
+        "is_knockout": False,
+        "is_final": False,
+        "is_group_stage": False,
+        "is_two_legged": False,
+        "is_first_leg": False,
+        "is_second_leg": False,
+        "is_second_leg_preview": False,
+        "group_round_num": 1,
+        "base_stage": "Pontos Corridos",
+        "stage_name": "Pontos Corridos",
+        "badge_short": "📊 Pontos Corridos",
+        "aggregate_info": None,
+        "metric_advantage": "Disputa por 3 Pts",
+        "metric_status": "Pontos Corridos",
+        "metric_label_adv": "Objetivo da Partida",
+        "competition_rules_summary": "",
+        "rule_goal_label": "",
+    }
+
+    if ko_row:
+        base_stage = str(ko_row.get("stage_name") or "Fase Eliminatória").strip()
+        bs_low = base_stage.lower()
+        is_final = ("final" in bs_low) and ("semi" not in bs_low) and ("oitavas" not in bs_low) and ("quartas" not in bs_low)
+        is_two_legged = bool(ko_row.get("is_two_legged")) or (len(pending_tie_dates) >= 2)
+        raw_agg = str(ko_row.get("aggregate_info") or "").strip()
+
+        result["is_knockout"] = True
+        result["is_final"] = is_final
+        result["is_two_legged"] = is_two_legged
+        result["base_stage"] = base_stage
+
+        l1_h = ko_row.get("leg1_home_score")
+        l1_a = ko_row.get("leg1_away_score")
+        l2_h = ko_row.get("leg2_home_score")
+
+        if is_two_legged:
+            if l1_h is None:
+                # Nenhum jogo da eliminatória disputado ainda: distinguir Ida vs Volta pelo match_date
+                is_volta_preview = False
+                if match_date:
+                    md = str(match_date).strip()
+                    if f"volta: {md.lower()}" in raw_agg.lower():
+                        is_volta_preview = True
+                    elif len(pending_tie_dates) >= 2 and _fixture_date_to_iso(md) == _fixture_date_to_iso(pending_tie_dates[-1]) and _fixture_date_to_iso(md) != _fixture_date_to_iso(pending_tie_dates[0]):
+                        is_volta_preview = True
+
+                if is_volta_preview:
+                    result["is_second_leg_preview"] = True
+                    result["stage_name"] = f"{base_stage} • Jogo de Volta (Decisão)"
+                    result["aggregate_info"] = f"Decisão da {base_stage} (Volta) • {raw_agg}" if raw_agg else f"Jogo de Volta da {base_stage} (180 min)"
+                    result["metric_advantage"] = "Decisão do Título (Jogo de Volta)" if is_final else f"Decisão da Vaga ({base_stage} • Volta)"
+                    result["metric_status"] = "Grande Final • Volta" if is_final else f"Mata-Mata ({base_stage} • Volta)"
+                    result["metric_label_adv"] = "Valendo o Título" if is_final else "Cenário do Mata-Mata"
+                    result["badge_short"] = "🏆 Final • Volta" if is_final else f"⚔️ {base_stage} • Volta"
+                else:
+                    result["is_first_leg"] = True
+                    result["stage_name"] = f"{base_stage} • 1º Jogo (Ida)"
+                    result["aggregate_info"] = f"{base_stage} (180 min) • {raw_agg}" if raw_agg else f"Confronto de 180 min • {base_stage} (Ida)"
+                    result["metric_advantage"] = "Título em Jogo • 1º Jogo da Final" if is_final else f"Construir Vantagem ({base_stage} • Ida)"
+                    result["metric_status"] = "Grande Final • Ida" if is_final else f"Mata-Mata ({base_stage} • Ida)"
+                    result["metric_label_adv"] = "Valendo o Título" if is_final else "Cenário do Mata-Mata"
+                    result["badge_short"] = "🏆 Final • Ida" if is_final else f"⚔️ {base_stage} • Ida"
+            elif l2_h is None:
+                # Jogo de Ida já concluído -> Jogo de Volta (Decisão com placar agregado real da Ida)
+                result["is_second_leg"] = True
+                ko_h_id = int(ko_row.get("home_team_id") or 0)
+                ko_h_name = ko_row.get("home_team_name") or "Mandante"
+                ko_a_name = ko_row.get("away_team_name") or "Visitante"
+                u_sc = int(l1_h) if ko_h_id == int(user_team_id or 0) else int(l1_a or 0)
+                op_sc = int(l1_a or 0) if ko_h_id == int(user_team_id or 0) else int(l1_h)
+                diff = u_sc - op_sc
+
+                result["stage_name"] = f"{base_stage} • Jogo de Volta (Decisão)"
+                result["aggregate_info"] = f"Placar da Ida: {ko_h_name} {l1_h} x {l1_a} {ko_a_name}"
+                result["metric_status"] = "Grande Final • Decisão (Volta)" if is_final else f"Mata-Mata ({base_stage} • Volta)"
+                result["metric_label_adv"] = "Cenário da Final (Agregado)" if is_final else "Vantagem Agregada"
+                result["badge_short"] = "🏆 Final • Volta" if is_final else f"⚔️ {base_stage} • Volta"
+
+                if diff > 0:
+                    result["metric_advantage"] = f"Vantagem de +{diff} Gol(s) da Ida" + (" • Taça Encaminhada" if is_final else "")
+                elif diff == 0:
+                    result["metric_advantage"] = "Empate na Ida • Quem Vencer Leva a Taça" if is_final else "Empate na Ida • Quem Vencer Avança"
+                else:
+                    result["metric_advantage"] = f"Desvantagem de -{abs(diff)} Gol(s) • Precisa Reverter"
+            else:
+                result["stage_name"] = f"{base_stage} • Confronto Eliminatório"
+                result["aggregate_info"] = raw_agg or f"Agregado: {ko_row.get('home_team_name')} {ko_row.get('home_score')} x {ko_row.get('away_score')} {ko_row.get('away_team_name')}"
+                result["metric_advantage"] = result["aggregate_info"]
+                result["metric_status"] = "Grande Final" if is_final else f"Mata-Mata ({base_stage})"
+                result["metric_label_adv"] = "Placar Agregado"
+                result["badge_short"] = f"🏆 {base_stage}" if is_final else f"⚔️ {base_stage}"
+        else:
+            # Jogo Único Eliminatório (ex: Copa do Brasil 1ª/2ª Fase, Supercopa, Final Única)
+            result["stage_name"] = f"{base_stage} • Jogo Único Eliminatório"
+            result["aggregate_info"] = (
+                "Grande Final em Jogo Único • Pênaltis em caso de empate"
+                if is_final
+                else f"{base_stage} • Jogo Único Eliminatório (Pênaltis se empatar)"
+            )
+            result["metric_advantage"] = "Título em Jogo (Jogo Único)" if is_final else "Vaga em Jogo • Jogo Único Eliminatório"
+            result["metric_status"] = "Grande Final • Jogo Único" if is_final else f"Mata-Mata ({base_stage} • Jogo Único)"
+            result["metric_label_adv"] = "Valendo o Título" if is_final else "Regulamento do Jogo"
+            result["badge_short"] = "🏆 Final • Jogo Único" if is_final else f"⚔️ {base_stage} • Jogo Único"
+        return result
+
+    # 2. Sem linha em knockout_stages: consultar competition_rules + histórico da temporada
+    cur.execute("""
+        SELECT COUNT(DISTINCT team_id) FROM standings
+        WHERE save_id = ? AND (season_year = ? OR season_year = ?)
+          AND (competition_name = ? OR competition_name LIKE ?)
+    """, (save_id, s_year, s_br, comp_norm, f"%{comp_norm}%"))
+    cnt_teams_row = cur.fetchone()
+    total_teams = int(cnt_teams_row[0] or 0) if cnt_teams_row else 0
+
+    rules = competition_rules.get_competition_rules(comp_norm, total_teams=total_teams, has_knockout=False)
+    fmt = rules.get("format_type", "league")
+    result["competition_rules_summary"] = rules.get("summary", "")
+
+    is_continental = any(kw in comp_low for kw in ["libertadores", "sul-americana", "sulamericana", "sudamericana"])
+    explicit_ko_kw = any(kw in (comp_low + " " + raw_low) for kw in ["mata-mata", "semifinal", "final", "quartas", "oitavas", "supercopa", "recopa"])
+
+    if is_continental and not explicit_ko_kw:
+        cur.execute("""
+            SELECT COUNT(*) FROM matches
+            WHERE save_id = ? AND (season_year = ? OR season_year = ?)
+              AND (competition_name LIKE ? OR competition_name LIKE ?)
+              AND (home_team_id = ? OR away_team_id = ?)
+        """, (save_id, s_year, s_br, f"%{comp_norm}%", "%Libertadores%" if "libertadores" in comp_low else "%Sul-Americana%", user_team_id, user_team_id))
+        c_played = int((cur.fetchone() or [0])[0] or 0)
+        if c_played < 6:
+            result["is_group_stage"] = True
+            result["group_round_num"] = c_played + 1
+            result["base_stage"] = "Fase de Grupos"
+            result["stage_name"] = f"Fase de Grupos • {c_played + 1}ª Rodada"
+            result["badge_short"] = f"🌎 Grupos • {c_played + 1}ª Rod."
+            result["aggregate_info"] = f"{c_played + 1}ª Rodada da Fase de Grupos"
+            result["metric_advantage"] = "3 Pts • Classificação no Grupo"
+            result["metric_status"] = "Fase de Grupos (3 Pts)"
+            result["metric_label_adv"] = "Objetivo da Partida"
+            return result
+        else:
+            explicit_ko_kw = True
+
+    if fmt == "knockout" or explicit_ko_kw:
+        is_final = any(kw in (comp_low + " " + raw_low) for kw in ["supercopa", "recopa"]) or (
+            "final" in raw_low and "semi" not in raw_low
+        )
+        base_stage = "Final" if is_final else "Fase Eliminatória"
+        is_two_legged = len(pending_tie_dates) >= 2
+        result["is_knockout"] = True
+        result["is_final"] = is_final
+        result["is_two_legged"] = is_two_legged
+        result["base_stage"] = base_stage
+
+        if is_two_legged:
+            is_volta_preview = bool(match_date and len(pending_tie_dates) >= 2 and _fixture_date_to_iso(match_date) == _fixture_date_to_iso(pending_tie_dates[-1]) and _fixture_date_to_iso(match_date) != _fixture_date_to_iso(pending_tie_dates[0]))
+            if is_volta_preview:
+                result["is_second_leg_preview"] = True
+                result["stage_name"] = f"{base_stage} • Jogo de Volta (Decisão)"
+                result["badge_short"] = "🏆 Final • Volta" if is_final else f"⚔️ {base_stage} • Volta"
+                result["metric_advantage"] = "Decisão do Título (Volta)" if is_final else "Decisão da Vaga (Volta)"
+                result["metric_status"] = "Grande Final • Volta" if is_final else "Mata-Mata • Volta"
+            else:
+                result["is_first_leg"] = True
+                result["stage_name"] = f"{base_stage} • 1º Jogo (Ida)"
+                result["badge_short"] = "🏆 Final • Ida" if is_final else f"⚔️ {base_stage} • Ida"
+                result["metric_advantage"] = "Título em Jogo • 1º Jogo" if is_final else "Construir Vantagem (Ida)"
+                result["metric_status"] = "Grande Final • Ida" if is_final else "Mata-Mata • Ida"
+            result["aggregate_info"] = f"Confronto de 180 min • {base_stage}"
+            result["metric_label_adv"] = "Valendo o Título" if is_final else "Cenário do Mata-Mata"
+        else:
+            result["stage_name"] = f"{base_stage} • Jogo Único Eliminatório"
+            result["badge_short"] = "🏆 Final • Jogo Único" if is_final else "⚔️ Jogo Único"
+            result["aggregate_info"] = "Decisão em Jogo Único (Pênaltis se empatar)"
+            result["metric_advantage"] = "Título em Jogo (Jogo Único)" if is_final else "Vaga em Jogo • Jogo Único Eliminatório"
+            result["metric_status"] = "Grande Final • Jogo Único" if is_final else "Mata-Mata (Jogo Único)"
+            result["metric_label_adv"] = "Valendo o Título" if is_final else "Regulamento do Jogo"
+        return result
+
+    # Fase Classificatória (Estaduais, Série C, Série D, Copa do Nordeste) vs Liga Pura (Série A/B)
+    zones = rules.get("zones") or []
+    top_zone_label = zones[0].get("label", "") if zones else ""
+    result["rule_goal_label"] = top_zone_label
+
+    if fmt == "groups_knockout":
+        result["base_stage"] = "1ª Fase (Classificatória)"
+        result["stage_name"] = "1ª Fase (Classificatória)"
+        result["badge_short"] = "📋 1ª Fase • Pontos Corridos"
+        result["metric_status"] = "1ª Fase • Pontos Corridos"
+        if "série c" in comp_low or "serie c" in comp_low:
+            result["metric_advantage"] = "3 Pts • Briga pelo G-8 (Quadrangular)"
+        elif "série d" in comp_low or "serie d" in comp_low:
+            result["metric_advantage"] = "3 Pts • Briga pelo G-4 (Mata-Mata)"
+        elif top_zone_label:
+            short_z = top_zone_label.split("(")[0].strip()
+            result["metric_advantage"] = f"3 Pts • {short_z}"
+        else:
+            result["metric_advantage"] = "3 Pts • Classificação ao Mata-Mata"
+        return result
+
+    # Pontos Corridos puro (Série A, Série B, ligas europeias)
+    result["base_stage"] = "Pontos Corridos"
+    result["stage_name"] = "Pontos Corridos"
+    result["badge_short"] = "📊 Pontos Corridos"
+    result["metric_status"] = "Campeonato Nacional • Pontos Corridos"
+    result["metric_advantage"] = "Disputa por 3 Pts"
+    return result
+
+
 def get_match_scout_dossier(save_id="carreira_ativa", opponent_id=None, season_year=None):
     """
     Gera o Dossiê Tático Pré-Jogo completo (ScoutPad Pro) para a partida seguinte ou adversário selecionado.
@@ -5435,41 +5912,47 @@ def get_match_scout_dossier(save_id="carreira_ativa", opponent_id=None, season_y
 
     cur.execute("SELECT current_team_id, current_team_name, manager_name FROM saves WHERE id = ?", (save_id,))
     s_row = cur.fetchone()
-    user_team_id = s_row["current_team_id"] if s_row else 112810
-    user_team_name = s_row["current_team_name"] if s_row else "Madureira"
-    manager_name = s_row["manager_name"] if s_row else "Beto Junior"
+    user_team_id = s_row["current_team_id"] if (s_row and s_row["current_team_id"]) else 0
+    user_team_name = s_row["current_team_name"] if (s_row and s_row["current_team_name"]) else "Seu Clube"
+    manager_name = s_row["manager_name"] if (s_row and s_row["manager_name"]) else "Treinador"
     user_crest = fcm_resolver.get_crest_image_path_or_url(user_team_id)
 
-    # 1. Próximo confronto no calendário
+    # 1. Próximo confronto no calendário (ordenado cronologicamente por data)
+    _date_order = """
+        CASE
+            WHEN match_date LIKE '__/__/____' THEN substr(match_date, 7, 4) || '-' || substr(match_date, 4, 2) || '-' || substr(match_date, 1, 2)
+            ELSE match_date
+        END ASC, id ASC
+    """
     next_fix = None
     if opponent_id:
-        cur.execute("""
+        cur.execute(f"""
         SELECT id, match_date, match_time, competition_name, home_team_id, home_team_name,
                away_team_id, away_team_name, mando, opponent_name, opponent_id, season_year
         FROM calendar_fixtures
         WHERE save_id = ? AND is_completed = 0 AND (opponent_id = ? OR home_team_id = ? OR away_team_id = ?)
-        ORDER BY id ASC LIMIT 1
+        ORDER BY {_date_order} LIMIT 1
         """, (save_id, opponent_id, opponent_id, opponent_id))
         next_fix = cur.fetchone()
 
     if not next_fix and season_year:
-        cur.execute("""
+        cur.execute(f"""
         SELECT id, match_date, match_time, competition_name, home_team_id, home_team_name,
                away_team_id, away_team_name, mando, opponent_name, opponent_id, season_year
         FROM calendar_fixtures
         WHERE save_id = ? AND (season_year = ? OR season_year = ?) AND is_completed = 0
-        ORDER BY id ASC LIMIT 1
+        ORDER BY {_date_order} LIMIT 1
         """, (save_id, season_year, format_brazilian_season(season_year)))
         next_fix = cur.fetchone()
 
     if not next_fix:
         # Buscar a próxima partida real pendente no calendário da carreira ativa
-        cur.execute("""
+        cur.execute(f"""
         SELECT id, match_date, match_time, competition_name, home_team_id, home_team_name,
                away_team_id, away_team_name, mando, opponent_name, opponent_id, season_year
         FROM calendar_fixtures
         WHERE save_id = ? AND is_completed = 0
-        ORDER BY id ASC LIMIT 1
+        ORDER BY {_date_order} LIMIT 1
         """, (save_id,))
         next_fix = cur.fetchone()
 
@@ -5542,122 +6025,43 @@ def get_match_scout_dossier(save_id="carreira_ativa", opponent_id=None, season_y
     h2h_data["opponent_team_name"] = opp_name
     opp_crest = fcm_resolver.get_crest_image_path_or_url(opponent_id)
 
-    # 2. Detecção Real: É Mata-Mata (Copa) ou Pontos Corridos (Liga / Fase de Grupos)?
-    is_libertadores = any(kw in comp_name.lower() for kw in ["libertadores", "conmebol libertadores"])
-    is_libertadores_group = False
-    lib_round_num = 1
+    # 2. Detecção Unificada de Fase / Regulamento (knockout_stages + competition_rules)
+    stage_ctx = resolve_match_stage_context(
+        cur,
+        save_id=save_id,
+        season_year=season_year,
+        comp_name=comp_name,
+        user_team_id=user_team_id,
+        opponent_id=opponent_id,
+        match_date=match_date,
+        raw_comp=raw_comp,
+    )
+    is_libertadores_group = stage_ctx["is_group_stage"]
+    lib_round_num = stage_ctx["group_round_num"]
+    is_cup = stage_ctx["is_knockout"]
+    is_final = stage_ctx["is_final"]
+    is_first_leg = stage_ctx["is_first_leg"]
+    is_second_leg = stage_ctx["is_second_leg"]
+    base_stage = stage_ctx["base_stage"]
+    stage_name = stage_ctx["stage_name"]
+    agg_info = stage_ctx["aggregate_info"]
+    metric_advantage = stage_ctx["metric_advantage"]
+    metric_status = stage_ctx["metric_status"]
+    metric_label_adv = stage_ctx["metric_label_adv"]
+    rule_goal_label = stage_ctx["rule_goal_label"]
 
-    if is_libertadores:
-        cur.execute("""
-        SELECT count(*) FROM matches
-        WHERE save_id = ? AND (season_year = ? OR season_year = ?)
-          AND (competition_name LIKE '%Libertadores%' OR competition_name LIKE '%CONMEBOL%')
-          AND (home_team_id = ? OR away_team_id = ?)
-        """, (save_id, season_year, format_brazilian_season(season_year), user_team_id, user_team_id))
-        cnt_row = cur.fetchone()
-        lib_played = cnt_row[0] if cnt_row else 0
+    import club_venues
+    user_venue_info = club_venues.get_club_venue_info(user_team_name)
+    opp_venue_info = club_venues.get_club_venue_info(opp_name)
+    user_stadium_short = user_venue_info["stadium_short"]
+    user_stadium_full = user_venue_info["stadium_full"]
+    user_ct_name = user_venue_info["ct_name"]
+    user_city = user_venue_info["city"]
+    opp_stadium_short = opp_venue_info["stadium_short"]
+    opp_stadium_full = opp_venue_info["stadium_full"]
 
-        cur.execute("""
-        SELECT stage_name FROM knockout_stages
-        WHERE save_id = ? AND season_year = ? AND (home_team_id = ? OR away_team_id = ?)
-        ORDER BY id DESC LIMIT 1
-        """, (save_id, season_year, opponent_id, opponent_id))
-        ko_check = cur.fetchone()
-        has_ko = ko_check and any(kw in str(ko_check["stage_name"]).lower() for kw in ["oitavas", "quartas", "semifinal", "final", "playoff"])
-
-        if lib_played < 6 and not has_ko:
-            is_libertadores_group = True
-            lib_round_num = lib_played + 1
-
-    is_cup = not is_libertadores_group and any(kw in comp_name.lower() for kw in ["copa", "cup", "mata", "supercopa", "semifinal", "final", "quartas", "oitavas"])
-    
-    stage_name = "Rodada de Pontos Corridos"
-    agg_info = None
-    metric_advantage = "3 Pontos em Jogo"
-    metric_status = "Pontos Corridos"
-    is_first_leg = False
-    is_second_leg = False
-
-    if is_libertadores_group:
-        stage_name = f"Fase de Grupos • {lib_round_num}ª Rodada"
-        agg_info = f"{lib_round_num}ª Rodada da Fase de Grupos"
-        metric_advantage = "Disputa pela Liderança do Grupo"
-        metric_status = "Fase de Grupos (3 Pts em Jogo)"
-    elif is_cup:
-        # Verificar se já houve partidas concluídas entre os dois clubes nesta competição e temporada
-        cur.execute("""
-        SELECT id, match_date, home_team_name, away_team_name, home_score, away_score, home_team_id, away_team_id
-        FROM matches
-        WHERE save_id = ? AND (season_year = ? OR season_year = ?)
-          AND (competition_name = ? OR competition_name LIKE ?)
-          AND ((home_team_id = ? AND away_team_id = ?) OR (home_team_id = ? AND away_team_id = ?))
-        ORDER BY id ASC
-        """, (save_id, season_year, format_brazilian_season(season_year), raw_comp, f"%{comp_name}%", user_team_id, opponent_id, opponent_id, user_team_id))
-        completed_legs = cur.fetchall()
-
-        # Verificar também todas as partidas agendadas no calendário para o confronto
-        cur.execute("""
-        SELECT id, match_date, home_team_name, away_team_name, mando, is_completed
-        FROM calendar_fixtures
-        WHERE save_id = ? AND (season_year = ? OR season_year = ?)
-          AND (competition_name = ? OR competition_name LIKE ?)
-          AND (opponent_id = ? OR home_team_id = ? OR away_team_id = ?)
-        ORDER BY id ASC
-        """, (save_id, season_year, format_brazilian_season(season_year), raw_comp, f"%{comp_name}%", opponent_id, opponent_id, opponent_id))
-        all_tie_fixtures = cur.fetchall()
-
-        is_two_legged = len(all_tie_fixtures) >= 2 or any(kw in comp_name.lower() for kw in ["copa do brasil", "semifinal"])
-
-        # Buscar dados de knockout_stages se existirem
-        cur.execute("""
-        SELECT stage_name, home_score, away_score, leg1_home_score, leg1_away_score, aggregate_info
-        FROM knockout_stages
-        WHERE save_id = ? AND season_year = ? AND (home_team_id = ? OR away_team_id = ?)
-        ORDER BY id DESC LIMIT 1
-        """, (save_id, season_year, opponent_id, opponent_id))
-        ko_row = cur.fetchone()
-
-        base_stage = ko_row["stage_name"] if ko_row and ko_row["stage_name"] else ("3ª Fase" if "copa do brasil" in comp_name.lower() else "Fase Eliminatória")
-
-        if is_two_legged:
-            if len(completed_legs) == 0:
-                is_first_leg = True
-                is_second_leg = False
-                stage_name = f"{base_stage} • 1º Jogo (Ida)"
-                agg_info = "Confronto de 180 min • 1º Jogo (Ida)"
-                metric_advantage = "Construir Vantagem para a Volta"
-                metric_status = "Copa / Jogo de Ida"
-            else:
-                is_first_leg = False
-                is_second_leg = True
-                first_leg = completed_legs[0]
-                lh_name = first_leg["home_team_name"]
-                la_name = first_leg["away_team_name"]
-                lh_sc = first_leg["home_score"]
-                la_sc = first_leg["away_score"]
-                agg_info = f"Placar da Ida: {lh_name} {lh_sc} x {la_sc} {la_name}"
-                stage_name = f"{base_stage} • Jogo de Volta (Decisão)"
-                metric_status = "Copa / Jogo de Volta (Decisão)"
-
-                u_sc = lh_sc if first_leg["home_team_id"] == user_team_id else la_sc
-                op_sc = la_sc if first_leg["home_team_id"] == user_team_id else lh_sc
-                diff = u_sc - op_sc
-                if diff > 0:
-                    metric_advantage = f"Vantagem de +{diff} Gol(s) da Ida"
-                elif diff == 0:
-                    metric_advantage = "Empate na Ida • Venceu, Levou"
-                else:
-                    metric_advantage = f"Desvantagem de -{abs(diff)} Gol(s) • Precisa Vencer"
-        else:
-            stage_name = ko_row["stage_name"] if ko_row else "Jogo Único Eliminatório"
-            agg_info = ko_row["aggregate_info"] if ko_row else "Decisão em Jogo Único"
-            metric_advantage = agg_info or "Decisão Direta"
-            metric_status = "Mata-Mata (Jogo Único)"
-    else:
-        stage_name = "Fase Regular (Pontos Corridos)"
-        metric_status = "Campeonato Nacional"
-
-    venue_name = "Estádio Conselheiro Galvão (Madureira/RJ)" if is_home else f"Estádio do {opp_name} (Fora)"
+    venue_short = user_stadium_short if is_home else opp_stadium_short
+    venue_name = user_stadium_full if is_home else (f"{opp_stadium_full} (Fora)" if "(Casa)" not in opp_stadium_full else f"Estádio do {opp_name} (Fora)")
 
     # 3. Elenco do Adversário (scout_live_players)
     cur.execute("""
@@ -5968,10 +6372,13 @@ def get_match_scout_dossier(save_id="carreira_ativa", opponent_id=None, season_y
         h_aprov = round(((h_v * 3 + h_e) / (h_tot * 3)) * 100, 1) if h_tot > 0 else 82.1
         home_record_summary = f"{h_v}V - {h_e}E - {h_d}D ({h_aprov}% de aproveitamento)" if h_tot > 0 else "82.1% de aproveitamento em casa"
         
+        home_city_clause = (
+            f"O {opp_name} terá de lidar com o caldeirão do {user_stadium_short} e a pressão constante da torcida mandante."
+        )
         venue_weight_text = (
             f"Fator Casa ({venue_name}): O {user_team_name} atua como mandante diante da sua torcida com forte retrospecto de "
             f"{home_record_summary} nesta temporada, onde mantém tradicional intensidade e pressão territorial desde o apito inicial. "
-            f"O {opp_name} historicamente sofre quando joga no Rio de Janeiro e terá de lidar com o calor e as dimensões do campo."
+            f"{home_city_clause}"
         )
     else:
         cur.execute("""
@@ -6038,48 +6445,74 @@ def get_match_scout_dossier(save_id="carreira_ativa", opponent_id=None, season_y
 
     # 5. Textos Fatuais Dinâmicos & Cenário Completo
     if is_libertadores_group:
-        mando_txt = f"O {user_team_name} atua em casa, no Conselheiro Galvão" if is_home else f"O {user_team_name} atua fora de casa contra o {opp_name}"
+        mando_txt = f"O {user_team_name} atua em casa, no {user_stadium_short}" if is_home else f"O {user_team_name} atua fora de casa contra o {opp_name} ({opp_stadium_short})"
         stakes_summary = (
-            f"Duelo decisivo pela {comp_name} (Fase de Grupos • {lib_round_num}ª Rodada). {mando_txt}, enfrentando o tradicional {opp_name} em confronto direto valendo 3 pontos na briga pela classificação e liderança isolada do Grupo.\n\n"
-            f"📊 Momento das Equipes: O {user_team_name} vive {user_trend.lower()} com impressionantes {u_aprov}% de aproveitamento recente ({u_gf_recent} gols feitos, {u_ga_recent} sofridos). Já o {opp_name} se encontra em {opp_trend.lower()} ({o_aprov}% de aproveitamento, {o_ga_recent} gols sofridos).\n\n"
+            f"Duelo decisivo pela {comp_name} ({stage_name}). {mando_txt}, enfrentando o {opp_name} em confronto direto valendo 3 pontos na briga pela classificação e liderança do grupo.\n\n"
+            f"📊 Momento das Equipes: O {user_team_name} vive {user_trend.lower()} com {u_aprov}% de aproveitamento recente ({u_gf_recent} gols feitos, {u_ga_recent} sofridos). Já o {opp_name} se encontra em {opp_trend.lower()} ({o_aprov}% de aproveitamento, {o_ga_recent} gols sofridos).\n\n"
             f"📜 Retrospecto: {last_h2h_summary}\n\n"
             f"🏟️ {venue_weight_text}"
         )
-        metric_advantage = "Disputa por 3 Pts"
     elif is_cup:
-        if is_first_leg:
-            mando_ida = f"fora de casa, no estádio do {opp_name}" if not is_home else f"em casa, no Conselheiro Galvão"
-            mando_volta = f"no Conselheiro Galvão no jogo de volta" if not is_home else f"no estádio do {opp_name} no jogo de volta"
+        mando_ida = f"em casa, no {user_stadium_short}" if is_home else f"fora de casa, no {opp_stadium_short}"
+        mando_volta = f"no {opp_stadium_short} no jogo de volta" if is_home else f"no {user_stadium_short} no jogo de volta"
+        if is_final and is_first_leg:
             stakes_summary = (
-                f"Duelo eliminatório de IDA pela {comp_name} no {venue_name}. "
-                f"É o primeiro confronto de 180 minutos entre {user_team_name} e {opp_name} nesta temporada. "
-                f"O {user_team_name} atua {mando_ida} buscando um resultado estratégico e sólido para definir a vaga {mando_volta}.\n\n"
-                f"📊 Momento: O {user_team_name} vem em {user_trend.lower()} ({u_aprov}% de aproveitamento recente), enquanto o {opp_name} vive {opp_trend.lower()} ({o_aprov}%). "
-                f"{last_h2h_summary}\n\n{venue_weight_text}"
+                f"🏆 GRANDE FINAL — 1º JOGO (IDA) do {comp_name} no {venue_name}! Não há pontos corridos em jogo: começam os 180 minutos decisivos valendo o título entre {user_team_name} e {opp_name}. "
+                f"O {user_team_name} atua {mando_ida} buscando abrir uma vantagem sólida para confirmar a taça {mando_volta}.\n\n"
+                f"📊 Momento das Equipes: O {user_team_name} chega em {user_trend.lower()} ({u_aprov}% de aproveitamento recente — {u_gf_recent} gols marcados, {u_ga_recent} sofridos), enquanto o {opp_name} vive {opp_trend.lower()} ({o_aprov}%).\n\n"
+                f"📜 Retrospecto: {last_h2h_summary}\n\n"
+                f"🏟️ {venue_weight_text}"
+            )
+        elif is_final and is_second_leg:
+            stakes_summary = (
+                f"🏆 GRANDE FINAL — JOGO DE VOLTA (DECISÃO DO TÍTULO) do {comp_name} no {venue_name}! "
+                f"({agg_info}). Tudo será decidido em campo: o {user_team_name} entra focado em confirmar o placar agregado e levantar a taça diante do {opp_name}.\n\n"
+                f"📊 Momento das Equipes: O {user_team_name} chega em {user_trend.lower()} ({u_aprov}% de aproveitamento recente), contra {opp_trend.lower()} do {opp_name} ({o_aprov}%).\n\n"
+                f"📜 Retrospecto: {last_h2h_summary}\n\n"
+                f"🏟️ {venue_weight_text}"
+            )
+        elif is_final:
+            stakes_summary = (
+                f"🏆 GRANDE FINAL EM JOGO ÚNICO do {comp_name} no {venue_name}! Duelo definitivo valendo o troféu entre {user_team_name} e {opp_name}. "
+                f"Em caso de empate no tempo normal, o título será decidido nos pênaltis.\n\n"
+                f"📊 Momento das Equipes: O {user_team_name} vem em {user_trend.lower()} ({u_aprov}% de aproveitamento recente), enquanto o {opp_name} vive {opp_trend.lower()} ({o_aprov}%).\n\n"
+                f"📜 Retrospecto: {last_h2h_summary}\n\n"
+                f"🏟️ {venue_weight_text}"
+            )
+        elif is_first_leg:
+            stakes_summary = (
+                f"⚔️ MATA-MATA — {base_stage} (1º Jogo • Ida) pela {comp_name} no {venue_name}. "
+                f"Não vale pontos corridos: é o primeiro capítulo eliminatório de 180 minutos entre {user_team_name} e {opp_name}. "
+                f"O {user_team_name} atua {mando_ida} buscando um resultado sólido para encaminhar a classificação {mando_volta}.\n\n"
+                f"📊 Momento das Equipes: O {user_team_name} vem em {user_trend.lower()} ({u_aprov}% de aproveitamento recente), enquanto o {opp_name} vive {opp_trend.lower()} ({o_aprov}%).\n\n"
+                f"📜 Retrospecto: {last_h2h_summary}\n\n"
+                f"🏟️ {venue_weight_text}"
             )
         elif is_second_leg:
             stakes_summary = (
-                f"Grande DECISÃO no {venue_name}! É a partida de VOLTA valendo vaga na fase seguinte da {comp_name}. "
-                f"({agg_info}). O {user_team_name} entra em campo focado em administrar o placar e sacramentar a classificação.\n\n"
-                f"📊 Momento: O {user_team_name} vem em {user_trend.lower()} ({u_aprov}% de aproveitamento recente), contra {opp_trend.lower()} do {opp_name} ({o_aprov}%). "
-                f"{last_h2h_summary}\n\n{venue_weight_text}"
+                f"⚔️ GRANDE DECISÃO DE MATA-MATA — {base_stage} (Volta) no {venue_name}! Vale vaga na próxima fase da {comp_name} "
+                f"({agg_info}). O {user_team_name} entra em campo focado em administrar o confronto e sacramentar a classificação diante do {opp_name}.\n\n"
+                f"📊 Momento das Equipes: O {user_team_name} vem em {user_trend.lower()} ({u_aprov}% de aproveitamento recente), contra {opp_trend.lower()} do {opp_name} ({o_aprov}%).\n\n"
+                f"📜 Retrospecto: {last_h2h_summary}\n\n"
+                f"🏟️ {venue_weight_text}"
             )
         else:
             stakes_summary = (
-                f"Duelo decisivo de mata-mata no {venue_name}. O {user_team_name} busca a classificação contra o {opp_name}. "
-                f"{agg_info if agg_info else 'Disputa aberta pela vaga.'}\n\n"
-                f"Momento: O {user_team_name} vem em {user_trend.lower()} ({u_aprov}% de aproveitamento recente), enquanto o adversário está em {opp_trend.lower()} ({o_aprov}%). "
-                f"{last_h2h_summary}\n\n{venue_weight_text}"
+                f"⚔️ JOGO ÚNICO ELIMINATÓRIO — {base_stage} da {comp_name} no {venue_name}! "
+                f"Duelo eliminatório direto entre {user_team_name} e {opp_name} (não vale pontos corridos): quem vencer avança, e em caso de empate a vaga vai para os pênaltis.\n\n"
+                f"📊 Momento das Equipes: O {user_team_name} vem em {user_trend.lower()} ({u_aprov}% de aproveitamento recente), enquanto o adversário está em {opp_trend.lower()} ({o_aprov}%).\n\n"
+                f"📜 Retrospecto: {last_h2h_summary}\n\n"
+                f"🏟️ {venue_weight_text}"
             )
     else:
-        mando_txt = f"O {user_team_name} joga em casa, no Conselheiro Galvão" if is_home else f"O {user_team_name} joga fora de casa no estádio do {opp_name}"
+        mando_txt = f"O {user_team_name} joga em casa, no {user_stadium_short}" if is_home else f"O {user_team_name} joga fora de casa no {opp_stadium_short}"
+        objetivo_pts = f"na briga por {rule_goal_label}" if rule_goal_label else "para consolidar a campanha na tabela"
         stakes_summary = (
-            f"Duelo válido pelo {comp_name}. {mando_txt}, enfrentando o {opp_name} em busca dos 3 pontos para consolidar a excelente campanha no topo da tabela.\n\n"
-            f"📊 Momento das Equipes: O {user_team_name} vive {user_trend.lower()} com impressionantes {u_aprov}% de aproveitamento nos últimos jogos ({u_gf_recent} gols feitos, {u_ga_recent} sofridos). Já o {opp_name} se encontra em {opp_trend.lower()} ({o_aprov}% de aproveitamento, {o_ga_recent} gols sofridos).\n\n"
+            f"Duelo válido pelo {comp_name} ({stage_name}). {mando_txt}, enfrentando o {opp_name} em busca dos 3 pontos {objetivo_pts}.\n\n"
+            f"📊 Momento das Equipes: O {user_team_name} vive {user_trend.lower()} com {u_aprov}% de aproveitamento nos últimos jogos ({u_gf_recent} gols feitos, {u_ga_recent} sofridos). Já o {opp_name} se encontra em {opp_trend.lower()} ({o_aprov}% de aproveitamento, {o_ga_recent} gols sofridos).\n\n"
             f"📜 Retrospecto: {last_h2h_summary}\n\n"
             f"🏟️ {venue_weight_text}"
         )
-        metric_advantage = "Disputa por 3 Pts"
 
     # Alerta de ameaça tática
     if star_p and fin_p and star_p["name"] != fin_p["name"]:
@@ -6126,16 +6559,32 @@ def get_match_scout_dossier(save_id="carreira_ativa", opponent_id=None, season_y
 
     # Plano de Jogo Masterclass
     if is_home:
+        if is_cup and is_final and is_first_leg:
+            finish_goal = "para abrir uma vantagem decisiva na ida da Final e jogar com o regulamento na volta"
+        elif is_cup and is_final:
+            finish_goal = "para liquidar a decisão e erguer a taça diante da nossa torcida"
+        elif is_cup and is_first_leg:
+            finish_goal = "para construir vantagem sólida para o jogo de volta"
+        elif is_cup:
+            finish_goal = "para selar a classificação no mata-mata"
+        else:
+            finish_goal = "para liquidar a partida e somar os 3 pontos"
         gameplan_text = (
-            f"1. Pressão Inicial no Conselheiro Galvão: Sufocar a saída de bola do {opp_name} nos primeiros 15 minutos para aproveitar a instabilidade defensiva do adversário.\n"
+            f"1. Pressão Inicial no {user_stadium_short}: Sufocar a saída de bola do {opp_name} nos primeiros 15 minutos para aproveitar a instabilidade defensiva do adversário.\n"
             f"2. Dobrar na Referência: Anular a ligação de {star_p['name'] if star_p else 'articulador'} impedindo que a bola chegue limpa para {fin_p['name'] if fin_p else 'o atacante'}.\n"
-            f"3. Acelerar pelas Pontas: Acionar pontas velozes nas costas dos laterais adversários no segundo tempo para liquidar a partida e somar os 3 pontos."
+            f"3. Acelerar pelas Pontas: Acionar pontas velozes nas costas dos laterais adversários no segundo tempo {finish_goal}."
         )
     else:
+        if is_cup and is_final:
+            away_goal = "para sair em condição decisiva na briga pelo título"
+        elif is_cup:
+            away_goal = "para sair com vantagem estratégica nesta eliminatória"
+        else:
+            away_goal = "para voltar para casa com pontos preciosos na tabela"
         gameplan_text = (
-            f"1. Frieza e Bloco Médio: Conter a pressão inicial do {opp_name} na casa deles, deixando o tempo passar para a torcida rival começar a vaiar.\n"
+            f"1. Frieza e Bloco Médio: Conter a pressão inicial do {opp_name} na casa deles, deixando o tempo passar para a torcida rival perder a paciência.\n"
             f"2. Contra-Ataque Cirúrgico: Explorar os buracos da defesa adversária (que vem sofrendo {o_ga_recent} gols recentemente) com lançamentos verticais rápidos.\n"
-            f"3. Solidez Defensiva: Manter a baliza zerada com linhas compactas, aproveitando que nosso time não leva gols há vários jogos e sabe punir erros fora de casa."
+            f"3. Solidez Defensiva: Manter as linhas compactas e proteger a área {away_goal}."
         )
 
     conn.close()
@@ -6146,6 +6595,10 @@ def get_match_scout_dossier(save_id="carreira_ativa", opponent_id=None, season_y
             "team_name": user_team_name,
             "manager_name": manager_name,
             "crest_url": user_crest,
+            "stadium_short": user_stadium_short,
+            "stadium_full": user_stadium_full,
+            "ct_name": user_ct_name,
+            "city": user_city,
             "avg_ovr": user_avg_ovr,
             "standing": dict(user_stand) if user_stand else None,
             "recent_form": user_recent_form,
@@ -6188,12 +6641,18 @@ def get_match_scout_dossier(save_id="carreira_ativa", opponent_id=None, season_y
             "time": match_time,
             "competition": comp_name,
             "stage": stage_name,
+            "base_stage": base_stage,
+            "badge_short": stage_ctx["badge_short"],
             "venue": venue_name,
+            "venue_short": venue_short,
             "mando": "Casa" if is_home else "Fora",
             "is_knockout": is_cup,
+            "is_final": is_final,
+            "is_two_legged": stage_ctx["is_two_legged"],
             "aggregate_info": agg_info,
             "metric_advantage": metric_advantage,
             "metric_status": metric_status,
+            "metric_label_adv": metric_label_adv,
             "stakes_summary": stakes_summary,
             "venue_weight_text": venue_weight_text,
             "home_record_summary": home_record_summary
@@ -6448,8 +6907,8 @@ def get_calendar_fixtures(save_id="carreira_ativa", season_year=None):
     # Identificar o time do usuário e as competições que ele realmente disputa nesta temporada
     cur.execute("SELECT current_team_id, current_team_name FROM saves WHERE id = ?", (save_id,))
     save_row = cur.fetchone()
-    user_tid = int(save_row["current_team_id"] or 112810) if save_row else 112810
-    user_tname = str(save_row["current_team_name"] or "Madureira") if save_row else "Madureira"
+    user_tid = int(save_row["current_team_id"] or 0) if save_row else 0
+    user_tname = str(save_row["current_team_name"] or "Seu Clube") if save_row else "Seu Clube"
 
     cur.execute("""
     SELECT DISTINCT competition_name FROM season_competitions
@@ -6501,7 +6960,6 @@ def get_calendar_fixtures(save_id="carreira_ativa", season_year=None):
     """
     cur.execute(query, (save_id, s_target, format_brazilian_season(s_target)))
     raw_fixtures = [dict(r) for r in cur.fetchall()]
-    conn.close()
 
     def to_iso_fixture_date(d_str):
         if not d_str:
@@ -6562,10 +7020,38 @@ def get_calendar_fixtures(save_id="carreira_ativa", season_year=None):
     valid_upcoming.sort(key=lambda x: to_iso_fixture_date(x.get("data") or x.get("match_date")))
     for idx, u in enumerate(valid_upcoming):
         u["ordem"] = idx + 1
-        c_norm = normalize_competition_name(u.get("competicao") or u.get("competition_name"))
+        raw_c = u.get("competicao") or u.get("competition_name")
+        c_norm = normalize_competition_name(raw_c) or raw_c
         if c_norm:
             u["competicao"] = c_norm
             u["competition_name"] = c_norm
+        opp_tid = int(u.get("adversario_id") or 0)
+        if not opp_tid:
+            m_id = int(u.get("mandante_id") or 0)
+            v_id = int(u.get("visitante_id") or 0)
+            opp_tid = v_id if m_id == user_tid else m_id
+        s_ctx = resolve_match_stage_context(
+            cur,
+            save_id=save_id,
+            season_year=s_target,
+            comp_name=c_norm,
+            user_team_id=user_tid,
+            opponent_id=opp_tid,
+            match_date=u.get("data") or u.get("match_date"),
+            raw_comp=raw_c,
+        )
+        u["stage_name"] = s_ctx["stage_name"]
+        u["fase_nome"] = s_ctx["stage_name"]
+        u["base_stage"] = s_ctx["base_stage"]
+        u["stage_badge"] = s_ctx["badge_short"]
+        u["is_knockout"] = s_ctx["is_knockout"]
+        u["is_final"] = s_ctx["is_final"]
+        u["is_two_legged"] = s_ctx["is_two_legged"]
+        u["metric_status"] = s_ctx["metric_status"]
+        u["metric_advantage"] = s_ctx["metric_advantage"]
+        u["aggregate_info"] = s_ctx["aggregate_info"]
+
+    conn.close()
 
     # Formatar partidas concluídas com dados completos de placar e mando
     completed = []
@@ -7004,18 +7490,8 @@ def get_active_career_context(save_id="carreira_ativa"):
     cur_year = 2028
     cur_date = None
 
-    uprof = os.environ.get("USERPROFILE", "C:\\Users\\Roberto")
-    career_json_paths = [
-        os.path.join(uprof, "Desktop", "Imersao_Modo_Carreira", "DADOS_CARREIRA.json"),
-        os.path.join(uprof, "Desktop", "DADOS_CARREIRA.json"),
-        os.path.join(uprof, "OneDrive", "Desktop", "Imersao_Modo_Carreira", "DADOS_CARREIRA.json"),
-        os.path.join(uprof, "OneDrive", "Desktop", "DADOS_CARREIRA.json"),
-        os.path.join(uprof, "OneDrive", "Área de Trabalho", "Imersao_Modo_Carreira", "DADOS_CARREIRA.json"),
-        os.path.join(uprof, "Área de Trabalho", "Imersao_Modo_Carreira", "DADOS_CARREIRA.json"),
-        os.path.join(uprof, "Desktop", "App_Modo_carreira", "DADOS_CARREIRA.json"),
-        os.path.join(uprof, "Desktop", "Dados_Carreira_FC", "DADOS_CARREIRA.json"),
-        os.path.join(BASE_DIR, "DADOS_CARREIRA.json"),
-    ]
+    import game_config
+    career_json_paths = game_config.get_sync_file_candidates("DADOS_CARREIRA.json", include_legacy_loose=True)
     existing_with_mtime = []
     seen_norm = set()
     for jp in career_json_paths:
@@ -7141,24 +7617,21 @@ def sync_scout_from_contratos_csv(save_id="carreira_ativa", csv_path=None):
     import os
     import fcm_resolver
 
-    uprof = os.environ.get("USERPROFILE", "C:\\Users\\Roberto")
+    import game_config
     search_paths = []
     if csv_path:
         search_paths.append(csv_path)
-    search_paths.extend([
-        os.path.join(uprof, "Desktop", "Imersao_Modo_Carreira", "jogadores_contratos.csv"),
-        os.path.join(uprof, "OneDrive", "Desktop", "Imersao_Modo_Carreira", "jogadores_contratos.csv"),
-        os.path.join(uprof, "Área de Trabalho", "Imersao_Modo_Carreira", "jogadores_contratos.csv"),
-        os.path.join(uprof, "Desktop", "Dados_Carreira_FC", "jogadores_contratos.csv"),
-        os.path.join(uprof, "OneDrive", "Desktop", "Dados_Carreira_FC", "jogadores_contratos.csv"),
-        os.path.join(uprof, "Desktop", "jogadores_contratos.csv"),
-        os.path.join(uprof, "Desktop", "Imersão_Carreira_FC", "jogadores_contratos.csv"),
-        os.path.join(uprof, "Desktop", "Imersao_Carreira_FC", "jogadores_contratos.csv"),
-        os.path.join(uprof, "OneDrive", "Desktop", "Imersão_Carreira_FC", "jogadores_contratos.csv"),
-        os.path.join(uprof, "OneDrive", "Área de Trabalho", "Dados_Carreira_FC", "jogadores_contratos.csv"),
-        os.path.join(uprof, "Área de Trabalho", "Dados_Carreira_FC", "jogadores_contratos.csv"),
-        os.path.join(BASE_DIR, "jogadores_contratos.csv")
-    ])
+    search_paths.extend(game_config.get_sync_file_candidates("jogadores_contratos.csv", include_legacy_loose=True))
+    if not game_config.is_fc27():
+        uprof = os.environ.get("USERPROFILE", "C:\\Users\\Roberto")
+        search_paths.extend([
+            os.path.join(uprof, "OneDrive", "Desktop", "Dados_Carreira_FC", "jogadores_contratos.csv"),
+            os.path.join(uprof, "Desktop", "Imersão_Carreira_FC", "jogadores_contratos.csv"),
+            os.path.join(uprof, "Desktop", "Imersao_Carreira_FC", "jogadores_contratos.csv"),
+            os.path.join(uprof, "OneDrive", "Desktop", "Imersão_Carreira_FC", "jogadores_contratos.csv"),
+            os.path.join(uprof, "OneDrive", "Área de Trabalho", "Dados_Carreira_FC", "jogadores_contratos.csv"),
+            os.path.join(uprof, "Área de Trabalho", "Dados_Carreira_FC", "jogadores_contratos.csv"),
+        ])
 
     csv_existing = []
     for p in search_paths:
@@ -7186,17 +7659,14 @@ def sync_scout_from_contratos_csv(save_id="carreira_ativa", csv_path=None):
 
     # Carregar atributos reais extraídos pelo Live Editor da tabela players em memória (se disponível)
     live_attrs_map = {}
-    json_search_paths = [
-        os.path.join(uprof, "Desktop", "Imersao_Modo_Carreira", "SCOUT_LIVE_DATABASE.json"),
-        os.path.join(uprof, "OneDrive", "Desktop", "Imersao_Modo_Carreira", "SCOUT_LIVE_DATABASE.json"),
-        os.path.join(uprof, "Área de Trabalho", "Imersao_Modo_Carreira", "SCOUT_LIVE_DATABASE.json"),
-        os.path.join(uprof, "Desktop", "Dados_Carreira_FC", "SCOUT_LIVE_DATABASE.json"),
-        os.path.join(uprof, "OneDrive", "Desktop", "Dados_Carreira_FC", "SCOUT_LIVE_DATABASE.json"),
-        os.path.join(uprof, "Desktop", "Imersão_Carreira_FC", "SCOUT_LIVE_DATABASE.json"),
-        os.path.join(uprof, "OneDrive", "Desktop", "Imersão_Carreira_FC", "SCOUT_LIVE_DATABASE.json"),
-        os.path.join(uprof, "Desktop", "SCOUT_LIVE_DATABASE.json"),
-        os.path.join(BASE_DIR, "SCOUT_LIVE_DATABASE.json")
-    ]
+    json_search_paths = game_config.get_sync_file_candidates("SCOUT_LIVE_DATABASE.json", include_legacy_loose=True)
+    if not game_config.is_fc27():
+        uprof = os.environ.get("USERPROFILE", "C:\\Users\\Roberto")
+        json_search_paths.extend([
+            os.path.join(uprof, "OneDrive", "Desktop", "Dados_Carreira_FC", "SCOUT_LIVE_DATABASE.json"),
+            os.path.join(uprof, "Desktop", "Imersão_Carreira_FC", "SCOUT_LIVE_DATABASE.json"),
+            os.path.join(uprof, "OneDrive", "Desktop", "Imersão_Carreira_FC", "SCOUT_LIVE_DATABASE.json"),
+        ])
     json_existing = []
     for jp in json_search_paths:
         if os.path.exists(jp):
@@ -7567,14 +8037,8 @@ def search_live_scout_players(save_id, params):
     Retorna 100% dos dados contratuais reais: Vínculo, Salário, Valor de Mercado e Multa Rescisória.
     """
     # Garantir que a base esteja sincronizada com os dados mais recentes do jogo
-    uprof = os.environ.get("USERPROFILE", "C:\\Users\\Roberto")
-    csv_candidates = [
-        os.path.join(uprof, "Desktop", "Imersao_Modo_Carreira", "jogadores_contratos.csv"),
-        os.path.join(uprof, "OneDrive", "Desktop", "Imersao_Modo_Carreira", "jogadores_contratos.csv"),
-        os.path.join(uprof, "Área de Trabalho", "Imersao_Modo_Carreira", "jogadores_contratos.csv"),
-        os.path.join(uprof, "Desktop", "Dados_Carreira_FC", "jogadores_contratos.csv"),
-        os.path.join(BASE_DIR, "jogadores_contratos.csv")
-    ]
+    import game_config
+    csv_candidates = game_config.get_sync_file_candidates("jogadores_contratos.csv", include_legacy_loose=False)
     latest_csv_path = None
     latest_csv_mtime = 0
     for cp in csv_candidates:
@@ -8090,13 +8554,15 @@ def save_social_post(post_data):
         return None
 
 def get_backup_export_dirs():
+    import game_config
     dirs = []
     userprofile = os.environ.get("USERPROFILE") or "C:\\Users\\Roberto"
+    sync_folder = game_config.get_sync_folder_name()
     candidates = [
-        os.path.join(userprofile, "Desktop", "Imersao_Modo_Carreira"),
-        os.path.join(userprofile, "OneDrive", "Desktop", "Imersao_Modo_Carreira"),
-        os.path.join(userprofile, "Área de Trabalho", "Imersao_Modo_Carreira"),
-        os.path.join(userprofile, "OneDrive", "Área de Trabalho", "Imersao_Modo_Carreira"),
+        os.path.join(userprofile, "Desktop", sync_folder),
+        os.path.join(userprofile, "OneDrive", "Desktop", sync_folder),
+        os.path.join(userprofile, "Área de Trabalho", sync_folder),
+        os.path.join(userprofile, "OneDrive", "Área de Trabalho", sync_folder),
         BASE_DIR
     ]
     for d in candidates:
@@ -8417,8 +8883,8 @@ def get_competition_projections(save_id="carreira_ativa", competition_name=None,
     # Buscar dados do usuário
     cur.execute("SELECT current_team_id, current_team_name, manager_name FROM saves WHERE id = ?", (save_id,))
     s_row = cur.fetchone()
-    user_team_id = s_row["current_team_id"] if s_row else 112810
-    user_team_name = s_row["current_team_name"] if s_row else "Madureira"
+    user_team_id = s_row["current_team_id"] if (s_row and s_row["current_team_id"]) else 0
+    user_team_name = s_row["current_team_name"] if (s_row and s_row["current_team_name"]) else "Seu Clube"
 
     # Buscar clubes da tabela de classificação (ESTRITAMENTE de uma única temporada e sem duplicação de clubes!)
     cur.execute("""
@@ -8832,7 +9298,7 @@ def get_scout_squad_position_comparison(save_id="carreira_ativa", player_id=None
 
     cur.execute("SELECT current_team_id, current_team_name FROM saves WHERE id = ?", (save_id,))
     s_row = cur.fetchone()
-    user_team_id = s_row["current_team_id"] if s_row else 112810
+    user_team_id = s_row["current_team_id"] if (s_row and s_row["current_team_id"]) else 0
     user_team_name = s_row["current_team_name"] if s_row else "Meu Clube"
 
     # 1. Determinar a temporada ativa atual da carreira (para comparar APENAS com quem joga atualmente no clube)

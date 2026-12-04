@@ -4,20 +4,21 @@ import sqlite3
 import urllib.request
 import json
 import re
+import game_config
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # Caminhos preferenciais do repositório local do usuário (suporta qualquer computador / usuário)
 LOCAL_REPO_PATHS = [
+    BASE_DIR,
     os.path.expanduser("~/Documents/GitHub/sigalapelota-fcmania"),
     os.path.expanduser("~/Desktop/sigalapelota-fcmania"),
     "C:/Users/Roberto/Documents/GitHub/sigalapelota-fcmania",
     "C:/Users/Roberto/Desktop/sigalapelota-fcmania",
     os.path.join(BASE_DIR, "sigalapelota-fcmania"),
-    BASE_DIR
 ]
 
-DEFAULT_LIVE_EDITOR_HEADS_DIR = r"C:\FC 26 Live Editor\mods\legacy\data\ui\imgAssets\heads"
+DEFAULT_LIVE_EDITOR_HEADS_DIR = game_config.get_default_live_editor_heads_dir()
 
 def get_heads_dir():
     """Retorna o diretório configurado de heads (Live Editor DDS) ou o caminho padrão."""
@@ -100,30 +101,36 @@ def find_fcm_db():
     global _FCM_DB_PATH
     if _FCM_DB_PATH and os.path.exists(_FCM_DB_PATH):
         return _FCM_DB_PATH
-    
-    # 1. Procura no repositório do usuário (priorizando a versão mais recente)
+
+    patterns = game_config.get_fcm_db_patterns()
+
+    # 1. Prioriza o banco da edição ativa dentro do próprio diretório do app (BASE_DIR)
+    for pat in patterns:
+        dbs = glob.glob(os.path.join(BASE_DIR, pat))
+        if dbs:
+            dbs.sort(key=lambda x: (os.path.getmtime(x), x), reverse=True)
+            _FCM_DB_PATH = dbs[0]
+            return _FCM_DB_PATH
+
+    # 2. Procura nos repositórios locais do usuário respeitando o padrão da edição ativa (FC 26 vs FC 27)
     for repo_path in LOCAL_REPO_PATHS:
         if os.path.exists(repo_path):
-            dbs = glob.glob(os.path.join(repo_path, "*FCM*.db"))
-            if dbs:
-                dbs.sort(key=lambda x: (os.path.getmtime(x), x), reverse=True)
-                _FCM_DB_PATH = dbs[0]
-                return _FCM_DB_PATH
+            for pat in patterns:
+                dbs = glob.glob(os.path.join(repo_path, pat))
+                if dbs:
+                    dbs.sort(key=lambda x: (os.path.getmtime(x), x), reverse=True)
+                    _FCM_DB_PATH = dbs[0]
+                    return _FCM_DB_PATH
 
-    # 2. Procura no workspace atual
-    dbs = glob.glob(os.path.join(BASE_DIR, "*FCM*.db"))
-    if dbs:
-        dbs.sort(key=lambda x: (os.path.getmtime(x), x), reverse=True)
-        _FCM_DB_PATH = dbs[0]
-        return _FCM_DB_PATH
-        
     return None
 
 _NAMES_DB = None
 def get_fcm_name_dict():
     global _NAMES_DB
     if _NAMES_DB is None:
-        json_path = os.path.join(BASE_DIR, "FCM_NAMES_DATABASE.json")
+        json_path = os.path.join(BASE_DIR, game_config.get_fcm_names_filename())
+        if not os.path.exists(json_path) and not game_config.is_fc27():
+            json_path = os.path.join(BASE_DIR, "FCM_NAMES_DATABASE.json")
         if os.path.exists(json_path):
             try:
                 with open(json_path, "r", encoding="utf-8") as f:
@@ -513,11 +520,7 @@ def get_full_player_profile(player_id, save_id="carreira_ativa"):
 
     # 2. Se ainda não achou, buscar diretamente no DADOS_CARREIRA.json (tabela career_playercontract extraída)
     if w_wage <= 0:
-        for json_cand in [
-            os.path.join(os.path.expanduser("~"), "Desktop", "Imersao_Modo_Carreira", "DADOS_CARREIRA.json"),
-            os.path.join(os.path.expanduser("~"), "OneDrive", "Desktop", "Imersao_Modo_Carreira", "DADOS_CARREIRA.json"),
-            os.path.join(BASE_DIR, "DADOS_CARREIRA.json")
-        ]:
+        for json_cand in game_config.get_sync_file_candidates("DADOS_CARREIRA.json", include_legacy_loose=False):
             if os.path.exists(json_cand):
                 try:
                     with open(json_cand, "r", encoding="utf-8", errors="ignore") as jf:
@@ -1043,15 +1046,7 @@ def get_active_career_context(save_id="carreira_ativa"):
     cur_year = 2028
     cur_date = None
 
-    uprof = os.environ.get("USERPROFILE", "C:\\Users\\Roberto")
-    career_json_paths = [
-        os.path.join(uprof, "Desktop", "Imersao_Modo_Carreira", "DADOS_CARREIRA.json"),
-        os.path.join(uprof, "Desktop", "DADOS_CARREIRA.json"),
-        os.path.join(uprof, "OneDrive", "Desktop", "Imersao_Modo_Carreira", "DADOS_CARREIRA.json"),
-        os.path.join(uprof, "Área de Trabalho", "Imersao_Modo_Carreira", "DADOS_CARREIRA.json"),
-        os.path.join(uprof, "Desktop", "Dados_Carreira_FC", "DADOS_CARREIRA.json"),
-        os.path.join(BASE_DIR, "DADOS_CARREIRA.json"),
-    ]
+    career_json_paths = game_config.get_sync_file_candidates("DADOS_CARREIRA.json", include_legacy_loose=True)
     existing_sorted = []
     seen_norm = set()
     for jp in career_json_paths:

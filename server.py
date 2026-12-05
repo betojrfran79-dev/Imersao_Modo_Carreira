@@ -284,60 +284,89 @@ def get_all_user_desktop_dirs():
         
     return dirs
 
+def get_edition_master_lua_content():
+    """Retorna (filename, texto_lua) adaptado para a edição ativa (FC 26 ou FC 27)."""
+    lua_filename = game_config.get_master_lua_filename()
+    sync_folder = game_config.get_sync_folder_name()
+    edition_src = os.path.join(BASE_DIR, lua_filename)
+    fallback_src = os.path.join(BASE_DIR, "EXTRAIR_DADOS_CARREIRA.lua")
+    src_path = edition_src if os.path.exists(edition_src) else fallback_src
+    if not os.path.exists(src_path):
+        return lua_filename, None
+    with open(src_path, "r", encoding="utf-8", errors="ignore") as _sf:
+        lua_payload = _sf.read()
+    if game_config.is_fc27():
+        lua_payload = lua_payload.replace('local folder_name = "Imersao_Modo_Carreira"', f'local folder_name = "{sync_folder}"')
+        lua_payload = lua_payload.replace(r'\\Imersao_Modo_Carreira\\', f'\\\\{sync_folder}\\\\')
+        lua_payload = lua_payload.replace('\\Imersao_Modo_Carreira\\', f'\\{sync_folder}\\')
+        lua_payload = lua_payload.replace('http://localhost:8000', f'http://localhost:{PORT}')
+    return lua_filename, lua_payload
+
+
 def deploy_scripts_to_all_desktops():
     desktops = get_all_user_desktop_dirs()
-    src_lua = os.path.join(BASE_DIR, "EXTRAIR_DADOS_CARREIRA.lua")
-    if not os.path.exists(src_lua):
+    lua_filename, lua_payload = get_edition_master_lua_content()
+    if not lua_payload:
         return [], []
+    src_lua = os.path.join(BASE_DIR, lua_filename)
+    if not os.path.exists(src_lua):
+        src_lua = os.path.join(BASE_DIR, "EXTRAIR_DADOS_CARREIRA.lua")
     
     deployed_folders = []
     deployed_files = []
     
+    sync_folder = game_config.get_sync_folder_name()
+    game_lbl = game_config.get_game_label()
+    patch_lbl = game_config.get_patch_label()
+    default_le_scripts = (
+        r"C:\Program Files\EA Games\EA SPORTS FC 27\FCM 27\Live Editor\lua\scripts"
+        if game_config.is_fc27()
+        else r"C:\Program Files\EA Games\EA SPORTS FC 26\FCM 26\Live Editor\lua\scripts"
+    )
     now_str = datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S")
     readme_content = f"""================================================================================
-🏆 IMERSÃO MODO CARREIRA - SCRIPT MASTER DE EXTRAÇÃO (PATCH FCM)
+🏆 IMERSÃO MODO CARREIRA - SCRIPT MASTER DE EXTRAÇÃO ({patch_lbl} / {game_lbl})
 Atualizado em: {now_str}
 ================================================================================
 
 1. ONDE SALVAR O SCRIPT LUA NO SEU PC:
-   No Patch FC Mania (FCM 26), a pasta do Live Editor fica localizada em:
+   No Patch FC Mania ({patch_lbl}), a pasta de scripts do Live Editor fica em:
    
-   C:\\Program Files\\EA Games\\EA SPORTS FC 26\\FCM 26\\Live Editor\\lua\\
-   (ou na subpasta \\scripts\\)
+   {default_le_scripts}
 
-   Basta copiar o arquivo "EXTRAIR_DADOS_CARREIRA.lua" para dentro da pasta "lua" acima!
+   Basta copiar o arquivo "{lua_filename}" para dentro da pasta "scripts" acima!
 
 2. COMO EXECUTAR NO JOGO:
-   a) Abra o EA SPORTS FC pelo Launcher do Live Editor com o Patch FCM.
+   a) Abra o {game_lbl} pelo Launcher do Live Editor com o Patch {patch_lbl}.
    b) Carregue o seu Modo Carreira normalmente.
    c) Pressione a tecla F9 no teclado para abrir o menu do Live Editor.
-   d) Na aba "Lua Scripts", selecione "EXTRAIR_DADOS_CARREIRA.lua" e clique em "Run Script".
+   d) Na aba "Lua Scripts", selecione "{lua_filename}" e clique em "Run Script".
    e) (Recomendado): Marque a caixinha "Autorun" ao lado do script para extração automática ao jogar!
 
 3. ONDE OS DADOS DA SUA CARREIRA FICAM GUARDADOS:
-   O script cria e atualiza automaticamente esta pasta na sua Área de Trabalho:
-   - jogadores_contratos.csv (Todos os 25.000 jogadores, contratos, atributos e elencos)
-   - FC_CAREER_VAULT_BACKUP.json (Backup completo do clube, finanças e calendário)
+   O script cria e atualiza automaticamente a pasta "{sync_folder}" na sua Área de Trabalho:
+   - jogadores_contratos.csv (Todos os jogadores, contratos, atributos e elencos)
+   - DADOS_CARREIRA.json & FC_CAREER_VAULT_BACKUP.json (Backup completo do clube, finanças e calendário)
    - SCOUT_LIVE_DATABASE.json (Base de atletas para o Scout Inteligente por voz e filtros)
-   - TABELAS_COMPETICOES.json & PROXIMOS_JOGOS_CALENDARIO.json
+   - TABELAS_AO_VIVO.json & PROXIMOS_JOGOS_CALENDARIO.json
 
 4. PRONTO!
-   O aplicativo Imersão Modo Carreira lerá tudo automaticamente em tempo real!
+   O aplicativo Imersão Modo Carreira ({game_lbl} — porta {PORT}) lerá tudo automaticamente em tempo real!
 ================================================================================
 """
 
-    bat_content = """@echo off
+    bat_content = f"""@echo off
 chcp 65001 >nul
 echo ================================================================
-echo 🏆 IMERSAO MODO CARREIRA - ATALHO RAPIDO LIVE EDITOR (PATCH FCM)
+echo 🏆 IMERSAO MODO CARREIRA - ATALHO RAPIDO LIVE EDITOR ({patch_lbl})
 echo ================================================================
 echo.
 echo 1. Abrindo a pasta de scripts do Live Editor...
-set "FCM_LUA=C:\\Program Files\\EA Games\\EA SPORTS FC\\Live Editor\\lua\\scripts"
+set "FCM_LUA={default_le_scripts}"
 if exist "%FCM_LUA%" (
     explorer "%FCM_LUA%"
 ) else (
-    echo [Aviso] Pasta padrao do FCM nao encontrada em Program Files.
+    echo [Aviso] Pasta padrao do {patch_lbl} nao encontrada em Program Files.
 )
 
 echo 2. Abrindo a pasta da Carreira no Desktop...
@@ -347,17 +376,6 @@ echo Concluido!
 pause
 """
 
-    sync_folder = game_config.get_sync_folder_name()
-    game_lbl = game_config.get_game_label()
-    patch_lbl = game_config.get_patch_label()
-
-    with open(src_lua, "r", encoding="utf-8", errors="ignore") as _sf:
-        lua_payload = _sf.read()
-    if game_config.is_fc27():
-        lua_payload = lua_payload.replace('local folder_name = "Imersao_Modo_Carreira"', f'local folder_name = "{sync_folder}"')
-        lua_payload = lua_payload.replace('\\Imersao_Modo_Carreira\\', f'\\{sync_folder}\\')
-        lua_payload = lua_payload.replace('http://localhost:8000', f'http://localhost:{PORT}')
-
     for desk in desktops:
         if not os.path.exists(desk):
             continue
@@ -365,13 +383,13 @@ pause
         tf = os.path.join(desk, sync_folder)
         try:
             os.makedirs(tf, exist_ok=True)
-            dest_lua = os.path.join(tf, "EXTRAIR_DADOS_CARREIRA.lua")
+            dest_lua = os.path.join(tf, lua_filename)
             with open(dest_lua, "w", encoding="utf-8") as _df:
                 _df.write(lua_payload)
             
             readme_p = os.path.join(tf, "LEIA-ME_INSTALACAO_FCM.txt")
             with open(readme_p, "w", encoding="utf-8") as rf:
-                rf.write(readme_content.replace("FCM 26", patch_lbl).replace("EA SPORTS FC 26", game_lbl))
+                rf.write(readme_content)
                 
             bat_p = os.path.join(tf, "ABRIR_PASTAS_E_VER_SCRIPTS.bat")
             with open(bat_p, "w", encoding="utf-8") as bf:
@@ -406,14 +424,14 @@ pause
             except Exception:
                 pass
 
-    # Também tentar copiar direto na pasta do Live Editor da edição ativa se ela existir no disco!
+    # Também tentar copiar direto na pasta lua\scripts do Live Editor da edição ativa se ela existir no disco!
     for lp in game_config.get_live_editor_lua_dirs():
-        if os.path.exists(lp):
+        if os.path.exists(lp) and os.path.basename(lp).lower() == "scripts":
             try:
-                dest_le_lua = os.path.join(lp, "EXTRAIR_DADOS_CARREIRA.lua")
+                dest_le_lua = os.path.join(lp, lua_filename)
                 with open(dest_le_lua, "w", encoding="utf-8") as _lf:
                     _lf.write(lua_payload)
-                print(f"[Career Vault {game_lbl}] 🎯 Copiado automaticamente para o Live Editor: {lp}")
+                print(f"[Career Vault {game_lbl}] 🎯 Copiado automaticamente para o Live Editor: {dest_le_lua}")
                 deployed_files.append(dest_le_lua)
             except Exception:
                 pass
@@ -1960,53 +1978,59 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
             # 16.6 Download do Pacote de Instalação do Script Lua (.ZIP)
             if path in ["/api/setup/download_package", "/api/setup/download_zip"]:
                 zip_buffer = io.BytesIO()
+                lua_filename, lua_payload = get_edition_master_lua_content()
+                game_lbl = game_config.get_game_label()
+                patch_lbl = game_config.get_patch_label()
+                sync_folder = game_config.get_sync_folder_name()
+                default_le_scripts = (
+                    r"C:\Program Files\EA Games\EA SPORTS FC 27\FCM 27\Live Editor\lua\scripts"
+                    if game_config.is_fc27()
+                    else r"C:\Program Files\EA Games\EA SPORTS FC 26\FCM 26\Live Editor\lua\scripts"
+                )
                 with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zf:
-                    lua_src = os.path.join(BASE_DIR, "EXTRAIR_DADOS_CARREIRA.lua")
-                    if os.path.exists(lua_src):
-                        # Colocar tanto na raiz quanto na estrutura de pastas exata do Live Editor no Patch FCM
-                        zf.write(lua_src, arcname="Live Editor/lua/scripts/EXTRAIR_DADOS_CARREIRA.lua")
-                        zf.write(lua_src, arcname="EXTRAIR_DADOS_CARREIRA.lua")
+                    if lua_payload:
+                        zf.writestr(f"Live Editor/lua/scripts/{lua_filename}", lua_payload.encode("utf-8"))
+                        zf.writestr(lua_filename, lua_payload.encode("utf-8"))
                     
-                    readme_text = """================================================================================
-🏆 IMERSÃO MODO CARREIRA - GUIA DE INSTALAÇÃO DO SCRIPT LUA (PATCH FCM)
+                    readme_text = f"""================================================================================
+🏆 IMERSÃO MODO CARREIRA - GUIA DE INSTALAÇÃO DO SCRIPT LUA ({patch_lbl} / {game_lbl})
 ================================================================================
 
 1. ONDE SALVAR O SCRIPT LUA NO SEU PC:
-   No Patch FC Mania (FCM), a pasta do Live Editor fica localizada DENTRO da pasta
-   do seu jogo EA SPORTS FC:
+   No Patch FC Mania ({patch_lbl}), a pasta de scripts do Live Editor fica em:
    
-   C:\\Program Files\\EA Games\\EA SPORTS FC\\Live Editor\\lua\\scripts\\
-   (ou C:\\Arquivos de Programas\\EA Games\\EA SPORTS FC\\Live Editor\\lua\\scripts\\)
+   {default_le_scripts}
 
-   Basta copiar o arquivo "EXTRAIR_DADOS_CARREIRA.lua" para dentro da pasta "scripts" acima!
+   Basta copiar o arquivo "{lua_filename}" para dentro da pasta "scripts" acima!
 
 2. COMO EXECUTAR NO JOGO:
-   a) Abra o EA SPORTS FC pelo Launcher do Live Editor com o Patch FCM.
+   a) Abra o {game_lbl} pelo Launcher do Live Editor com o Patch {patch_lbl}.
    b) Carregue o seu Modo Carreira normalmente.
    c) Pressione a tecla F9 no teclado para abrir o menu do Live Editor.
-   d) Na aba "Lua Scripts", selecione "EXTRAIR_DADOS_CARREIRA.lua" e clique em "Run Script".
+   d) Na aba "Lua Scripts", selecione "{lua_filename}" e clique em "Run Script".
    e) (Recomendado): Marque a caixinha "Autorun" ao lado do script para extração automática ao jogar!
 
 3. ONDE OS DADOS DA SUA CARREIRA FICAM GUARDADOS:
-   O script cria e atualiza automaticamente a pasta na sua Área de Trabalho:
-   C:\\Users\\Roberto\\Desktop\\Dados_Carreira_FC\\
+   O script cria e atualiza automaticamente na sua Área de Trabalho a pasta:
+   Desktop\\{sync_folder}\\
 
    Lá são gerados:
-   - jogadores_contratos.csv (Todos os 25.000 jogadores, contratos, atributos e elencos)
-   - FC_CAREER_VAULT_BACKUP.json (Backup completo do clube, finanças e calendário)
+   - jogadores_contratos.csv (Todos os jogadores, contratos, atributos e elencos)
+   - DADOS_CARREIRA.json & FC_CAREER_VAULT_BACKUP.json (Backup completo do clube, finanças e calendário)
    - SCOUT_LIVE_DATABASE.json (Base de atletas para o Scout Inteligente por voz e filtros)
-   - TABELAS_COMPETICOES.json & PROXIMOS_JOGOS_CALENDARIO.json
+   - TABELAS_AO_VIVO.json & PROXIMOS_JOGOS_CALENDARIO.json
 
 4. PRONTO!
-   O aplicativo Imersão Modo Carreira lerá tudo automaticamente em tempo real!
+   O aplicativo Imersão Modo Carreira ({game_lbl} — porta {PORT}) lerá tudo automaticamente em tempo real!
 ================================================================================
 """
                     zf.writestr("LEIA-ME_INSTALACAO_FCM.txt", readme_text.encode("utf-8"))
 
                 zip_bytes = zip_buffer.getvalue()
+                zip_fname = "Imersao_Carreira_FC27_Setup_LiveEditor.zip" if game_config.is_fc27() else "Imersao_Carreira_Setup_LiveEditor.zip"
                 self.send_response(200)
                 self.send_header("Content-Type", "application/zip")
-                self.send_header("Content-Disposition", 'attachment; filename="Imersao_Carreira_Setup_LiveEditor.zip"')
+                self.send_header("Content-Disposition", f'attachment; filename="{zip_fname}"')
                 self.send_header("Content-Length", str(len(zip_bytes)))
                 self.send_header("Access-Control-Allow-Origin", "*")
                 self.end_headers()
@@ -2015,15 +2039,14 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
 
             # 16.7 Download Direto do Arquivo Lua (.lua)
             if path == "/api/setup/download_script":
-                lua_src = os.path.join(BASE_DIR, "EXTRAIR_DADOS_CARREIRA.lua")
-                if not os.path.exists(lua_src):
-                    return self.send_json({"error": "Script Lua EXTRAIR_DADOS_CARREIRA.lua não encontrado"}, 404)
+                lua_filename, lua_payload = get_edition_master_lua_content()
+                if not lua_payload:
+                    return self.send_json({"error": f"Script Lua {lua_filename} não encontrado"}, 404)
                 
-                with open(lua_src, "rb") as f:
-                    content = f.read()
+                content = lua_payload.encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/plain; charset=utf-8")
-                self.send_header("Content-Disposition", 'attachment; filename="EXTRAIR_DADOS_CARREIRA.lua"')
+                self.send_header("Content-Disposition", f'attachment; filename="{lua_filename}"')
                 self.send_header("Content-Length", str(len(content)))
                 self.send_header("Access-Control-Allow-Origin", "*")
                 self.end_headers()
@@ -2259,7 +2282,13 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
                     team_name=team_name,
                     manager_name=manager_name,
                     user_api_key=user_api_key,
-                    env_api_key=env_k
+                    env_api_key=env_k,
+                    media_url=payload.get("media_url") or payload.get("mediaData") or "",
+                    media_filename=payload.get("media_filename") or "",
+                    match_sheet_image=payload.get("match_sheet_image") or "",
+                    video_start=payload.get("video_start") or 0,
+                    video_end=payload.get("video_end") or 0,
+                    base_dir=BASE_DIR,
                 )
                 return self.send_json(res)
 
@@ -3700,17 +3729,21 @@ Retorne exclusivamente o objeto JSON válido, sem texto explicativo nem markdown
                 ids_str = ", ".join(str(int(pid)) for pid in player_ids)
 
                 lua_code = f'''-- ==============================================================================
--- 📸 FC CAREER VAULT & SIGA LA PELOTA - CAPTURA DE MINIFACES (LIVE EDITOR)
+-- 📸 FC CAREER VAULT & SIGA LA PELOTA - CAPTURA DE MINIFACES (LIVE EDITOR {game_config.get_game_label()})
 -- Total de Atletas Selecionados: {len(player_ids)}
 -- Destino das Minifaces (.dds): {heads_dir}
 -- ==============================================================================
+
+require 'imports/career_mode/helpers'
+require 'imports/other/helpers'
 
 if not IsInCM() then
     MessageBox("⚠️ MODO CARREIRA NÃO DETECTADO", "Por favor, carregue o seu Save no Modo Carreira antes de executar a captura de minifaces!")
     return
 end
 
-local DIR_HEADS = "{heads_dir}"
+local DIR_HEADS = [[{heads_dir}]]
+local goalkeepers = GetGoalkeepers()
 
 local player_ids = {{ {ids_str} }}
 local added_count = 0
@@ -3719,11 +3752,15 @@ PlayerCaptureSetOutputDirectory(DIR_HEADS)
 PlayerCaptureSetCamera(1)
 PlayerCaptureSetSize(256, 256)
 PlayerCaptureSetType(1)
+if PlayerCaptureSetArgs then
+    PlayerCaptureSetArgs(0, 0)
+end
 
 for i=1, #player_ids do
     local pid = player_ids[i]
     local tid = GetTeamIdFromPlayerId(pid) or 0
-    PlayerCaptureAddPlayer(pid, tid, false)
+    local is_gk = (goalkeepers and goalkeepers[pid] ~= nil) or false
+    PlayerCaptureAddPlayer(pid, tid, is_gk)
     added_count = added_count + 1
 end
 
@@ -3735,9 +3772,9 @@ else
 end
 '''
                 saved_locations = []
-                # Salvar nas pastas do Live Editor da edição ativa se existirem
+                # Salvar na pasta lua\scripts do Live Editor da edição ativa se existir
                 for le_lua_folder in game_config.get_live_editor_lua_dirs():
-                    if os.path.exists(le_lua_folder):
+                    if os.path.exists(le_lua_folder) and os.path.basename(le_lua_folder).lower() == "scripts":
                         le_path = os.path.join(le_lua_folder, "capturar_minifaces.lua")
                         try:
                             with open(le_path, "w", encoding="utf-8") as f:

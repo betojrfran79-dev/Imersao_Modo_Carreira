@@ -1110,7 +1110,7 @@ function renderLiveKnockoutMatches(matches) {
 
   container.innerHTML = displayMatches.map((m, idx) => {
     const isUser = m.is_user_match === 1;
-    const isTwoLegged = (m.is_two_legged === 1) || (m.agg_home_score !== null && m.agg_home_score !== undefined && m.agg_home_score !== "") || (m.leg1_home_score !== null && m.leg1_home_score !== undefined);
+    const isTwoLegged = (m.is_two_legged === 1) || (m.is_two_legged !== 0 && m.leg2_home_score !== null && m.leg2_home_score !== undefined);
     
     // Placar central (prioriza placar agregado se for de dois jogos)
     let mainScoreH = (m.agg_home_score !== null && m.agg_home_score !== undefined) ? m.agg_home_score : m.home_score;
@@ -1134,7 +1134,7 @@ function renderLiveKnockoutMatches(matches) {
     const isFinal = (currentStandingsStage && currentStandingsStage.toLowerCase().includes("final")) || (m.stage_name && m.stage_name.toLowerCase().includes("final"));
     const winBadgeText = isFinal ? "🏆 CAMPEÃO" : "CLASSIFICADO";
 
-    // Sub-strip de jogos de ida e volta se disponível
+    // Sub-strip de jogos de ida e volta ou info de jogo único se disponível
     let legsHtml = "";
     if (isTwoLegged) {
       const parts = [];
@@ -1152,6 +1152,10 @@ function renderLiveKnockoutMatches(matches) {
       } else if (m.aggregate_info) {
         legsHtml = `<div class="kc-legs-breakdown"><span class="kc-leg-item">${escapeHtml(m.aggregate_info)}</span></div>`;
       }
+    } else if (m.penalties_home_score !== null && m.penalties_home_score !== undefined && m.penalties_away_score !== null && m.penalties_away_score !== undefined) {
+      legsHtml = `<div class="kc-legs-breakdown"><span class="kc-leg-item" style="color: var(--accent-gold);">Pênaltis: <b>${m.penalties_home_score} x ${m.penalties_away_score}</b></span></div>`;
+    } else if (m.aggregate_info && !String(m.aggregate_info).toLowerCase().includes("placar da ida")) {
+      legsHtml = `<div class="kc-legs-breakdown"><span class="kc-leg-item">${escapeHtml(m.aggregate_info)}</span></div>`;
     }
 
     return `
@@ -5292,7 +5296,7 @@ function initKnockoutEditorModal() {
         stageInput.value = activeStage.stageName;
         const matches = activeStage.matches || [];
         if (matches.length > 0) {
-          const firstIsTwo = (matches[0].is_two_legged === 1) || (matches[0].agg_home_score !== null && matches[0].agg_home_score !== undefined) || (matches[0].leg1_home_score !== null && matches[0].leg1_home_score !== undefined);
+          const firstIsTwo = (matches[0].is_two_legged === 1) || (matches[0].is_two_legged !== 0 && matches[0].leg2_home_score !== null && matches[0].leg2_home_score !== undefined);
           formatSelect.value = firstIsTwo ? "TWO_LEGGED" : "SINGLE";
           matches.forEach(m => appendMatchRow(m));
         } else {

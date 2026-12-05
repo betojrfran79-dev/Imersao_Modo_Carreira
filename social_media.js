@@ -512,6 +512,36 @@ window.initVideoTrimLoop = function(videoEl, customStart, customEnd) {
 };
 
 
+// Anexo opcional de Print da Súmula / Fatos da Partida (funciona junto com o vídeo!)
+window.handleMatchSheetSelect = function(event) {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const dataUrl = e.target.result;
+    window.SocialStudioState.matchSheetImage = {
+      dataUrl: dataUrl,
+      filename: file.name
+    };
+    const wrap = document.getElementById("socialMatchSheetPreviewWrap");
+    const thumb = document.getElementById("socialMatchSheetThumb");
+    const nameEl = document.getElementById("socialMatchSheetName");
+    if (thumb) thumb.src = dataUrl;
+    if (nameEl) nameEl.textContent = `Súmula pronta: ${file.name}`;
+    if (wrap) wrap.style.display = "inline-flex";
+    if (window.showToast) window.showToast("📋 Print da Súmula anexado! A IA lerá minutagem e autores exatos.", "success");
+  };
+  reader.readAsDataURL(file);
+};
+
+window.clearMatchSheetImage = function() {
+  window.SocialStudioState.matchSheetImage = null;
+  const inp = document.getElementById("socialMatchSheetInput");
+  const wrap = document.getElementById("socialMatchSheetPreviewWrap");
+  if (inp) inp.value = "";
+  if (wrap) wrap.style.display = "none";
+};
+
 // Upload manual de arquivo caso o usuário queira subir outro print/vídeo
 window.handleManualMediaSelect = async function(event) {
   const file = event.target.files && event.target.files[0];
@@ -817,9 +847,10 @@ async function executeMediaGeneration(useFullCareerData = false) {
     window.SocialStudioState.uploadPromise = null;
   }
 
-  // Obter mídia atual (se houver)
+  // Obter mídia atual (se houver — sempre preferindo URL persistente quando url for blob:!)
   const media = window.SocialStudioState.latestMedia;
-  let mediaUrl = media ? media.url : null;
+  let mediaUrl = media ? ((media.url && !String(media.url).startsWith("blob:")) ? media.url : (media.persistent_url || media.url)) : null;
+  let mediaFilename = media ? (media.filename || "") : "";
   let mediaType = media ? media.type : null;
   let videoStart = parseFloat(document.getElementById("socialTrimStart")?.value || 0);
   let videoEnd = parseFloat(document.getElementById("socialTrimEnd")?.value || 30);
@@ -845,24 +876,36 @@ async function executeMediaGeneration(useFullCareerData = false) {
   if (window.lucide) lucide.createIcons();
 
   if (hintEl) {
-    hintEl.textContent = useFullCareerData 
-      ? "Extraindo súmula, classificação e elenco do save para cruzamento contextual..."
-      : "Conectando ao modelo de IA multimodal...";
+    const hasSheet = Boolean(window.SocialStudioState?.matchSheetImage?.dataUrl);
+    if (mediaType === "video") {
+      hintEl.textContent = hasSheet
+        ? "Enviando Súmula (print) + vídeo completo para a IA assistir (cronologia, gols e áudio)..."
+        : "Enviando vídeo completo para a IA assistir do início ao fim (cronologia, placar, gols e áudio)...";
+    } else if (hasSheet) {
+      hintEl.textContent = "Lendo print da Súmula + cruzando com os dados do save...";
+    } else {
+      hintEl.textContent = useFullCareerData
+        ? "Extraindo classificação, elenco e partidas do save para cruzamento contextual..."
+        : "Conectando ao modelo de IA multimodal...";
+    }
   }
 
   try {
     const userApiKey = localStorage.getItem("userGeminiKey") || localStorage.getItem("GEMINI_API_KEY") || localStorage.getItem("gemini_api_key") || localStorage.getItem("user_gemini_api_key") || "";
+    const matchSheetDataUrl = window.SocialStudioState?.matchSheetImage?.dataUrl || "";
 
     const payload = {
       notes: promptText || "Análise oficial da temporada e momento esportivo do clube",
       prompt: promptText || "Análise oficial da temporada e momento esportivo do clube",
-      competition: window.SocialStudioState?.lastMatchCompetition || "",
+      competition: promptText ? "" : (window.SocialStudioState?.lastMatchCompetition || ""),
       use_full_career_data: useFullCareerData,
       postAuthor: personaKey,
       persona: personaKey,
       journalist: journalistName,
       media_url: mediaUrl,
       mediaData: mediaUrl,
+      media_filename: mediaFilename,
+      match_sheet_image: matchSheetDataUrl,
       media_type: mediaType,
       mediaType: mediaType,
       video_start: videoStart,
@@ -887,11 +930,19 @@ async function executeMediaGeneration(useFullCareerData = false) {
       throw new Error(data.message || "Falha na geração");
     }
 
-    // Atualiza badge de IA
+    // Atualiza badge de IA (mostrando exatamente o modo real: Súmula + Vídeo Completo / Frames!)
     const aiBadge = document.getElementById("socialAiSourceBadge");
     if (aiBadge) {
+      const vMode = String(data.video_mode || "none");
+      const hasSheet = Boolean(data.has_match_sheet_image);
+      const vFrames = Number(data.visual_frames_count || 0);
+      const tags = [];
+      if (hasSheet) tags.push("📋 SÚMULA");
+      if (vMode === "full_video_gemini") tags.push("🎬 VÍDEO COMPLETO");
+      else if (vFrames > 0) tags.push(`🎬 ${vFrames} FRAMES`);
+      const prefix = tags.length > 0 ? `${tags.join(" + ")} • ` : "";
       if (data.source && data.source.startsWith("gemini")) {
-        aiBadge.textContent = useFullCareerData ? `IA + SAVE: ${data.source.toUpperCase()}` : `IA: ${data.source.toUpperCase()}`;
+        aiBadge.textContent = useFullCareerData ? `${prefix}IA + SAVE: ${data.source.toUpperCase()}` : `${prefix}IA: ${data.source.toUpperCase()}`;
         aiBadge.style.background = "rgba(0, 255, 102, 0.15)";
         aiBadge.style.color = "var(--neon-green)";
       } else {
@@ -1263,64 +1314,130 @@ window.toggleNewsSideWidget = function(mode) {
 };
 
 function buildNewsSideWidgetHtml(news, clubName) {
-  // Dá preferência aos dados em tempo real da tabela (dashboard ativo), garantindo pontuação da última rodada
-  let standings = [];
-  if (window.cachedDashboardData && window.cachedDashboardData.standings && window.cachedDashboardData.standings.length > 0) {
-    standings = window.cachedDashboardData.standings;
-  } else if (news && news.standings_snippet && news.standings_snippet.length > 0) {
-    standings = news.standings_snippet;
-  }
-  
-  const nextFix = (news && news.next_fixture) || (window.cachedDashboardData && window.cachedDashboardData.next_match) || (window.cachedDashboardData && window.cachedDashboardData.calendar_fixtures && window.cachedDashboardData.calendar_fixtures.find(f => !f.is_completed)) || null;
+  const nextFix =
+    (news && news.next_fixture) ||
+    (window.cachedDashboardData && window.cachedDashboardData.next_match) ||
+    (window.cachedDashboardData && window.cachedDashboardData.proximos_jogos && window.cachedDashboardData.proximos_jogos[0]) ||
+    (window.cachedDashboardData && window.cachedDashboardData.calendar_fixtures && window.cachedDashboardData.calendar_fixtures.find(f => !f.is_completed)) ||
+    null;
 
-  // Renderiza até 4 linhas da tabela G-4
-  const top4 = standings.slice(0, 4);
-  const standingsRowsHtml = top4.length > 0 ? top4.map((s, idx) => {
-    const posNum = parseInt(s.position || s.pos || (idx + 1), 10) || (idx + 1);
-    const isMe = (s.team_name || "").toLowerCase() === (clubName || "").toLowerCase();
-    const pointsNum = (s.points !== undefined && s.points !== null) ? s.points : 0;
-    const playedNum = s.played || s.matches_played || 0;
-    const teamNameStr = s.team_name || s.name || "Clube";
-    const crestUrlStr = s.crest_url || s.crest || '/assets/default_crest.png';
-    return `
-      <div style="display: grid; grid-template-columns: 24px 22px 1fr 34px 28px; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 4px; font-size: 0.78rem; ${isMe ? 'background: rgba(245, 158, 11, 0.2); font-weight: 800; color: #facc15;' : 'color: #e2e8f0;'}">
-        <span style="font-weight: 800; text-align: center; color: ${posNum === 1 ? '#facc15' : '#94a3b8'};">${posNum}º</span>
-        <img src="${crestUrlStr}" style="width: 18px; height: 18px; object-fit: contain;" onerror="this.src='/assets/default_crest.png'" />
-        <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${teamNameStr}</span>
-        <span style="text-align: right; font-weight: 800; color: #fff;">${pointsNum}p</span>
-        <span style="text-align: right; color: #94a3b8; font-size: 0.72rem;">${playedNum}J</span>
+  const nextCompName = (news && news.sidebar_comp_name) || (nextFix && (nextFix.competition_name || nextFix.competicao)) || (news && news.competition) || "Competição";
+  const nextCompLow = String(nextCompName || "").toLowerCase();
+  const isPureKnockoutComp = nextCompLow.includes("copa do brasil") || nextCompLow.includes("supercopa") || nextCompLow.includes("recopa");
+  const isNextKnockout =
+    (news && news.sidebar_widget_mode === "knockout") ||
+    Boolean(nextFix && nextFix.is_knockout) ||
+    isPureKnockoutComp;
+
+  const nextStageLabel =
+    (news && news.sidebar_stage_label) ||
+    (nextFix && (nextFix.stage_name || nextFix.fase_nome || nextFix.base_stage)) ||
+    (isPureKnockoutComp ? "Fase Eliminatória" : "");
+
+  // Para liga/pontos corridos: usa estritamente a tabela da competição do PRÓXIMO ADVERSÁRIO (nunca de estadual já encerrado!)
+  let standings = [];
+  if (!isNextKnockout) {
+    if (news && Array.isArray(news.standings_snippet) && news.standings_snippet.length > 0) {
+      standings = news.standings_snippet;
+    } else if (window.cachedDashboardData && Array.isArray(window.cachedDashboardData.standings) && window.cachedDashboardData.standings.length > 0) {
+      const compRoot = nextCompLow.replace(/^campeonato\s+/, "").trim();
+      const filtered = window.cachedDashboardData.standings.filter(s => {
+        const sc = String(s.competition_name || "").toLowerCase().replace(/^campeonato\s+/, "").trim();
+        return compRoot && sc && (sc === compRoot || sc.includes(compRoot) || compRoot.includes(sc));
+      });
+      standings = filtered.length > 0 ? filtered : window.cachedDashboardData.standings;
+    }
+  }
+
+  // Conteúdo da Aba 1: Tabela G-4 (se liga/grupos) OU Card da Fase de Mata-Mata (se Copa do Brasil / eliminatória)
+  let firstTabTitle = "Tabela G-4";
+  let firstTabBodyHtml = "";
+
+  if (isNextKnockout) {
+    firstTabTitle = (nextFix && nextFix.is_final) ? "🏆 Final" : "⚔️ Mata-Mata";
+    const koStagePretty = nextStageLabel || "Fase Eliminatória";
+    const koRegInfo = (nextFix && (nextFix.metric_advantage || nextFix.aggregate_info)) || "Confronto Eliminatório";
+    firstTabBodyHtml = `
+      <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 14px 8px; text-align: center; background: rgba(0,0,0,0.28); border-radius: 6px; border: 1px solid rgba(250,204,21,0.28);">
+        <span style="font-size: 0.7rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #facc15;">
+          ${(nextFix && nextFix.is_final) ? "🏆 DECISÃO DE TÍTULO" : "⚔️ COMPETIÇÃO ELIMINATÓRIA"}
+        </span>
+        <div style="font-size: 0.98rem; font-weight: 900; color: #fff; line-height: 1.2;">
+          ${escapeHtml(nextCompName)}
+        </div>
+        <span style="display: inline-block; padding: 4px 10px; border-radius: 999px; background: rgba(250,204,21,0.16); border: 1px solid rgba(250,204,21,0.5); color: #fde047; font-size: 0.76rem; font-weight: 800;">
+          ${escapeHtml(koStagePretty)}
+        </span>
+        <div style="font-size: 0.7rem; color: #cbd5e1; margin-top: 2px;">
+          ${escapeHtml(koRegInfo)}
+        </div>
       </div>
     `;
-  }).join('') : `
-    <div style="padding: 10px; font-size: 0.78rem; color: #94a3b8; text-align: center;">Classificação em atualização...</div>
-  `;
+  } else {
+    const top4 = standings.slice(0, 4);
+    const standingsRowsHtml = top4.length > 0 ? top4.map((s, idx) => {
+      const posNum = parseInt(s.position || s.pos || (idx + 1), 10) || (idx + 1);
+      const isMe = (s.team_name || "").toLowerCase() === (clubName || "").toLowerCase();
+      const pointsNum = (s.points !== undefined && s.points !== null) ? s.points : 0;
+      const playedNum = s.played || s.matches_played || 0;
+      const teamNameStr = s.team_name || s.name || "Clube";
+      const crestUrlStr = s.crest_url || s.crest || '/assets/default_crest.png';
+      return `
+        <div style="display: grid; grid-template-columns: 24px 22px 1fr 34px 28px; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 4px; font-size: 0.78rem; ${isMe ? 'background: rgba(245, 158, 11, 0.2); font-weight: 800; color: #facc15;' : 'color: #e2e8f0;'}">
+          <span style="font-weight: 800; text-align: center; color: ${posNum === 1 ? '#facc15' : '#94a3b8'};">${posNum}º</span>
+          <img src="${crestUrlStr}" style="width: 18px; height: 18px; object-fit: contain;" onerror="this.src='/assets/default_crest.png'" />
+          <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(teamNameStr)}</span>
+          <span style="text-align: right; font-weight: 800; color: #fff;">${pointsNum}p</span>
+          <span style="text-align: right; color: #94a3b8; font-size: 0.72rem;">${playedNum}J</span>
+        </div>
+      `;
+    }).join('') : `
+      <div style="padding: 10px; font-size: 0.78rem; color: #94a3b8; text-align: center;">Tabela da ${escapeHtml(nextCompName)} em atualização...</div>
+    `;
+
+    firstTabBodyHtml = `
+      <div style="font-size: 0.67rem; font-weight: 800; color: #93c5fd; text-transform: uppercase; letter-spacing: 0.04em; padding: 0 6px 2px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+        ${escapeHtml(nextCompName)} • G-4
+      </div>
+      <div style="display: grid; grid-template-columns: 24px 22px 1fr 34px 28px; font-size: 0.65rem; color: #94a3b8; font-weight: 800; text-transform: uppercase; padding: 0 6px 4px 6px; border-bottom: 1px solid rgba(255,255,255,0.06);">
+        <span>POS</span>
+        <span></span>
+        <span>CLUBE</span>
+        <span style="text-align: right;">PTS</span>
+        <span style="text-align: right;">J</span>
+      </div>
+      ${standingsRowsHtml}
+    `;
+  }
 
   // Renderiza Próximo Duelo
   let fixtureHtml = "";
   if (nextFix) {
-    const isHome = (nextFix.home_team || nextFix.home_team_name || "").toLowerCase().includes((clubName || "").toLowerCase());
-    const dateFormatted = nextFix.fixture_date || nextFix.match_date || "Em breve";
-    const compName = nextFix.competition_name || news.competition || "Calendário Oficial";
-    const homeTeam = nextFix.home_team || nextFix.home_team_name || clubName;
-    const awayTeam = nextFix.away_team || nextFix.away_team_name || "Adversário";
+    const isHome = (nextFix.home_team || nextFix.home_team_name || nextFix.mandante || "").toLowerCase().includes((clubName || "").toLowerCase());
+    const dateFormatted = nextFix.fixture_date || nextFix.match_date || nextFix.data || "Em breve";
+    const compName = nextFix.competition_name || nextFix.competicao || news.competition || "Calendário Oficial";
+    const stageSub = nextFix.stage_badge || nextFix.stage_name || nextFix.fase_nome || "";
+    const homeTeam = nextFix.home_team || nextFix.home_team_name || nextFix.mandante || clubName;
+    const awayTeam = nextFix.away_team || nextFix.away_team_name || nextFix.visitante || "Adversário";
     const homeCrest = nextFix.home_crest || "/assets/default_crest.png";
     const awayCrest = nextFix.away_crest || "/assets/default_crest.png";
 
     fixtureHtml = `
       <div style="display: flex; flex-direction: column; gap: 8px; padding-top: 4px;">
-        <div style="font-size: 0.7rem; color: #facc15; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; display: flex; justify-content: space-between;">
-          <span>${compName}</span>
-          <span style="color: #cbd5e1;">${dateFormatted}</span>
+        <div style="font-size: 0.7rem; color: #facc15; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; display: flex; justify-content: space-between; gap: 6px;">
+          <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(compName)}</span>
+          <span style="color: #cbd5e1; flex-shrink: 0;">${escapeHtml(dateFormatted)}</span>
         </div>
+        ${stageSub ? `<div style="font-size: 0.68rem; color: ${isNextKnockout ? '#fde047' : '#93c5fd'}; font-weight: 700; margin-top: -4px;">${escapeHtml(stageSub)}</div>` : ''}
         <div style="display: flex; align-items: center; justify-content: space-around; background: rgba(0,0,0,0.3); padding: 10px 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.08);">
           <div style="text-align: center; flex: 1;">
             <img src="${homeCrest}" style="width: 32px; height: 32px; object-fit: contain; margin: 0 auto 4px auto; display: block;" onerror="this.src='/assets/default_crest.png'" />
-            <div style="font-size: 0.75rem; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 90px;">${homeTeam}</div>
+            <div style="font-size: 0.75rem; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 90px;">${escapeHtml(homeTeam)}</div>
           </div>
           <div style="font-size: 0.82rem; font-weight: 900; color: #facc15; padding: 0 8px;">VS</div>
           <div style="text-align: center; flex: 1;">
             <img src="${awayCrest}" style="width: 32px; height: 32px; object-fit: contain; margin: 0 auto 4px auto; display: block;" onerror="this.src='/assets/default_crest.png'" />
-            <div style="font-size: 0.75rem; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 90px;">${awayTeam}</div>
+            <div style="font-size: 0.75rem; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 90px;">${escapeHtml(awayTeam)}</div>
           </div>
         </div>
         <div style="font-size: 0.7rem; color: #94a3b8; text-align: center;">
@@ -1335,15 +1452,15 @@ function buildNewsSideWidgetHtml(news, clubName) {
   }
 
   return `
-    <!-- Card Editorial: Classificação G-4 & Próximo Confronto do Calendário -->
+    <!-- Card Editorial: Classificação G-4 / Mata-Mata & Próximo Confronto do Calendário -->
     <div class="news-side-editorial-card" style="background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%); color: #fff; border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden; box-shadow: 0 8px 24px rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.1); min-height: 200px;">
       
-      <!-- Topo: Tabs Interativas para alternar entre Tabela e Duelo -->
+      <!-- Topo: Tabs Interativas para alternar entre Tabela/Mata-Mata e Duelo -->
       <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 8px; margin-bottom: 10px;">
         <span style="font-size: 0.72rem; font-weight: 900; text-transform: uppercase; letter-spacing: 0.06em; color: #facc15;">MOMENTO REAL</span>
         <div style="display: flex; gap: 4px;">
           <button type="button" id="btnSideTabStandings" onclick="window.toggleNewsSideWidget('standings')" style="background: rgba(245, 158, 11, 0.25); border: 1px solid #facc15; color: #facc15; font-size: 0.68rem; font-weight: 800; padding: 2px 7px; border-radius: 4px; cursor: pointer;">
-            Tabela G-4
+            ${firstTabTitle}
           </button>
           <button type="button" id="btnSideTabFixture" onclick="window.toggleNewsSideWidget('fixture')" style="background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255,255,255,0.15); color: #cbd5e1; font-size: 0.68rem; font-weight: 700; padding: 2px 7px; border-radius: 4px; cursor: pointer;">
             Próximo Duelo
@@ -1351,16 +1468,9 @@ function buildNewsSideWidgetHtml(news, clubName) {
         </div>
       </div>
 
-      <!-- Conteúdo 1: Classificação Atual -->
+      <!-- Conteúdo 1: Classificação Atual da Competição do Próximo Jogo OU Fase de Mata-Mata -->
       <div id="newsSideStandingsView" style="display: flex; flex-direction: column; gap: 4px;">
-        <div style="display: grid; grid-template-columns: 24px 22px 1fr 34px 28px; font-size: 0.65rem; color: #94a3b8; font-weight: 800; text-transform: uppercase; padding: 0 6px 4px 6px; border-bottom: 1px solid rgba(255,255,255,0.06);">
-          <span>POS</span>
-          <span></span>
-          <span>CLUBE</span>
-          <span style="text-align: right;">PTS</span>
-          <span style="text-align: right;">J</span>
-        </div>
-        ${standingsRowsHtml}
+        ${firstTabBodyHtml}
       </div>
 
       <!-- Conteúdo 2: Próximo Confronto (Inicialmente Oculto) -->
@@ -2323,6 +2433,13 @@ window.sendSportsChatMessage = async function() {
 
   try {
     const apiKey = localStorage.getItem("userGeminiKey") || localStorage.getItem("GEMINI_API_KEY") || localStorage.getItem("gemini_api_key") || localStorage.getItem("user_gemini_api_key") || "";
+    const activeMediaObj = window.SocialStudioState?.latestMedia || null;
+    const activeMediaUrl = activeMediaObj
+      ? ((activeMediaObj.url && !String(activeMediaObj.url).startsWith("blob:")) ? activeMediaObj.url : (activeMediaObj.persistent_url || activeMediaObj.url || ""))
+      : (window.SocialStudioState?.activeGeneratedPost?.media_url || "");
+    const activeMediaFilename = activeMediaObj?.filename || "";
+    const activeVStart = parseFloat(document.getElementById("socialTrimStart")?.value || 0) || 0;
+    const activeVEnd = parseFloat(document.getElementById("socialTrimEnd")?.value || 0) || 0;
     const res = await fetch("/api/media/ai-chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -2333,6 +2450,11 @@ window.sendSportsChatMessage = async function() {
         save_id: saveId,
         club_name: currentClub,
         manager_name: currentMgr,
+        media_url: activeMediaUrl,
+        media_filename: activeMediaFilename,
+        match_sheet_image: window.SocialStudioState?.matchSheetImage?.dataUrl || "",
+        video_start: activeVStart,
+        video_end: activeVEnd,
         apiKey: apiKey
       })
     });

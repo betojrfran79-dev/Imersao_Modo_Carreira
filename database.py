@@ -295,6 +295,22 @@ def init_db():
     )
     """)
 
+    # 8.5 Súmula Automática de Participação por Partida (Delta de Jogos/Gols/Assistências)
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS match_lineups (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        match_id INTEGER NOT NULL,
+        player_id INTEGER NOT NULL,
+        player_name TEXT NOT NULL,
+        position TEXT DEFAULT '',
+        goals INTEGER DEFAULT 0,
+        assists INTEGER DEFAULT 0,
+        is_motm INTEGER DEFAULT 0,
+        UNIQUE(match_id, player_id),
+        FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE CASCADE
+    )
+    """)
+
     # 9. Estatísticas de Jogadores por Temporada e Competição
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS player_season_stats (
@@ -1658,6 +1674,40 @@ def sync_full_career(save_id, full_data, purge_previous=False):
             if cn_norm:
                 user_active_comps_norm.add(cn_norm.lower())
 
+    # Garantir tabela match_lineups para súmula automática por delta de partida
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS match_lineups (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        match_id INTEGER NOT NULL,
+        player_id INTEGER NOT NULL,
+        player_name TEXT NOT NULL,
+        position TEXT DEFAULT '',
+        goals INTEGER DEFAULT 0,
+        assists INTEGER DEFAULT 0,
+        is_motm INTEGER DEFAULT 0,
+        UNIQUE(match_id, player_id)
+    )
+    """)
+
+    # Snapshot anterior de estatísticas dos jogadores nesta temporada (para calcular súmula automática por delta!)
+    cur.execute("""
+    SELECT player_id, player_name, position, appearances, goals, assists, motms
+    FROM player_season_stats
+    WHERE save_id = ? AND season_year = ? AND team_id = ? AND competition_name = 'Geral'
+    """, (save_id, season_year, team_id))
+    prev_player_stats = {
+        int(r["player_id"]): {
+            "name": r["player_name"],
+            "position": r["position"],
+            "appearances": int(r["appearances"] or 0),
+            "goals": int(r["goals"] or 0),
+            "assists": int(r["assists"] or 0),
+            "motms": int(r["motms"] or 0),
+        }
+        for r in cur.fetchall()
+    }
+    newly_inserted_user_matches = []
+
     for m in matches:
         m_date = sanitize_date_str(m.get("match_date", start_date), season_year)
         m_season = format_brazilian_season(m.get("season_year"), m_date)
@@ -1709,10 +1759,13 @@ def sync_full_career(save_id, full_data, purge_previous=False):
             UPDATE matches SET
                 match_date = ?, home_score = ?, away_score = ?, home_team_id = ?, away_team_id = ?,
                 home_team_name = ?, away_team_name = ?, is_user_match = ?, user_team_id = ?,
-                motm_player_id = ?, motm_player_name = ?
+                motm_player_id = CASE WHEN ? > 0 THEN ? ELSE motm_player_id END,
+                motm_player_name = CASE WHEN ? != '' THEN ? ELSE motm_player_name END
             WHERE id = ?
-            """, (date_to_use, h_score, a_score, h_id, a_id, h_name, a_name, is_u, u_id, motm_id, motm_name, match_id))
-            cur.execute("DELETE FROM match_scorers WHERE match_id = ?", (match_id,))
+            """, (date_to_use, h_score, a_score, h_id, a_id, h_name, a_name, is_u, u_id, motm_id, motm_id, motm_name, motm_name, match_id))
+            scorers = m.get("scorers", [])
+            if scorers:
+                cur.execute("DELETE FROM match_scorers WHERE match_id = ?", (match_id,))
         else:
             cur.execute("""
             INSERT INTO matches (
@@ -1723,8 +1776,13 @@ def sync_full_career(save_id, full_data, purge_previous=False):
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (save_id, m_season, m_date, comp, h_id, h_name, a_id, a_name, h_score, a_score, is_u, u_id, motm_id, motm_name))
             match_id = cur.lastrowid
+            if is_u == 1 and str(m_season) == str(season_year):
+                newly_inserted_user_matches.append({
+                    "match_id": match_id,
+                    "user_goals": h_score if h_id == team_id else a_score,
+                })
+            scorers = m.get("scorers", [])
 
-        scorers = m.get("scorers", [])
         for s in scorers:
             p_id = int(s.get("player_id", 0))
             p_name = s.get("player_name", "")
@@ -1797,6 +1855,49 @@ def sync_full_career(save_id, full_data, purge_previous=False):
             float(p.get("market_value", 0.0)), float(p.get("weekly_wage", 0.0)),
             p_apps, p_goals, p_assists, p_rating, p_motms, p_yel, p_red, p_cs, p_conc, p_saves
         ))
+
+    # Súmula Automática por Delta de Partida:
+    # Quando exatamente 1 nova partida do clube entrou neste sync, comparamos o acumulado
+    # novo vs anterior de cada atleta para gravar QUEM JOGOU, QUEM MARCOU e QUEM DEU ASSISTÊNCIA!
+    if len(newly_inserted_user_matches) == 1 and prev_player_stats and players:
+        nm_id = newly_inserted_user_matches[0]["match_id"]
+        cur.execute("SELECT COUNT(*) FROM match_scorers WHERE match_id = ?", (nm_id,))
+        has_explicit_scorers = (cur.fetchone()[0] or 0) > 0
+        for p in players:
+            if (p.get("competition_name") or "Geral") != "Geral":
+                continue
+            p_id = int(p.get("player_id", 0))
+            p_name = str(p.get("player_name") or "").strip()
+            if not p_id or not p_name:
+                continue
+            prev_s = prev_player_stats.get(p_id, {"appearances": 0, "goals": 0, "assists": 0, "motms": 0})
+            d_apps = max(0, int(p.get("appearances", 0)) - int(prev_s.get("appearances", 0)))
+            d_goals = max(0, int(p.get("goals", 0)) - int(prev_s.get("goals", 0)))
+            d_assists = max(0, int(p.get("assists", 0)) - int(prev_s.get("assists", 0)))
+            d_motms = max(0, int(p.get("motms", 0)) - int(prev_s.get("motms", 0)))
+            if d_apps > 0 or d_goals > 0 or d_assists > 0 or d_motms > 0:
+                pos_tr = translate_position(p.get("position", "ATA"))
+                cur.execute("""
+                INSERT INTO match_lineups (match_id, player_id, player_name, position, goals, assists, is_motm)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(match_id, player_id) DO UPDATE SET
+                    goals = excluded.goals,
+                    assists = excluded.assists,
+                    is_motm = excluded.is_motm
+                """, (nm_id, p_id, p_name, pos_tr, d_goals, d_assists, 1 if d_motms > 0 else 0))
+                if d_goals > 0 and not has_explicit_scorers:
+                    for _ in range(d_goals):
+                        cur.execute("""
+                        INSERT INTO match_scorers (match_id, player_id, player_name, team_id, team_name, minute)
+                        VALUES (?, ?, ?, ?, ?, 0)
+                        """, (nm_id, p_id, p_name, team_id, team_name))
+                if d_motms > 0:
+                    cur.execute("""
+                    UPDATE matches SET
+                        motm_player_id = CASE WHEN motm_player_id = 0 THEN ? ELSE motm_player_id END,
+                        motm_player_name = CASE WHEN motm_player_name = '' THEN ? ELSE motm_player_name END
+                    WHERE id = ?
+                    """, (p_id, p_name, nm_id))
 
     # Sincroniza e calibra MOTMs a partir das partidas registradas NA TEMPORADA ATIVA
     cur.execute("""
@@ -2913,7 +3014,7 @@ def sync_live_standings_from_json(save_id="carreira_ativa", season_year=None, js
             ))
             inserted += 1
 
-    # Copa do Brasil - confrontos de ida e volta extraídos diretamente dos dados reais (sem apagar mata-matas de outras competições!)
+    # Copa do Brasil - confrontos extraídos dos dados reais (1ª a 4ª Fase = Jogo Único; Ida e Volta apenas se >= 2 jogos)
     cb_3f_comps = [c for c in comps if c.get("comp_obj_id") and 1460 <= int(c.get("comp_obj_id")) <= 1475 and len(c.get("teams", [])) == 2]
     if cb_3f_comps:
         cur.execute("DELETE FROM knockout_stages WHERE save_id = ? AND season_year = ? AND competition_name = 'Copa do Brasil' AND stage_name = '3ª Fase'", (save_id, season_year))
@@ -2923,31 +3024,42 @@ def sync_live_standings_from_json(save_id="carreira_ativa", season_year=None, js
         if True:
             t1, t2 = teams[0], teams[1]
             is_u = 1 if (t1.get("team_id") == user_team_id or t2.get("team_id") == user_team_id) else 0
-            has_played = (t1.get("played", 0) > 0 or t2.get("played", 0) > 0)
+            max_played = max(int(t1.get("played") or 0), int(t2.get("played") or 0))
+            has_played = max_played > 0
+            is_two_leg_cb = 1 if max_played >= 2 else 0
             h_score = int(t1.get("goals_for") or 0)
             a_score = int(t2.get("goals_for") or 0)
             t1_nm = t1.get("team_name") or "Mandante"
             t2_nm = t2.get("team_name") or "Visitante"
-            if is_u:
-                agg_info = f"{t1_nm} x {t2_nm} (A Disputar)" if not has_played else f"Agregado: {t1_nm} {h_score} x {a_score} {t2_nm}"
+            win_id = 0
+            if has_played:
+                if h_score > a_score:
+                    win_id = int(t1.get("team_id") or 0)
+                elif a_score > h_score:
+                    win_id = int(t2.get("team_id") or 0)
+            if is_two_leg_cb:
+                agg_info = f"Agregado: {t1_nm} {h_score} x {a_score} {t2_nm}"
+            elif has_played:
+                w_lbl = t1_nm if win_id == int(t1.get("team_id") or 0) else (t2_nm if win_id else "")
+                agg_info = f"Jogo Único: {t1_nm} {h_score} x {a_score} {t2_nm}" + (f" • {w_lbl} Classificado" if w_lbl else "")
             else:
-                agg_info = f"Placar da Ida: {t1_nm} {h_score} x {a_score} {t2_nm}" if has_played else "A Disputar (Confronto de Ida e Volta)"
+                agg_info = "A Disputar (Jogo Único Eliminatório)"
             cur.execute("""
             INSERT INTO knockout_stages (
                 save_id, season_year, competition_name, stage_name, stage_order, match_order,
                 home_team_id, home_team_name, away_team_id, away_team_name,
-                home_score, away_score, is_two_legged,
+                home_score, away_score, is_two_legged, winner_team_id,
                 aggregate_info, is_user_match
             ) VALUES (
                 ?, ?, 'Copa do Brasil', '3ª Fase', 3, ?,
                 ?, ?, ?, ?,
-                ?, ?, 1,
+                ?, ?, ?, ?,
                 ?, ?
             )
             """, (
                 save_id, season_year, cid - 1459,
                 t1.get("team_id"), t1.get("team_name"), t2.get("team_id"), t2.get("team_name"),
-                h_score, a_score,
+                h_score, a_score, is_two_leg_cb, win_id,
                 agg_info, is_u
             ))
 
@@ -3319,8 +3431,8 @@ def auto_sync_libertadores_group_standings(save_id="carreira_ativa", season_year
                         home_score, away_score, is_two_legged,
                         leg1_home_score, leg1_away_score,
                         agg_home_score, agg_away_score, winner_team_id, aggregate_info, is_user_match
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)
-                    """, (save_id, season_year, comp_name, stage_name, stage_order, match_idx, t1_id, t1_name, t2_id, t2_name, h1, a1, h1, a1, h1, a1, win_id, agg_txt, is_u))
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, NULL, NULL, NULL, ?, ?, ?)
+                    """, (save_id, season_year, comp_name, stage_name, stage_order, match_idx, t1_id, t1_name, t2_id, t2_name, h1, a1, win_id, agg_txt, is_u))
                 else:
                     agg_txt = f"Placar da Ida: {t1_name} {h1} x {a1} {t2_name} (Volta a disputar)"
                     cur.execute("""
@@ -3334,7 +3446,7 @@ def auto_sync_libertadores_group_standings(save_id="carreira_ativa", season_year
                     """, (save_id, season_year, comp_name, stage_name, stage_order, match_idx, t1_id, t1_name, t2_id, t2_name, h1, a1, h1, a1, h1, a1, agg_txt, is_u))
 
     # =========================================================================
-    # 3. COPA DO BRASIL: 3ª FASE, OITAVAS, QUARTAS, SEMIFINAIS E FINAL (JOGO ÚNICO)
+    # 3. COPA DO BRASIL: 1ª a 4ª FASE (JOGO ÚNICO), OITAVAS, QUARTAS, SEMIFINAIS E FINAL
     # =========================================================================
     cur.execute("""
         SELECT id, match_date, home_team_name, away_team_name, home_score, away_score, home_team_id, away_team_id
@@ -3353,22 +3465,75 @@ def auto_sync_libertadores_group_standings(save_id="carreira_ativa", season_year
     if cb_matches:
         cur.execute("DELETE FROM knockout_stages WHERE save_id = ? AND season_year = ? AND competition_name = 'Copa do Brasil'", (save_id, season_year))
 
-        f3_matches = [m for m in cb_matches if m.get("match_date") and any(x in m.get("match_date") for x in ("/04/", "/05/"))]
-        oit_matches = [m for m in cb_matches if m.get("match_date") and "/08/" in m.get("match_date") and int(m.get("match_date").split("/")[0]) <= 20]
-        quart_matches = [m for m in cb_matches if m.get("match_date") and (("/08/" in m.get("match_date") and int(m.get("match_date").split("/")[0]) > 20) or "/09/" in m.get("match_date"))]
-        semi_cb_matches = [m for m in cb_matches if m.get("match_date") and any(x in m.get("match_date") for x in ("/10/", "/11/"))]
-        final_cb_matches = [m for m in cb_matches if m.get("match_date") and "/12/" in m.get("match_date")]
+        from datetime import datetime as _dt_cb
+
+        def _parse_cb_dt(d_str):
+            s = str(d_str or "").strip()
+            for fmt in ("%d/%m/%Y", "%Y-%m-%d"):
+                try:
+                    return _dt_cb.strptime(s, fmt)
+                except Exception:
+                    pass
+            return None
+
+        # Agrupar partidas cronologicamente em janelas de rodada (<= 10 dias de diferença)
+        raw_clusters = []
+        for m in cb_matches:
+            mdt = _parse_cb_dt(m.get("match_date"))
+            if not raw_clusters:
+                raw_clusters.append({"dt": mdt, "matches": [m]})
+            else:
+                prev_dt = raw_clusters[-1]["dt"]
+                if mdt and prev_dt and abs((mdt - prev_dt).days) <= 10:
+                    raw_clusters[-1]["matches"].append(m)
+                else:
+                    raw_clusters.append({"dt": mdt, "matches": [m]})
+
+        # Mesclar duas janelas consecutivas se compartilharem os mesmos confrontos (Ida e Volta)
+        stage_groups = []
+        for cl in raw_clusters:
+            cl_pairs = {tuple(sorted([m["home_team_id"], m["away_team_id"]])) for m in cl["matches"]}
+            if stage_groups:
+                prev_pairs = {tuple(sorted([m["home_team_id"], m["away_team_id"]])) for m in stage_groups[-1]}
+                overlap = len(cl_pairs & prev_pairs)
+                if overlap >= max(1, min(len(cl_pairs), len(prev_pairs)) // 2):
+                    stage_groups[-1].extend(cl["matches"])
+                    continue
+            stage_groups.append(list(cl["matches"]))
 
         penalties_cb = {}
+        used_stages = set()
+        for grp in stage_groups:
+            pair_counts = {}
+            for m in grp:
+                p_key = tuple(sorted([m["home_team_id"], m["away_team_id"]]))
+                pair_counts[p_key] = pair_counts.get(p_key, 0) + 1
+            n_ties = len(pair_counts)
+            max_legs = max(pair_counts.values()) if pair_counts else 1
 
-        _insert_ko_generic("Copa do Brasil", "3ª Fase", 1, f3_matches, penalties_cb)
-        _insert_ko_generic("Copa do Brasil", "Oitavas de Final", 2, oit_matches, penalties_cb)
-        _insert_ko_generic("Copa do Brasil", "Quartas de Final", 3, quart_matches, penalties_cb)
-        if semi_cb_matches:
-            _insert_ko_generic("Copa do Brasil", "Semifinal", 4, semi_cb_matches, penalties_cb)
-        if final_cb_matches:
-            # Final em Jogo Único (ou ida e volta se houver 2 jogos)
-            _insert_ko_generic("Copa do Brasil", "Final", 5, final_cb_matches, penalties_cb, single_leg=(len(final_cb_matches) == 1))
+            if n_ties >= 32:
+                st_name, st_ord, is_early_single = "1ª Fase", 1, True
+            elif n_ties >= 17:
+                st_name, st_ord, is_early_single = "2ª Fase", 2, True
+            elif n_ties >= 9:
+                if "3ª Fase" not in used_stages:
+                    st_name, st_ord, is_early_single = "3ª Fase", 3, True
+                else:
+                    st_name, st_ord, is_early_single = "4ª Fase", 4, True
+            elif n_ties >= 5:
+                st_name, st_ord, is_early_single = "Oitavas de Final", 5, False
+            elif n_ties >= 3:
+                st_name, st_ord, is_early_single = "Quartas de Final", 6, False
+            elif n_ties == 2:
+                st_name, st_ord, is_early_single = "Semifinal", 7, False
+            else:
+                st_name, st_ord, is_early_single = "Final", 8, (max_legs == 1)
+
+            used_stages.add(st_name)
+            # Da 1ª à 4ª Fase da Copa do Brasil (novo regulamento 2026) é SEMPRE Jogo Único
+            # salvo se o save/mod efetivamente disputou 2 jogos entre os mesmos clubes!
+            use_single_leg = True if (is_early_single and max_legs <= 1) else (st_name == "Final" and max_legs == 1)
+            _insert_ko_generic("Copa do Brasil", st_name, st_ord, grp, penalties_cb, single_leg=use_single_leg)
 
     # =========================================================================
     # 4. SUPERCOPA DO BRASIL
@@ -5825,6 +5990,31 @@ def resolve_match_stage_context(cur, save_id, season_year, comp_name, user_team_
             "final" in raw_low and "semi" not in raw_low
         )
         base_stage = "Final" if is_final else "Fase Eliminatória"
+        # Para Copa do Brasil sem confronto ainda gravado em knockout_stages, inferir a fase exata
+        # pela última fase já concluída na temporada (1ª Fase -> 2ª Fase -> 3ª -> 4ª -> Oitavas -> Quartas -> Semifinal -> Final)
+        if not is_final and "copa do brasil" in comp_low:
+            cur.execute("""
+                SELECT MAX(stage_order) FROM knockout_stages
+                WHERE save_id = ? AND (season_year = ? OR season_year = ?)
+                  AND LOWER(competition_name) LIKE '%copa do brasil%'
+                  AND LOWER(competition_name) NOT LIKE '%supercopa%'
+                  AND winner_team_id > 0
+            """, (save_id, s_year, s_br))
+            max_ord_row = cur.fetchone()
+            last_done_ord = int((max_ord_row[0] if max_ord_row else 0) or 0)
+            cdb_progression = {
+                0: "1ª Fase",
+                1: "2ª Fase",
+                2: "3ª Fase",
+                3: "4ª Fase",
+                4: "Oitavas de Final",
+                5: "Quartas de Final",
+                6: "Semifinal",
+                7: "Final",
+            }
+            base_stage = cdb_progression.get(last_done_ord, "Fase Eliminatória")
+            if base_stage == "Final":
+                is_final = True
         is_two_legged = len(pending_tie_dates) >= 2
         result["is_knockout"] = True
         result["is_final"] = is_final
@@ -5849,7 +6039,7 @@ def resolve_match_stage_context(cur, save_id, season_year, comp_name, user_team_
             result["metric_label_adv"] = "Valendo o Título" if is_final else "Cenário do Mata-Mata"
         else:
             result["stage_name"] = f"{base_stage} • Jogo Único Eliminatório"
-            result["badge_short"] = "🏆 Final • Jogo Único" if is_final else "⚔️ Jogo Único"
+            result["badge_short"] = "🏆 Final • Jogo Único" if is_final else f"⚔️ {base_stage} • Jogo Único"
             result["aggregate_info"] = "Decisão em Jogo Único (Pênaltis se empatar)"
             result["metric_advantage"] = "Título em Jogo (Jogo Único)" if is_final else "Vaga em Jogo • Jogo Único Eliminatório"
             result["metric_status"] = "Grande Final • Jogo Único" if is_final else "Mata-Mata (Jogo Único)"

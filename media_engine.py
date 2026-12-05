@@ -2,6 +2,7 @@ import os
 import json
 import random
 import re
+import time
 import urllib.request
 import urllib.error
 import urllib.parse
@@ -9,37 +10,40 @@ import mimetypes
 import base64
 import database
 
+# Cache em memória de uploads de vídeo na Gemini Files API (válido por 24h; evita re-upload do mesmo vídeo)
+_GEMINI_VIDEO_FILE_CACHE = {}
+
 # 29 Personas detalhadas para mock e prompt com avatares locais
 PERSONAS = {
-    "AndreRizek": {"name": "André Rizek", "handle": "@andrerizek", "avatar": "/assets/avatars/AndreRizek.jpg", "desc": "Analítico, faz perguntas provocativas e ponderadas sobre a engrenagem tática do time."},
-    "Bruno_Henrique": {"name": "Bruno Henrique", "handle": "@brunoh_27", "avatar": "/assets/avatars/BH_Insta.jpg", "desc": "Futebolista direto, simples, usa gírias de jogador como 'outro patamar' e emojis de força."},
-    "Bruno_Formiga": {"name": "Bruno Formiga", "handle": "@brunoformiga", "avatar": "/assets/avatars/Bruno_Formiga.jpg", "desc": "Debatedor intenso, traz comparações históricas e opiniões provocativas."},
-    "Casimiro_Cazé": {"name": "Casimiro (Cazé TV)", "handle": "@casimiro", "avatar": "/assets/avatars/casimiro.png", "desc": "Espontâneo, engraçado, usa muitas gírias ('mete essa', 'bizarro de bom', 'meu padrinho', 'perebas')."},
-    "ESPN": {"name": "ESPN Brasil", "handle": "@espnbrasil", "avatar": "/assets/avatars/ESPN.png", "desc": "Jornalismo sério, formal, focado no sistema tático e dados estatísticos precisos."},
-    "Fifa": {"name": "FIFA", "handle": "@fifaworldcup", "avatar": "/assets/avatars/Fifa.jpg", "desc": "Institucional, grandioso, às vezes mescla inglês, exalta conquistas mundiais ('The Best')."},
-    "Filipe_luis": {"name": "Filipe Luís", "handle": "@filipeluis", "avatar": "/assets/avatars/Filipe_Luis Insta.jpg", "desc": "Didático, ultra tático, fala sobre espaço, jogo de posição e linhas de defesa com seriedade."},
-    "Jorge_iggor": {"name": "Jorge Iggor", "handle": "@jorgeiggor", "avatar": "/assets/avatars/Jorge_iggor.jpg", "desc": "Emotivo, usa termos em caixa alta para dar ênfase ('EMOCIONANTE', 'MONUMENTAL'), tom épico."},
-    "Lance": {"name": "Lance!", "handle": "@lancenet", "avatar": "/assets/avatars/Lance.jpg", "desc": "Título chamativo com trocadilho ('DEU LANCE!'), texto dinâmico, rápido e com energia."},
-    "Mauro_Cezar": {"name": "Mauro Cezar", "handle": "@maurocezar", "avatar": "/assets/avatars/Mauro_Cezar.jpg", "desc": "Muito crítico, odeia empolgação boba, aponta falhas táticas, apatia de jogadores e linhas espaçadas."},
-    "NeymarJr": {"name": "Neymar Jr", "handle": "@neymarjr", "avatar": "/assets/avatars/NeymarJr.jpg", "desc": "Super casual, chama de 'parceiro' ou 'lek', usa gírias de boleiro e muitos emojis (🚀🔥👊🏼)."},
-    "PVC": {"name": "PVC", "handle": "@pvc_comenta", "avatar": "/assets/avatars/PVC.jpg", "desc": "Enciclopédico, traz dados minuciosos e comparações com equipes clássicas do passado."},
-    "Romário": {"name": "Romário", "handle": "@romario11", "avatar": "/assets/avatars/Romário.jpg", "desc": "Marrento, fala na terceira pessoa, confia muito no seu próprio talento ('na área eu resolvia'), chama de 'peixe'."},
-    "Ronaldinho_gaucho": {"name": "Ronaldinho Gaúcho", "handle": "@ronaldinho", "avatar": "/assets/avatars/Ronaldinho_gaucho.jpg", "desc": "Bruxo, fala da alegria e do futebol bonito, diz que 'dibrou a gravidade', usa emojis (🤙🏽🔥)."},
-    "VSR": {"name": "Vitor Sergio Rodrigues (VSR)", "handle": "@vsr_estatisticas", "avatar": "/assets/avatars/VSR.jpg", "desc": "Focado estritamente em números (passes por 90 min, precisão de chute, aproveitamento)."},
-    "Zico": {"name": "Zico", "handle": "@zico_oficial", "avatar": "/assets/avatars/Zico.jpg", "desc": "Muito respeitoso, didático, postura paternal e ética, fala da importância de honrar o clube."},
-    "Galvao_Bueno": {"name": "Galvão Bueno", "handle": "@galvaobueno", "avatar": "/assets/avatars/galvao.png", "desc": "Narrador lendário, emotivo e dramático. Usa bordões como 'Olha o que ele fez!', 'Haja coração!', 'Bem, amigos!', 'O futebol pune!'."},
-    "Milly_Lacombe": {"name": "Milly Lacombe", "handle": "@millylacombe", "avatar": "/assets/avatars/milly.png", "desc": "Crítica séria, intelectual, foca nas questões coletivas, estéticas e sociais do futebol. Questiona o individualismo."},
-    "Luxemburgo": {"name": "Vanderlei Luxemburgo", "handle": "@prof_luxa", "avatar": "/assets/avatars/luxemburgo.png", "desc": "Técnico clássico, foca no 'projeto' e 'campo e bola'. Usa termos como 'apontar o dedo' e 'o medo de perder tira a vontade de ganhar'."},
-    "Maestro_Junior": {"name": "Maestro Junior", "handle": "@maestrojunior", "avatar": "/assets/avatars/junior.png", "desc": "Ex-jogador refinado, calmo, ponderado e didático. Analisa com muita classe e respeito."},
-    "Craque_Neto": {"name": "Craque Neto", "handle": "@10neto", "avatar": "/assets/avatars/neto.png", "desc": "Comentarista explosivo e super informal. Defende o futebol com paixão, critica duramente ('zé ruela', 'pão com mortadela', 'cascão')."},
-    "Vampeta": {"name": "Vampeta", "handle": "@velhovamp", "avatar": "/assets/avatars/vampeta.png", "desc": "Descontraído, focado na resenha, cervejinha de lei liberada, histórias divertidas e piadas de vestiário."},
-    "Rogerio_Ceni": {"name": "Rogério Ceni", "handle": "@01ceni", "avatar": "/assets/avatars/ceni.png", "desc": "Muito sério, obcecado por repetição nos treinos, modelo de jogo posicional e detalhes táticos milimétricos."},
-    "Cerginho_Pereira_Nunes": {"name": "Cerginho da Pereira Nunes", "handle": "@cerginho_fc", "avatar": "/assets/avatars/cerginho.png", "desc": "Apresentador satírico e pessimista. Enxerga falhas de caráter e tragédias morais em qualquer lance de jogo."},
-    "Craque_Daniel": {"name": "Craque Daniel", "handle": "@craquedaniel", "avatar": "/assets/avatars/craquedaniel.png", "desc": "Analista irônico e pedante. Sempre inicia com 'Nunca provaram nada contra mim'. Preza pela elegância estética do passe em detrimento do gol."},
-    "Ale_Oliveira": {"name": "Alê Oliveira", "handle": "@ale_oliveiraoficial", "avatar": "/assets/avatars/aleoliveira.png", "desc": "Irreverente, piadista e zoeiro. Usa bordões boleiros como 'DECRETADO!', 'Já dizia o filósofo...', 'jogou de smoking e perfume importado', resenha pesada e cervejinha liberada."},
-    "Fred_Caldeira": {"name": "Fred Caldeira", "handle": "@fredcaldeira", "avatar": "/assets/avatars/fredcaldeira.png", "desc": "Correspondente internacional da TNT Sports na Inglaterra. Fala direto da beira do campo, traz apurações da zona mista e comparações com a intensidade da Premier League inglesa."},
-    "Castelo_Branco": {"name": "João Castelo Branco", "handle": "@j_castelobranco", "avatar": "/assets/avatars/castelobranco.png", "desc": "Correspondente clássico da ESPN em Londres. Tom sóbrio, elegante, reverente à atmosfera fantástica dos estádios ingleses e ao futebol de alto nível internacional."},
-    "Marcelo_Bechler": {"name": "Marcelo Bechler", "handle": "@marcelobechler", "avatar": "/assets/avatars/marcelobechler.png", "desc": "Correspondente internacional da TNT Sports em Barcelona. Famoso por furos mundiais, apuração cirúrgica de bastidores de vestiário, mercado europeu e leitura do espaço tático."}
+    "AndreRizek": {"name": "André Rizek", "handle": "@andrerizek", "avatar": "/assets/avatars/AndreRizek.jpg", "desc": "Apresentador analítico do SporTV; faz perguntas provocativas e ponderadas, contextualiza a tabela e a engrenagem tática com elegância jornalística ('Chama atenção...', 'Vamos aos fatos...')."},
+    "Bruno_Henrique": {"name": "Bruno Henrique", "handle": "@brunoh_27", "avatar": "/assets/avatars/BH_Insta.jpg", "desc": "Jogador direto e espontâneo; fala de forma simples e boleira usando 'outro patamar', 'jogo difícil demais', 'a gente sabia que ia ser complicado' e emojis de força (🙏🏾🔥)."},
+    "Bruno_Formiga": {"name": "Bruno Formiga", "handle": "@brunoformiga", "avatar": "/assets/avatars/Bruno_Formiga.jpg", "desc": "Debatedor intenso da TNT Sports; adora quebrar consensos com opiniões fortes, comparações históricas e frases incisivas ('Olha, eu sei que vai doer, mas...', 'Isso aqui não é normal!')."},
+    "Casimiro_Cazé": {"name": "Casimiro (Cazé TV)", "handle": "@casimiro", "avatar": "/assets/avatars/casimiro.png", "desc": "Carioca espontâneo, empolgado e engraçado; usa gírias autênticas ('Meteu essa?!', 'bizarro de bom', 'meu padrinho', 'na moral', 'irmão', 'tá maluco', 'bagre', 'que loucura é essa')."},
+    "ESPN": {"name": "ESPN Brasil", "handle": "@espnbrasil", "avatar": "/assets/avatars/ESPN.png", "desc": "Portal esportivo sério e objetivo; tom jornalístico direto, destacando números exatos, contexto da competição e lances decisivos sem exageros."},
+    "Fifa": {"name": "FIFA", "handle": "@fifaworldcup", "avatar": "/assets/avatars/Fifa.jpg", "desc": "Institucional e grandioso; mistura inglês pontual ('Pure magic!', 'The Beautiful Game', 'What a moment!'), celebrando o espetáculo do futebol."},
+    "Filipe_luis": {"name": "Filipe Luís", "handle": "@filipeluis", "avatar": "/assets/avatars/Filipe_Luis Insta.jpg", "desc": "Treinador/ex-lateral ultra tático e didático; analisa entrelinhas, amplitude, pressão pós-perda, compactação das linhas e ocupação de espaço com serenidade."},
+    "Jorge_iggor": {"name": "Jorge Iggor", "handle": "@jorgeiggor", "avatar": "/assets/avatars/Jorge_iggor.jpg", "desc": "Narrador da TNT Sports super emotivo e épico; usa MAIÚSCULAS nos momentos de arrepiar ('MONUMENTAL!', 'INACREDITÁVEL!', 'QUE NOITE DE FUTEBOL!', 'O FUTEBOL É MAGNÍFICO!')."},
+    "Lance": {"name": "Lance!", "handle": "@lancenet", "avatar": "/assets/avatars/Lance.jpg", "desc": "Jornal vibrante com trocadilhos e ritmo rápido ('DEU LANCE!', 'NO SUFOCO!', 'QUE JOGO!'), focado em repercussão imediata da torcida."},
+    "Mauro_Cezar": {"name": "Mauro Cezar", "handle": "@maurocezar", "avatar": "/assets/avatars/Mauro_Cezar.jpg", "desc": "Comentarista extremamente crítico e ácido; DETESTA oba-oba e empolgação barata, aponta falhas defensivas, marcação frouxa, linhas espaçadas, falta de organização e cobra futebol de verdade ('Pífio', 'Patético', 'Não se iludam com o placar')."},
+    "NeymarJr": {"name": "Neymar Jr", "handle": "@neymarjr", "avatar": "/assets/avatars/NeymarJr.jpg", "desc": "Super descontraído e boleiro; chama de 'parceiro', 'mlk', 'lek', 'ousadia e alegria', 'tá jogando o fino', usando emojis (🚀🔥👊🏽⚽)."},
+    "PVC": {"name": "PVC", "handle": "@pvc_comenta", "avatar": "/assets/avatars/PVC.jpg", "desc": "Enciclopédia ambulante do futebol; cita estatísticas minuciosas, retrospectos históricos, esquemas táticos (4-2-3-1, 4-4-2) e comparações com jogos clássicos do passado."},
+    "Romário": {"name": "Romário", "handle": "@romario11", "avatar": "/assets/avatars/Romário.jpg", "desc": "Marrento, sincero e direto; fala de si na terceira pessoa ('O Baixinho', 'na área eu resolvia de olho fechado'), chama o interlocutor de 'peixe' e diz verdades na lata."},
+    "Ronaldinho_gaucho": {"name": "Ronaldinho Gaúcho", "handle": "@ronaldinho", "avatar": "/assets/avatars/Ronaldinho_gaucho.jpg", "desc": "O Bruxo; fala sempre da magia, da alegria nas pernas, do drible e do futebol arte ('É disso que o povo gosta!', 'Coisa linda de ver', '🤙🏽⚽🔥')."},
+    "VSR": {"name": "Vitor Sergio Rodrigues (VSR)", "handle": "@vsr_estatisticas", "avatar": "/assets/avatars/VSR.jpg", "desc": "Analista racional focado em números, eficiência ofensiva, aproveitamento, contexto de tabela e gestão de elenco ('Os números explicam...', 'Olhando friamente o recorte...')."},
+    "Zico": {"name": "Zico", "handle": "@zico_oficial", "avatar": "/assets/avatars/Zico.jpg", "desc": "Respeitoso, didático e elegante; postura de ídolo histórico, valoriza o fundamento técnico, o respeito à camisa e o trabalho coletivo."},
+    "Galvao_Bueno": {"name": "Galvão Bueno", "handle": "@galvaobueno", "avatar": "/assets/avatars/galvao.png", "desc": "Narrador lendário, dramático e apaixonado; usa bordões icônicos ('Bem, amigos!', 'Haja coração!', 'Olha o que ele fez!', 'A regra é clara!', 'O futebol pune!', 'É teste pra cardíaco!')."},
+    "Milly_Lacombe": {"name": "Milly Lacombe", "handle": "@millylacombe", "avatar": "/assets/avatars/milly.png", "desc": "Colunista crítica e intelectual; analisa o lado humano, coletivo, emocional e estético do jogo, fugindo do clichê boleiro."},
+    "Luxemburgo": {"name": "Vanderlei Luxemburgo", "handle": "@prof_luxa", "avatar": "/assets/avatars/luxemburgo.png", "desc": "O 'Pôfexô'; fala do 'projeto', 'campo e bola', 'você tem que ter coragem pra jogar', 'o medo de perder tira a vontade de ganhar', 'não pode apontar o dedo', 'no futebol moderno eu já fazia isso'."},
+    "Maestro_Junior": {"name": "Maestro Junior", "handle": "@maestrojunior", "avatar": "/assets/avatars/junior.png", "desc": "Ex-jogador refinado e calmo; fala com classe carioca serena sobre leitura de jogo, qualidade do passe e posicionamento ('Dentro das quatro linhas...', 'Capacidade de decisão')."},
+    "Craque_Neto": {"name": "Craque Neto", "handle": "@10neto", "avatar": "/assets/avatars/neto.png", "desc": "Apresentador explosivo de Os Donos da Bola; fala com paixão extrema, caixa alta e bordões inconfundíveis ('DIGA-SE DE PASSAGEM!', 'Pão com mortadela!', 'Zé ruela!', 'Cascão!', 'Velloso!', 'Parabéns ao treinador!', 'Baita jogador!', 'Uma vergonha!' ou 'Que absurdo de jogo!')."},
+    "Vampeta": {"name": "Vampeta", "handle": "@velhovamp", "avatar": "/assets/avatars/vampeta.png", "desc": "Resenha pura da Jovem Pan; bem-humorado, fala de vestiário, bicho pago em dia, cervejinha gelada liberada depois do jogo e tira onda com a situação ('Velho Vamp avisa...', 'Pode liberar o pagode!')."},
+    "Rogerio_Ceni": {"name": "Rogério Ceni", "handle": "@01ceni", "avatar": "/assets/avatars/ceni.png", "desc": "Muito sério, exigente e metódico; obcecado por construção desde trás, repetição de treino, controle do jogo e detalhes táticos milimétricos."},
+    "Cerginho_Pereira_Nunes": {"name": "Cerginho da Pereira Nunes", "handle": "@cerginho_fc", "avatar": "/assets/avatars/cerginho.png", "desc": "Personagem satírico do Falha de Cobertura; ultra pessimista e dramático, enxerga tragédia moral, falha de caráter e colapso da civilização em qualquer lance simples ('É o fim do futebol brasileiro', 'Falta de compromisso com o torcedor')."},
+    "Craque_Daniel": {"name": "Craque Daniel", "handle": "@craquedaniel", "avatar": "/assets/avatars/craquedaniel.png", "desc": "Personagem irônico e pedante do Falha de Cobertura; solta 'Nunca provaram nada contra mim', 'Polêmica!', analisa o óbvio com falsa erudição absurda e despreza gol feio em nome da estética."},
+    "Ale_Oliveira": {"name": "Alê Oliveira", "handle": "@ale_oliveiraoficial", "avatar": "/assets/avatars/aleoliveira.png", "desc": "Comentarista zoeiro e irreverente; usa bordões boleiros ('DECRETADO!', 'Já dizia o filósofo...', 'Jogou de smoking e perfume importado!', 'Resenha pesada!', 'Cervejinha de lei liberada!')."},
+    "Fred_Caldeira": {"name": "Fred Caldeira", "handle": "@fredcaldeira", "avatar": "/assets/avatars/fredcaldeira.png", "desc": "Correspondente da TNT Sports em Londres; tom jornalístico empolgado de beira de campo, compara a intensidade do jogo com o ritmo da Premier League."},
+    "Castelo_Branco": {"name": "João Castelo Branco", "handle": "@j_castelobranco", "avatar": "/assets/avatars/castelobranco.png", "desc": "Correspondente clássico da ESPN na Inglaterra; tom sóbrio, elegante e observador, valorizando a atmosfera das arquibancadas e a disciplina tática."},
+    "Marcelo_Bechler": {"name": "Marcelo Bechler", "handle": "@marcelobechler", "avatar": "/assets/avatars/marcelobechler.png", "desc": "Correspondente da TNT Sports em Barcelona; olhar cirúrgico de bastidores, apuração de vestiário e leitura refinada dos espaços táticos."}
 }
 
 def clean_json_response(raw_text):
@@ -89,29 +93,127 @@ def get_career_media_context(save_id="carreira_ativa"):
         if not active_season:
             active_season = "2026"
 
-        # 3. Tabela de classificação real da temporada ativa
+        # 3. Próximos jogos agendados pendentes no calendário oficial (calculado ANTES da tabela para ancorar o card lateral na competição do próximo duelo!)
         cur.execute("""
-            SELECT team_id, team_name, points, played, wins, draws, losses, goals_for, goals_against, goal_diff, competition_name
-            FROM standings
-            WHERE save_id = ? AND (season_year = ? OR season_year = ?)
-            ORDER BY points DESC, goal_diff DESC LIMIT 10
-        """, (save_id, active_season, int(active_season) if active_season.isdigit() else 2026))
-        standings = [dict(r) for r in cur.fetchall()]
-        if not standings:
-            cur.execute("""
-                SELECT team_id, team_name, points, played, wins, draws, losses, goals_for, goals_against, goal_diff, competition_name
-                FROM standings WHERE save_id = ? ORDER BY season_year DESC, points DESC LIMIT 10
-            """, (save_id,))
-            standings = [dict(r) for r in cur.fetchall()]
-        
+            SELECT id, match_date, match_time, competition_name, opponent_name, opponent_id, mando, home_team_name, away_team_name, home_team_id, away_team_id
+            FROM calendar_fixtures
+            WHERE save_id = ? AND is_completed = 0
+            ORDER BY
+                CASE
+                    WHEN match_date LIKE '__/__/____' THEN substr(match_date, 7, 4) || '-' || substr(match_date, 4, 2) || '-' || substr(match_date, 1, 2)
+                    ELSE match_date
+                END ASC, id ASC
+            LIMIT 5
+        """, (save_id,))
+        upcoming_fixtures = [dict(r) for r in cur.fetchall()]
         try:
             import fcm_resolver
-            for idx, s in enumerate(standings):
-                s["position"] = idx + 1
-                s["crest_url"] = fcm_resolver.get_crest_image_path_or_url(s.get("team_id", 0))
+            for fix in upcoming_fixtures:
+                raw_c = fix.get("competition_name") or ""
+                norm_c = database.normalize_competition_name(raw_c) or raw_c
+                fix["competition_name"] = norm_c
+                opp_id = fix.get("opponent_id") or (fix.get("away_team_id") if fix.get("home_team_id") == team_id else fix.get("home_team_id"))
+                fix["opponent_crest"] = fcm_resolver.get_crest_image_path_or_url(opp_id)
+                fix["home_crest"] = fcm_resolver.get_crest_image_path_or_url(fix.get("home_team_id", 0))
+                fix["away_crest"] = fcm_resolver.get_crest_image_path_or_url(fix.get("away_team_id", 0))
+                s_ctx = database.resolve_match_stage_context(
+                    cur,
+                    save_id=save_id,
+                    season_year=active_season,
+                    comp_name=norm_c,
+                    user_team_id=team_id,
+                    opponent_id=opp_id,
+                    match_date=fix.get("match_date"),
+                    raw_comp=raw_c,
+                )
+                fix["stage_name"] = s_ctx["stage_name"]
+                fix["base_stage"] = s_ctx["base_stage"]
+                fix["stage_badge"] = s_ctx["badge_short"]
+                fix["is_knockout"] = s_ctx["is_knockout"]
+                fix["is_final"] = s_ctx["is_final"]
+                fix["is_two_legged"] = s_ctx["is_two_legged"]
+                fix["aggregate_info"] = s_ctx["aggregate_info"]
+                fix["metric_advantage"] = s_ctx["metric_advantage"]
+                fix["metric_status"] = s_ctx["metric_status"]
         except Exception:
-            for idx, s in enumerate(standings):
-                s["position"] = idx + 1
+            pass
+
+        # 3.5 Tabela de classificação real vinculada à competição do PRÓXIMO ADVERSÁRIO (nunca travada em campeonato já encerrado!)
+        cur.execute("""
+            SELECT team_id, team_name, points, played, wins, draws, losses, goals_for, goals_against, goal_diff, competition_name, position
+            FROM standings
+            WHERE save_id = ? AND (season_year = ? OR season_year = ?)
+            ORDER BY points DESC, wins DESC, goal_diff DESC, goals_for DESC, position ASC
+        """, (save_id, active_season, int(active_season) if active_season.isdigit() else 2026))
+        all_season_standings = [dict(r) for r in cur.fetchall()]
+        if not all_season_standings:
+            cur.execute("""
+                SELECT team_id, team_name, points, played, wins, draws, losses, goals_for, goals_against, goal_diff, competition_name, position
+                FROM standings WHERE save_id = ? ORDER BY season_year DESC, points DESC, wins DESC, goal_diff DESC
+            """, (save_id,))
+            all_season_standings = [dict(r) for r in cur.fetchall()]
+
+        def _filter_standings_for_comp(comp_target):
+            if not comp_target:
+                return []
+            matched = [
+                dict(r) for r in all_season_standings
+                if database._comps_match_root(r.get("competition_name"), comp_target)
+            ]
+            matched.sort(key=lambda r: (
+                -int(r.get("points") or 0),
+                -int(r.get("wins") or 0),
+                -int(r.get("goal_diff") or 0),
+                -int(r.get("goals_for") or 0),
+                int(r.get("position") or 99),
+            ))
+            try:
+                import fcm_resolver
+                for i_s, r_s in enumerate(matched):
+                    r_s["position"] = i_s + 1
+                    r_s["crest_url"] = fcm_resolver.get_crest_image_path_or_url(r_s.get("team_id", 0))
+            except Exception:
+                for i_s, r_s in enumerate(matched):
+                    r_s["position"] = i_s + 1
+            return matched
+
+        next_fix_ref = upcoming_fixtures[0] if upcoming_fixtures else None
+        sidebar_widget_mode = "standings"
+        sidebar_comp_name = ""
+        sidebar_stage_label = ""
+        sidebar_standings = []
+
+        if next_fix_ref:
+            next_comp_nm = str(next_fix_ref.get("competition_name") or "").strip()
+            sidebar_comp_name = next_comp_nm
+            sidebar_stage_label = str(next_fix_ref.get("stage_name") or next_fix_ref.get("base_stage") or "").strip()
+            if next_fix_ref.get("is_knockout"):
+                sidebar_widget_mode = "knockout"
+                sidebar_standings = []
+            else:
+                sidebar_widget_mode = "standings"
+                sidebar_standings = _filter_standings_for_comp(next_comp_nm)
+
+        # Tabela de contexto geral (para stand_desc e prompt): prioriza a competição do próximo duelo de liga,
+        # ou o primeiro próximo jogo de liga no calendário, ou a última competição de tabela em andamento.
+        standings = list(sidebar_standings)
+        if not standings:
+            for fx in upcoming_fixtures:
+                if not fx.get("is_knockout"):
+                    cand_st = _filter_standings_for_comp(fx.get("competition_name"))
+                    if cand_st:
+                        standings = cand_st
+                        break
+        if not standings and all_season_standings:
+            # Preferir Brasileirão / liga principal sobre estadual já concluído
+            pref_comp = next(
+                (r.get("competition_name") for r in all_season_standings if any(k in str(r.get("competition_name") or "").lower() for k in ("brasileir", "série", "serie", "libertadores", "sul-americana"))),
+                all_season_standings[0].get("competition_name"),
+            )
+            standings = _filter_standings_for_comp(pref_comp)
+            if not sidebar_comp_name:
+                sidebar_comp_name = pref_comp or ""
+                sidebar_standings = list(standings)
         
         # 4. Lista de atletas vendidos/emprestados (que NÃO fazem mais parte do elenco)
         cur.execute("""
@@ -153,53 +255,75 @@ def get_career_media_context(save_id="carreira_ativa"):
                 seen_p.add(pname)
                 squad.append(p)
         
-        # 5. Partidas recentes do clube na temporada ativa
+        # 5. Partidas recentes do clube na temporada ativa + SÚMULA REAL (autores de gols, assistências, quem jogou e MOTM)
         cur.execute("""
-            SELECT home_team_name, away_team_name, home_score, away_score, match_date, competition_name, home_team_id, away_team_id
+            SELECT id, home_team_name, away_team_name, home_score, away_score, match_date,
+                   competition_name, home_team_id, away_team_id, motm_player_name
             FROM matches
             WHERE save_id = ? AND (home_team_id = ? OR away_team_id = ?)
-            ORDER BY id DESC LIMIT 5
-        """, (save_id, team_id, team_id))
-        recent_matches = [dict(r) for r in cur.fetchall()]
-        
-        # 6. Próximos jogos agendados pendentes no calendário oficial (com fase real de mata-mata / liga)
-        cur.execute("""
-            SELECT id, match_date, match_time, competition_name, opponent_name, opponent_id, mando, home_team_name, away_team_name, home_team_id, away_team_id
-            FROM calendar_fixtures
-            WHERE save_id = ? AND is_completed = 0
             ORDER BY
                 CASE
                     WHEN match_date LIKE '__/__/____' THEN substr(match_date, 7, 4) || '-' || substr(match_date, 4, 2) || '-' || substr(match_date, 1, 2)
                     ELSE match_date
-                END ASC, id ASC
+                END DESC, id DESC
             LIMIT 5
-        """, (save_id,))
-        upcoming_fixtures = [dict(r) for r in cur.fetchall()]
-        try:
-            import fcm_resolver
-            for fix in upcoming_fixtures:
-                opp_id = fix.get("opponent_id") or (fix.get("away_team_id") if fix.get("home_team_id") == team_id else fix.get("home_team_id"))
-                fix["opponent_crest"] = fcm_resolver.get_crest_image_path_or_url(opp_id)
-                fix["home_crest"] = fcm_resolver.get_crest_image_path_or_url(fix.get("home_team_id", 0))
-                fix["away_crest"] = fcm_resolver.get_crest_image_path_or_url(fix.get("away_team_id", 0))
-                s_ctx = database.resolve_match_stage_context(
-                    cur,
-                    save_id=save_id,
-                    season_year=active_season,
-                    comp_name=fix.get("competition_name"),
-                    user_team_id=team_id,
-                    opponent_id=opp_id,
-                    match_date=fix.get("match_date"),
-                    raw_comp=fix.get("competition_name"),
-                )
-                fix["stage_name"] = s_ctx["stage_name"]
-                fix["stage_badge"] = s_ctx["badge_short"]
-                fix["is_knockout"] = s_ctx["is_knockout"]
-                fix["is_final"] = s_ctx["is_final"]
-                fix["aggregate_info"] = s_ctx["aggregate_info"]
-                fix["metric_advantage"] = s_ctx["metric_advantage"]
-        except Exception:
-            pass
+        """, (save_id, team_id, team_id))
+        recent_matches = [dict(r) for r in cur.fetchall()]
+
+        # Garantir que tabela match_lineups exista antes de consultar
+        has_lineups_tbl = cur.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='match_lineups'").fetchone() is not None
+        for rm in recent_matches:
+            mid = rm.get("id")
+            rm["scorers"] = []
+            rm["lineup"] = []
+            if mid:
+                cur.execute("""
+                    SELECT player_name, team_name, minute, is_penalty, is_owngoal
+                    FROM match_scorers
+                    WHERE match_id = ?
+                    ORDER BY id ASC
+                """, (mid,))
+                rm["scorers"] = [dict(x) for x in cur.fetchall()]
+                if has_lineups_tbl:
+                    cur.execute("""
+                        SELECT player_name, position, goals, assists, is_motm
+                        FROM match_lineups
+                        WHERE match_id = ?
+                        ORDER BY goals DESC, assists DESC, id ASC
+                    """, (mid,))
+                    rm["lineup"] = [dict(x) for x in cur.fetchall()]
+
+        # Montar resumo estruturado da Súmula Oficial da Última Partida para os prompts da IA
+        last_match_sheet = ""
+        if recent_matches:
+            lm = recent_matches[0]
+            lm_header = f"{lm.get('match_date')}: {lm.get('home_team_name')} {lm.get('home_score')} x {lm.get('away_score')} {lm.get('away_team_name')} ({lm.get('competition_name')})"
+            sc_list = lm.get("scorers") or []
+            lu_list = lm.get("lineup") or []
+            motm_lbl = str(lm.get("motm_player_name") or "").strip()
+            sheet_lines = [f"Última Partida Oficial: {lm_header}"]
+            if sc_list:
+                sc_counts = {}
+                for sc in sc_list:
+                    nm = sc.get("player_name") or "Jogador"
+                    sc_counts[nm] = sc_counts.get(nm, 0) + 1
+                sc_fmt = ", ".join(f"{nm} ({cnt}x)" if cnt > 1 else nm for nm, cnt in sc_counts.items())
+                sheet_lines.append(f"  * Autores de Gols Confirmados na Súmula: {sc_fmt}")
+            else:
+                sheet_lines.append("  * Autores de Gols na Súmula: NÃO REGISTRADOS pelo motor do EA FC para esta partida (NÃO invente nem chute quem marcou — use apenas o vídeo anexado ou o relato do treinador!).")
+            if lu_list:
+                assisters = [f"{p['player_name']} ({p['assists']}x)" if p['assists'] > 1 else p['player_name'] for p in lu_list if (p.get("assists") or 0) > 0]
+                if assisters:
+                    sheet_lines.append(f"  * Assistências Confirmadas na Súmula: {', '.join(assisters)}")
+                played_names = [f"{p['player_name']} ({p.get('position') or ''})".strip() for p in lu_list]
+                sheet_lines.append(f"  * Atletas Confirmados que Entraram em Campo ({len(played_names)}): {', '.join(played_names)}")
+            else:
+                sheet_lines.append("  * Escalação individual da partida: NÃO REGISTRADA nesta súmula (NÃO afirme que um jogador específico entrou em campo sem confirmação no vídeo ou no relato do treinador!).")
+            if motm_lbl:
+                sheet_lines.append(f"  * Craque do Jogo (MOTM): {motm_lbl}")
+            last_match_sheet = "\n".join(sheet_lines)
+        
+        # (upcoming_fixtures já carregado no passo 3 acima para ancorar a tabela do card lateral!)
         
         # 7. Patrocinadores ativos
         cur.execute("SELECT brand_name, slot_type, annual_value, logo_url FROM club_sponsorships WHERE save_id = ? AND status = 'ACTIVE'", (save_id,))
@@ -304,9 +428,14 @@ def get_career_media_context(save_id="carreira_ativa"):
             "manager_title": f"Técnico do {team_name} ({active_season}) • {stand_desc}",
             "stand_desc": stand_desc,
             "standings": standings,
+            "sidebar_widget_mode": sidebar_widget_mode,
+            "sidebar_comp_name": sidebar_comp_name,
+            "sidebar_stage_label": sidebar_stage_label,
+            "sidebar_standings": sidebar_standings,
             "squad": squad,
             "top_performers": top_performers,
             "recent_matches": recent_matches,
+            "last_match_sheet": last_match_sheet,
             "upcoming_fixtures": upcoming_fixtures,
             "sponsors": sponsors,
             "finances": finances,
@@ -866,52 +995,637 @@ def generate_mock_analysis(media_type, player_name, team_name, career_type, jour
             "analysis_paragraph_2": news_body.split("\n\n")[2] if len(news_body.split("\n\n")) > 2 else f"O elenco do {team_name} agora volta o foco total para o próximo desafio na tabela.",
             "sidebar_title": "Cenário da Temporada",
             "sidebar_info": sidebar_desc,
-            "standings_snippet": standings_m[:5],
+            "sidebar_widget_mode": c_ctx.get("sidebar_widget_mode", "standings"),
+            "sidebar_comp_name": c_ctx.get("sidebar_comp_name", ""),
+            "sidebar_stage_label": c_ctx.get("sidebar_stage_label", ""),
+            "standings_snippet": (c_ctx.get("sidebar_standings") or [])[:5],
             "next_fixture": upcoming_f[0] if upcoming_f else None,
             "body": news_body
         }
     }
 
+def _format_single_match_sheet(match_row, label_prefix="PARTIDA-ALVO"):
+    """Formata a súmula real de UMA partida específica (nunca misturando jogadores de outro jogo)."""
+    if not match_row:
+        return ""
+    header = (
+        f"{match_row.get('match_date')}: {match_row.get('home_team_name')} "
+        f"{match_row.get('home_score')} x {match_row.get('away_score')} "
+        f"{match_row.get('away_team_name')} ({match_row.get('competition_name')})"
+    )
+    sc_list = match_row.get("scorers") or []
+    lu_list = match_row.get("lineup") or []
+    motm_lbl = str(match_row.get("motm_player_name") or "").strip()
+    lines = [f"{label_prefix}: {header}"]
+    if sc_list:
+        sc_counts = {}
+        for sc in sc_list:
+            nm = sc.get("player_name") or "Jogador"
+            sc_counts[nm] = sc_counts.get(nm, 0) + 1
+        sc_fmt = ", ".join(f"{nm} ({cnt}x)" if cnt > 1 else nm for nm, cnt in sc_counts.items())
+        lines.append(f"  * Autores de Gols Confirmados na Súmula DESTA partida: {sc_fmt}")
+    else:
+        lines.append(
+            "  * Autores de Gols na Súmula DESTA partida: não registrados pelo jogo no banco — "
+            "LEIA o banner de gol nos frames do vídeo anexado ou use o que o treinador informou no relato (NÃO chute nome de outro jogo!)."
+        )
+    if lu_list:
+        assisters = [
+            f"{p['player_name']} ({p['assists']}x)" if p['assists'] > 1 else p['player_name']
+            for p in lu_list if (p.get("assists") or 0) > 0
+        ]
+        if assisters:
+            lines.append(f"  * Assistências Confirmadas DESTA partida: {', '.join(assisters)}")
+        played_names = [f"{p['player_name']} ({p.get('position') or ''})".strip() for p in lu_list]
+        lines.append(f"  * Atletas Confirmados que Jogaram DESTA partida ({len(played_names)}): {', '.join(played_names)}")
+    if motm_lbl:
+        lines.append(f"  * Craque do Jogo (MOTM): {motm_lbl}")
+    return "\n".join(lines)
+
+
+def resolve_target_match_for_prompt(save_id, team_id, team_name, notes="", media_hint="", active_season="2026"):
+    """
+    Identifica QUAL partida específica do banco o usuário está comentando no relato/vídeo,
+    equilibrando o que o usuário pediu com o banco de dados real:
+    - Se o usuário (ou o nome do vídeo) cita um adversário (ex: 'Itabaiana', 'ASA', 'Maguary'),
+      seleciona EXATAMENTE aquela partida.
+    - Se cita 'estreia', '1ª rodada', 'primeiro jogo' + competição (ex: 'estreia na Série C'),
+      seleciona o 1º jogo cronológico daquela competição (ex: Santa Cruz 2x2 Itabaiana),
+      e NÃO a última partida jogada!
+    - Se cita data ('12/04'), seleciona a partida daquela data.
+    - Só usa a última partida disputada se o usuário NÃO especificou outra partida.
+    Retorna (target_match_dict_or_None, resolution_reason, all_season_matches_asc).
+    """
+    try:
+        conn = database.get_db()
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT id, match_date, competition_name, home_team_id, home_team_name,
+                   away_team_id, away_team_name, home_score, away_score, motm_player_name, season_year
+            FROM matches
+            WHERE save_id = ? AND (home_team_id = ? OR away_team_id = ?)
+              AND (season_year = ? OR season_year = ? OR ? = '')
+            ORDER BY
+                CASE
+                    WHEN match_date LIKE '__/__/____' THEN substr(match_date, 7, 4) || '-' || substr(match_date, 4, 2) || '-' || substr(match_date, 1, 2)
+                    ELSE match_date
+                END ASC, id ASC
+        """, (save_id, team_id, team_id, str(active_season), str(active_season), str(active_season)))
+        all_matches = [dict(r) for r in cur.fetchall()]
+
+        has_lineups_tbl = cur.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='match_lineups'").fetchone() is not None
+        for rm in all_matches:
+            mid = rm.get("id")
+            rm["scorers"] = []
+            rm["lineup"] = []
+            if mid:
+                cur.execute("SELECT player_name, team_name, minute, is_penalty, is_owngoal FROM match_scorers WHERE match_id = ? ORDER BY id ASC", (mid,))
+                rm["scorers"] = [dict(x) for x in cur.fetchall()]
+                if has_lineups_tbl:
+                    cur.execute("SELECT player_name, position, goals, assists, is_motm FROM match_lineups WHERE match_id = ? ORDER BY goals DESC, assists DESC, id ASC", (mid,))
+                    rm["lineup"] = [dict(x) for x in cur.fetchall()]
+        conn.close()
+    except Exception as e:
+        print(f"[MediaEngine] Erro ao resolver partida-alvo: {e}")
+        return None, "error", []
+
+    if not all_matches:
+        return None, "no_matches", []
+
+    notes_str = str(notes or "").strip()
+    media_str = urllib.parse.unquote(str(media_hint or "")).replace("_", " ").replace("-", " ")
+    combined = f"{notes_str} {media_str}".lower()
+    notes_low = notes_str.lower()
+    t_low = str(team_name or "").lower().strip()
+
+    # Remover acentos simples para matching robusto (serie c == série c, nautico == náutico)
+    def _norm(s):
+        repl = (
+            ("á", "a"), ("à", "a"), ("â", "a"), ("ã", "a"),
+            ("é", "e"), ("ê", "e"), ("í", "i"),
+            ("ó", "o"), ("ô", "o"), ("õ", "o"), ("ú", "u"), ("ç", "c"),
+        )
+        out = str(s or "").lower()
+        for a, b in repl:
+            out = out.replace(a, b)
+        return out
+
+    comb_n = _norm(combined)
+    notes_n = _norm(notes_low)
+
+    # Detectar filtro de competição explícito no pedido ou no nome do vídeo
+    comp_filter = None
+    comp_keywords = [
+        ("serie a", ["serie a", "brasileirao a"]),
+        ("serie b", ["serie b"]),
+        ("serie c", ["serie c"]),
+        ("serie d", ["serie d"]),
+        ("copa do brasil", ["copa do brasil", "copa br"]),
+        ("libertadores", ["libertadores"]),
+        ("sul-americana", ["sul-americana", "sulamericana"]),
+        ("pernambucano", ["pernambucano"]),
+        ("paulista", ["paulista", "paulistao"]),
+        ("carioca", ["carioca", "cariocao"]),
+        ("mineiro", ["mineiro"]),
+        ("gaucho", ["gaucho"]),
+        ("nordeste", ["nordeste", "copa do nordeste"]),
+    ]
+    for canonical_kw, variants in comp_keywords:
+        if any(v in comb_n for v in variants):
+            comp_filter = canonical_kw
+            break
+
+    def _matches_comp(m):
+        if not comp_filter:
+            return True
+        return comp_filter in _norm(m.get("competition_name", ""))
+
+    # Se for pauta claramente de bastidores/mercado/próximo jogo (sem citar partida já disputada)
+    non_match_topic = (
+        any(k in notes_n for k in ["diretoria", "reforco", "contratacao", "janela", "mercado da bola", "proximo jogo", "pre-jogo", "pre jogo", "expectativa para", "antes do jogo"])
+        and not any(k in comb_n for k in ["estreia", "vitoria", "empate", "derrota", "gol", "placar", "jogo contra", "diante do"])
+    )
+
+    # Prioridade 1: Data explícita (DD/MM ou DD/MM/YYYY)
+    date_hits = re.findall(r"\b(\d{2}/\d{2}(?:/\d{4})?)\b", notes_str)
+    for dh in date_hits:
+        for m in reversed(all_matches):
+            if str(m.get("match_date") or "").startswith(dh):
+                return m, f"data explícita ({dh})", all_matches
+
+    # Prioridade 2: Adversário citado explicitamente no relato OU no nome do arquivo de vídeo!
+    def _opp_of(m):
+        if int(m.get("home_team_id") or 0) == int(team_id or 0) or (t_low and t_low in str(m.get("home_team_name") or "").lower()):
+            return str(m.get("away_team_name") or "")
+        return str(m.get("home_team_name") or "")
+
+    opp_candidates = []
+    for m in all_matches:
+        opp = _opp_of(m)
+        opp_n = _norm(opp)
+        if not opp_n or len(opp_n) < 3:
+            continue
+        # Usar SEMPRE fronteira de palavra (\b) para evitar falso positivo (ex: 'asa' dentro de 'casa'!)
+        tokens = [tok for tok in re.split(r"[\s\-/]+", opp_n) if len(tok) >= 4 or tok in ("asa", "crb", "csa", "abc", "itu", "ava")]
+        whole_re = rf"\b{re.escape(opp_n)}\b"
+        matched_in_notes = bool(re.search(whole_re, notes_n)) or any(bool(re.search(rf"\b{re.escape(tok)}\b", notes_n)) for tok in tokens)
+        matched_in_media = bool(re.search(whole_re, comb_n)) or any(bool(re.search(rf"\b{re.escape(tok)}\b", comb_n)) for tok in tokens)
+        if matched_in_notes or matched_in_media:
+            score = (10 if matched_in_notes else 5) + (3 if _matches_comp(m) else 0)
+            opp_candidates.append((score, m))
+
+    if opp_candidates:
+        # Se o usuário disse "estreia" / "primeiro jogo" + adversário, pegar o 1º encontro; senão o mais recente com maior score
+        is_first_req = any(k in comb_n for k in ["estreia", "primeiro jogo", "1a rodada", "1ª rodada", "ida"])
+        max_sc = max(sc for sc, _ in opp_candidates)
+        best = [m for sc, m in opp_candidates if sc == max_sc]
+        chosen = best[0] if is_first_req else best[-1]
+        return chosen, f"adversário identificado ({_opp_of(chosen)})", all_matches
+
+    # Prioridade 3: Palavras ordinais ("estreia", "1ª rodada", "primeiro jogo", "2ª rodada", "final", "penúltimo")
+    comp_pool = [m for m in all_matches if _matches_comp(m)] or all_matches
+    if any(k in comb_n for k in ["estreia", "1a rodada", "1ª rodada", "primeira rodada", "primeiro jogo", "abertura"]):
+        return comp_pool[0], f"estreia / 1ª rodada ({comp_pool[0].get('competition_name')})", all_matches
+    if any(k in comb_n for k in ["2a rodada", "2ª rodada", "segunda rodada", "segundo jogo"]) and len(comp_pool) >= 2:
+        return comp_pool[1], f"2ª rodada ({comp_pool[1].get('competition_name')})", all_matches
+    if any(k in comb_n for k in ["3a rodada", "3ª rodada", "terceira rodada", "terceiro jogo"]) and len(comp_pool) >= 3:
+        return comp_pool[2], f"3ª rodada ({comp_pool[2].get('competition_name')})", all_matches
+    if any(k in comb_n for k in ["penultimo", "jogo anterior"]) and len(all_matches) >= 2:
+        return all_matches[-2], "partida anterior", all_matches
+    if comp_filter and comp_pool:
+        return comp_pool[-1], f"último jogo na competição citada ({comp_pool[-1].get('competition_name')})", all_matches
+
+    if non_match_topic:
+        return None, "pauta_nao_pos_jogo", all_matches
+
+    # Prioridade 4: Padrão -> última partida disputada
+    return all_matches[-1], "última partida disputada (padrão)", all_matches
+
+
+def resolve_media_file_on_disk(media_data, req_data, base_dir):
+    """
+    Localiza o arquivo real de vídeo ou imagem no disco a partir de URLs como:
+    /api/media/serve-capture?file=..., /api/video-stream/<sem_ext>, /uploads/..., ou media_filename.
+    """
+    media_str = str(media_data or "").strip()
+    explicit_fname = str((req_data or {}).get("media_filename") or (req_data or {}).get("filename") or "").strip()
+    if not media_str and not explicit_fname:
+        return None
+    if media_str.startswith("data:"):
+        return None
+
+    capture_folder = database.get_capture_folder() or ""
+    parsed = urllib.parse.urlparse(media_str)
+    qs = urllib.parse.parse_qs(parsed.query)
+
+    fname_candidates = []
+    direct_path = ""
+    if "path" in qs and qs["path"]:
+        direct_path = urllib.parse.unquote(qs["path"][0]).strip()
+    if "file" in qs and qs["file"]:
+        f_qs = urllib.parse.unquote(qs["file"][0]).strip()
+        if f_qs == "latest":
+            latest_obj = get_latest_capture_file(capture_folder)
+            if latest_obj and latest_obj.get("filename"):
+                f_qs = latest_obj["filename"]
+                if latest_obj.get("full_path"):
+                    direct_path = latest_obj["full_path"]
+        if f_qs:
+            fname_candidates.append(f_qs)
+    if explicit_fname:
+        fname_candidates.append(explicit_fname)
+    if media_str and not media_str.startswith("blob:"):
+        path_only = urllib.parse.unquote(parsed.path or media_str)
+        base_p = os.path.basename(path_only)
+        if base_p and base_p not in ("serve-capture", "latest-capture", "video-stream"):
+            fname_candidates.append(base_p)
+
+    possible_names = []
+    seen_n = set()
+    media_exts = ('.mp4', '.webm', '.mkv', '.mov', '.avi', '.MP4', '.jpg', '.jpeg', '.png', '.webp')
+    for fn in fname_candidates:
+        if not fn:
+            continue
+        if fn not in seen_n:
+            possible_names.append(fn)
+            seen_n.add(fn)
+        if not fn.lower().endswith(('.mp4', '.webm', '.mkv', '.mov', '.avi', '.jpg', '.jpeg', '.png', '.webp')):
+            for ext in media_exts:
+                cand_n = f"{fn}{ext}"
+                if cand_n not in seen_n:
+                    possible_names.append(cand_n)
+                    seen_n.add(cand_n)
+
+    user_prof = os.environ.get("USERPROFILE", os.path.expanduser("~"))
+    candidate_dirs = [
+        capture_folder,
+        os.path.join(base_dir, "uploads"),
+        os.path.join(base_dir, "assets", "uploads"),
+        os.path.join(user_prof, "Videos", "Captures"),
+        os.path.join(user_prof, "Videos"),
+        os.path.join(user_prof, "Desktop", "App_Modo_carreira", "uploads"),
+        os.path.join(user_prof, "Desktop", "App_Modo_carreira_FC27", "uploads"),
+        os.path.join(base_dir, "assets"),
+    ]
+
+    if direct_path and os.path.isfile(direct_path):
+        return direct_path
+    if media_str and os.path.isfile(media_str):
+        return media_str
+    for cd in candidate_dirs:
+        if not cd or not os.path.isdir(cd):
+            continue
+        for pn in possible_names:
+            fp = os.path.join(cd, pn)
+            if os.path.isfile(fp):
+                return fp
+    return None
+
+
+def upload_video_to_gemini_files_api(file_path, api_key, max_wait_sec=75):
+    """
+    Faz upload do VÍDEO COMPLETO (com áudio e todos os segundos contínuos) para a Gemini Files API
+    (protocolo resumable via urllib puro) e aguarda o estado ACTIVE.
+    Mantém cache em memória de 24h pelo (caminho, mtime, tamanho) para evitar re-upload repetido.
+    """
+    if not file_path or not os.path.isfile(file_path) or not api_key:
+        return None
+
+    abs_p = os.path.abspath(file_path)
+    st = os.stat(abs_p)
+    file_size = st.st_size
+    if file_size <= 0 or file_size > 250 * 1024 * 1024:
+        print(f"[MediaEngine] Vídeo fora do limite para Files API ({file_size} bytes): {abs_p}")
+        return None
+
+    cache_key = (abs_p, st.st_mtime, file_size, api_key[-8:])
+    cached = _GEMINI_VIDEO_FILE_CACHE.get(cache_key)
+    if cached and (time.time() - cached.get("uploaded_at", 0)) < 20 * 3600:
+        print(f"[MediaEngine] ⚡ Reutilizando vídeo já ativo na Gemini Files API: {os.path.basename(abs_p)} -> {cached['file_uri']}")
+        return cached
+
+    mime_type, _ = mimetypes.guess_type(abs_p)
+    if not mime_type or not mime_type.startswith("video/"):
+        ext = os.path.splitext(abs_p)[1].lower()
+        mime_map = {".mp4": "video/mp4", ".webm": "video/webm", ".mkv": "video/x-matroska", ".mov": "video/quicktime", ".avi": "video/x-msvideo"}
+        mime_type = mime_map.get(ext, "video/mp4")
+
+    basename = os.path.basename(abs_p)
+    print(f"[MediaEngine] 📤 Enviando vídeo completo ({file_size / 1048576:.1f} MB) para Gemini Files API: {basename}...")
+
+    # 1. Iniciar sessão resumable
+    start_url = f"https://generativelanguage.googleapis.com/upload/v1beta/files?key={api_key}"
+    meta_bytes = json.dumps({"file": {"display_name": basename}}).encode("utf-8")
+    start_req = urllib.request.Request(
+        start_url,
+        data=meta_bytes,
+        method="POST",
+        headers={
+            "X-Goog-Upload-Protocol": "resumable",
+            "X-Goog-Upload-Command": "start",
+            "X-Goog-Upload-Header-Content-Length": str(file_size),
+            "X-Goog-Upload-Header-Content-Type": mime_type,
+            "Content-Type": "application/json",
+        },
+    )
+    with urllib.request.urlopen(start_req, timeout=30) as resp:
+        upload_url = resp.headers.get("x-goog-upload-url") or resp.headers.get("X-Goog-Upload-URL")
+    if not upload_url:
+        raise RuntimeError("Gemini Files API não retornou x-goog-upload-url")
+
+    # 2. Enviar bytes do vídeo
+    with open(abs_p, "rb") as vf:
+        raw_bytes = vf.read()
+
+    up_req = urllib.request.Request(
+        upload_url,
+        data=raw_bytes,
+        method="POST",
+        headers={
+            "Content-Length": str(file_size),
+            "X-Goog-Upload-Offset": "0",
+            "X-Goog-Upload-Command": "upload, finalize",
+        },
+    )
+    with urllib.request.urlopen(up_req, timeout=180) as up_resp:
+        up_json = json.loads(up_resp.read().decode("utf-8"))
+
+    file_obj = up_json.get("file") or up_json
+    file_name = file_obj.get("name", "")
+    file_uri = file_obj.get("uri", "")
+    state = str(file_obj.get("state") or "PROCESSING").upper()
+
+    # 3. Aguardar processamento do vídeo pelo Google até ficar ACTIVE
+    t0 = time.time()
+    while state == "PROCESSING" and (time.time() - t0) < max_wait_sec:
+        time.sleep(2.0)
+        poll_url = f"https://generativelanguage.googleapis.com/v1beta/{file_name}?key={api_key}"
+        with urllib.request.urlopen(poll_url, timeout=20) as p_resp:
+            p_json = json.loads(p_resp.read().decode("utf-8"))
+        file_obj = p_json.get("file") or p_json
+        state = str(file_obj.get("state") or "ACTIVE").upper()
+        file_uri = file_obj.get("uri") or file_uri
+
+    if state != "ACTIVE" or not file_uri:
+        raise RuntimeError(f"Processamento do vídeo na Gemini Files API terminou em estado '{state}'")
+
+    # Estimar duração do vídeo via OpenCV (opcional, apenas para saber se o trimmer foi reduzido)
+    dur_sec = 0.0
+    try:
+        import cv2
+        cap = cv2.VideoCapture(abs_p)
+        if cap.isOpened():
+            fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+            cnt = cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0
+            if fps > 0 and cnt > 0:
+                dur_sec = cnt / fps
+            cap.release()
+    except Exception:
+        pass
+
+    result = {
+        "file_uri": file_uri,
+        "mime_type": mime_type,
+        "name": file_name,
+        "source_file": basename,
+        "duration_sec": dur_sec,
+        "uploaded_at": time.time(),
+    }
+    _GEMINI_VIDEO_FILE_CACHE[cache_key] = result
+    print(f"[MediaEngine] ✅ Vídeo completo ATIVO na Gemini Files API ({time.time() - t0:.1f}s): {basename} ({dur_sec:.1f}s)")
+    return result
+
+
+def parse_match_sheet_image_part(match_sheet_image):
+    """Converte o print opcional da Súmula / Fatos da Partida (data URI ou base64) em inlineData para o Gemini."""
+    if not match_sheet_image:
+        return None
+    s = str(match_sheet_image).strip()
+    if not s:
+        return None
+    mime_type = "image/jpeg"
+    b64_data = s
+    if s.startswith("data:") and "," in s:
+        hdr, b64_data = s.split(",", 1)
+        mime_type = hdr.split(";")[0].replace("data:", "").strip() or "image/jpeg"
+    elif len(s) < 100:
+        return None
+    return {"mimeType": mime_type, "data": b64_data}
+
+
+def prepare_visual_evidence_for_gemini(media_data, req_data, base_dir, api_key):
+    """
+    Prepara a evidência visual COMPLETA para o Gemini:
+    1. Se o usuário anexou Print da Súmula ('match_sheet_image'), inclui em altíssima prioridade.
+    2. Se há vídeo real (.mp4/.mkv/.webm/.mov/.avi), envia o VÍDEO INTEIRO via Gemini Files API
+       (para a IA assistir todos os segundos + áudio da narração!). Só cai para frames se o upload falhar.
+    3. Se há imagem estática, envia a imagem em alta definição.
+    Retorna dict: {parts, mode, has_match_sheet, frames_count, source_file}.
+    """
+    extra_parts = []
+    mode = "none"
+    frames_count = 0
+    source_file = ""
+
+    # 1. Print da Súmula / Fatos da Partida (se anexado)
+    sheet_inline = parse_match_sheet_image_part((req_data or {}).get("match_sheet_image"))
+    has_match_sheet = sheet_inline is not None
+    if has_match_sheet:
+        extra_parts.append({
+            "text": (
+                "[PRINT OFICIAL DA SÚMULA / FATOS DA PARTIDA DO EA FC ANEXADO PELO TREINADOR — "
+                "FONTE DE VERDADE ABSOLUTA: leia TODOS os gols, minutos exatos, autores de AMBOS os times, "
+                "cartões e estatísticas diretamente desta imagem!]"
+            )
+        })
+        extra_parts.append({"inlineData": sheet_inline})
+        print("[MediaEngine] 📋 Print oficial da Súmula / Fatos da Partida anexado para leitura da IA!")
+
+    # 2. Vídeo Completo (Gemini Files API) ou Imagem
+    target_file = resolve_media_file_on_disk(media_data, req_data, base_dir)
+    is_video_file = bool(target_file and target_file.lower().endswith(('.mp4', '.mkv', '.webm', '.mov', '.avi')))
+
+    if is_video_file and api_key:
+        source_file = os.path.basename(target_file)
+        try:
+            vref = upload_video_to_gemini_files_api(target_file, api_key)
+            if vref and vref.get("file_uri"):
+                v_part = {
+                    "fileData": {
+                        "mimeType": vref["mime_type"],
+                        "fileUri": vref["file_uri"],
+                    }
+                }
+                # Só aplica corte de offset se o usuário realmente definiu um sub-trecho menor que o vídeo
+                v_start = float((req_data or {}).get("video_start") or 0.0)
+                raw_end = (req_data or {}).get("video_end")
+                v_end = float(raw_end) if (raw_end is not None and str(raw_end).strip() != "" and float(raw_end) > 0) else 0.0
+                dur = float(vref.get("duration_sec") or 0.0)
+                if dur > 0 and v_end > v_start and (v_start >= 1.0 or (dur - v_end) >= 2.0):
+                    v_part["videoMetadata"] = {
+                        "startOffset": f"{int(v_start)}s",
+                        "endOffset": f"{int(min(v_end, dur))}s",
+                    }
+                extra_parts.append({
+                    "text": (
+                        f"[VÍDEO COMPLETO DA PARTIDA ('{source_file}') — ASSISTA DO INÍCIO AO FIM COM ÁUDIO: "
+                        "anote mentalmente a ordem cronológica REAL de cada gol (quem fez 1x0, 1x1, 2x1, 2x2...), "
+                        "o minuto no relógio do HUD e o nome do jogador no banner de gol ou na narração!]"
+                    )
+                })
+                extra_parts.append(v_part)
+                mode = "full_video_gemini"
+                return {
+                    "parts": extra_parts,
+                    "mode": mode,
+                    "has_match_sheet": has_match_sheet,
+                    "frames_count": 0,
+                    "source_file": source_file,
+                }
+        except Exception as up_err:
+            print(f"[MediaEngine] ⚠️ Upload de vídeo completo falhou ({up_err}); usando fallback de frames HD...")
+
+    # Fallback para frames HD ou imagem estática
+    visual_frames = extract_visual_frames_for_ai(media_data, req_data, base_dir)
+    if visual_frames:
+        frames_count = len(visual_frames)
+        source_file = visual_frames[0].get("source_file", source_file)
+        mode = "frames_fallback" if is_video_file else "image"
+        for vf in visual_frames:
+            if vf.get("desc"):
+                extra_parts.append({"text": f"[{vf['desc']}]"})
+            extra_parts.append({
+                "inlineData": {
+                    "mimeType": vf.get("mimeType", "image/jpeg"),
+                    "data": vf.get("data", ""),
+                }
+            })
+    elif has_match_sheet:
+        mode = "match_sheet_only"
+
+    return {
+        "parts": extra_parts,
+        "mode": mode,
+        "has_match_sheet": has_match_sheet,
+        "frames_count": frames_count,
+        "source_file": source_file,
+    }
+
+
+def _build_persona_voice_guide(keys_list):
+    """Monta o guia detalhado de personalidade, estilo de fala e bordões reais de cada comentarista."""
+    lines = []
+    for k in keys_list:
+        p = PERSONAS.get(k)
+        if p:
+            lines.append(f"  - {p['name']} ({p['handle']}): {p['desc']}")
+    return "\n".join(lines)
+
+
 def extract_visual_frames_for_ai(media_data, req_data, base_dir):
     """
-    Extrai frames cronológicos de alta resolução de vídeos ou imagens carregadas pelo usuário.
-    Permite que o Gemini enxergue o placar real do EA FC, minuto a minuto e quem marcou os gols.
+    Extrai frames cronológicos de alta resolução (8 a 12 frames nítidos) de vídeos ou imagens
+    carregadas pelo usuário. Suporta /api/media/serve-capture?file=..., /api/video-stream/<sem_ext>,
+    /uploads/..., media_filename explícito e decodificação %20, usando os mesmos diretórios de server.py.
     """
     frames = []
-    if not media_data:
+    media_str = str(media_data or "").strip()
+    explicit_fname = str((req_data or {}).get("media_filename") or (req_data or {}).get("filename") or "").strip()
+
+    if not media_str and not explicit_fname:
         return frames
 
     # 1. Se já for base64 puro ou data URI enviado pelo frontend
-    if ',' in media_data:
-        b64 = media_data.split(',', 1)[1]
-        frames.append({"mimeType": "image/jpeg", "data": b64, "desc": "Imagem do Lance"})
+    if media_str.startswith("data:") and ',' in media_str:
+        hdr, b64 = media_str.split(',', 1)
+        mtype = hdr.split(';')[0].replace('data:', '').strip() or "image/jpeg"
+        frames.append({"mimeType": mtype, "data": b64, "desc": "Imagem do Lance", "source_file": explicit_fname or "upload_inline"})
         return frames
-    elif not media_data.startswith(('/api/', 'http://', 'https://', 'blob:', '/uploads/')) and len(media_data) > 100:
-        frames.append({"mimeType": "image/jpeg", "data": media_data, "desc": "Imagem do Lance"})
+    elif media_str and not media_str.startswith(('/api/', 'http://', 'https://', 'blob:', '/uploads/', '/assets/')) and not os.path.exists(media_str) and len(media_str) > 200:
+        frames.append({"mimeType": "image/jpeg", "data": media_str, "desc": "Imagem do Lance", "source_file": explicit_fname or "upload_inline"})
         return frames
 
-    # 2. Localizar arquivo real no disco
-    fname = os.path.basename(media_data.split('?')[0])
-    target_file = None
+    # 2. Localizar arquivo real no disco (parseando ?file=...&path=..., /api/video-stream/<stem>, e extensões faltantes!)
     capture_folder = database.get_capture_folder() or ""
-    candidates = [
-        os.path.join(base_dir, "uploads", fname),
-        os.path.join(base_dir, "assets", "uploads", fname),
-        os.path.join(capture_folder, fname) if capture_folder else None,
-        os.path.join(os.environ.get("USERPROFILE", "C:\\Users\\Roberto"), "Videos", "Captures", fname),
-        os.path.join(os.environ.get("USERPROFILE", "C:\\Users\\Roberto"), "Desktop", "App_Modo_carreira", "uploads", fname),
-        os.path.join(base_dir, "assets", fname)
+    parsed = urllib.parse.urlparse(media_str)
+    qs = urllib.parse.parse_qs(parsed.query)
+
+    fname_candidates = []
+    direct_path = ""
+    if "path" in qs and qs["path"]:
+        direct_path = urllib.parse.unquote(qs["path"][0]).strip()
+    if "file" in qs and qs["file"]:
+        f_qs = urllib.parse.unquote(qs["file"][0]).strip()
+        if f_qs == "latest":
+            latest_obj = get_latest_capture_file(capture_folder)
+            if latest_obj and latest_obj.get("filename"):
+                f_qs = latest_obj["filename"]
+                if latest_obj.get("full_path"):
+                    direct_path = latest_obj["full_path"]
+        if f_qs:
+            fname_candidates.append(f_qs)
+    if explicit_fname:
+        fname_candidates.append(explicit_fname)
+    if media_str and not media_str.startswith("blob:"):
+        path_only = urllib.parse.unquote(parsed.path or media_str)
+        base_p = os.path.basename(path_only)
+        if base_p and base_p not in ("serve-capture", "latest-capture", "video-stream"):
+            fname_candidates.append(base_p)
+
+    # Expandir nomes SEM extensão (ex: /api/video-stream/Serie_C_Estreia_Itabaiana -> .mp4, .mkv, .webm, .mov, .avi, .jpg, .png)
+    possible_names = []
+    seen_n = set()
+    media_exts = ('.mp4', '.webm', '.mkv', '.mov', '.avi', '.MP4', '.jpg', '.jpeg', '.png', '.webp')
+    for fn in fname_candidates:
+        if not fn:
+            continue
+        if fn not in seen_n:
+            possible_names.append(fn)
+            seen_n.add(fn)
+        if not fn.lower().endswith(('.mp4', '.webm', '.mkv', '.mov', '.avi', '.jpg', '.jpeg', '.png', '.webp')):
+            for ext in media_exts:
+                cand_n = f"{fn}{ext}"
+                if cand_n not in seen_n:
+                    possible_names.append(cand_n)
+                    seen_n.add(cand_n)
+
+    user_prof = os.environ.get("USERPROFILE", os.path.expanduser("~"))
+    candidate_dirs = [
+        capture_folder,
+        os.path.join(base_dir, "uploads"),
+        os.path.join(base_dir, "assets", "uploads"),
+        os.path.join(user_prof, "Videos", "Captures"),
+        os.path.join(user_prof, "Videos"),
+        os.path.join(user_prof, "Desktop", "App_Modo_carreira", "uploads"),
+        os.path.join(user_prof, "Desktop", "App_Modo_carreira_FC27", "uploads"),
+        os.path.join(base_dir, "assets"),
     ]
-    for c in candidates:
-        if c and os.path.isfile(c):
-            target_file = c
-            break
+
+    target_file = None
+    if direct_path and os.path.isfile(direct_path):
+        target_file = direct_path
+    elif media_str and os.path.isfile(media_str):
+        target_file = media_str
+    else:
+        for cd in candidate_dirs:
+            if not cd or not os.path.isdir(cd):
+                continue
+            for pn in possible_names:
+                fp = os.path.join(cd, pn)
+                if os.path.isfile(fp):
+                    target_file = fp
+                    break
+            if target_file:
+                break
 
     if not target_file:
-        print(f"[MediaEngine] Arquivo de mídia não localizado no disco para extração: {fname}")
+        print(f"[MediaEngine] ⚠️ Arquivo de mídia não localizado no disco: url='{media_str}' | names={possible_names[:4]} | capture_folder='{capture_folder}'")
         return frames
 
-    # 3. Processamento de Vídeo (.mp4, .webm, .mkv, .mov, etc.)
+    src_basename = os.path.basename(target_file)
+    print(f"[MediaEngine] 🎬 Mídia localizada para análise visual da IA: {target_file}")
+
+    # 3. Processamento de Vídeo (.mp4, .webm, .mkv, .mov, .avi)
     is_video = target_file.lower().endswith(('.mp4', '.mkv', '.webm', '.mov', '.avi'))
     if is_video:
         try:
@@ -920,43 +1634,48 @@ def extract_visual_frames_for_ai(media_data, req_data, base_dir):
             if cap.isOpened():
                 fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
                 total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-                duration_sec = total_frames / fps if fps > 0 else 0
+                duration_sec = total_frames / fps if (fps > 0 and total_frames > 0) else 0.0
 
-                v_start = float(req_data.get('video_start') or 0.0)
-                v_end = float(req_data.get('video_end') or (duration_sec if duration_sec > 0 else 30.0))
-                if v_end <= v_start or v_end > duration_sec:
+                v_start = float((req_data or {}).get('video_start') or 0.0)
+                raw_end = (req_data or {}).get('video_end')
+                v_end = float(raw_end) if (raw_end is not None and str(raw_end).strip() != '' and float(raw_end) > 0) else duration_sec
+                if duration_sec > 0 and (v_end <= v_start or v_end > duration_sec):
                     v_end = duration_sec
 
                 start_f = max(0, int(v_start * fps))
                 end_f = min(total_frames - 1, int(v_end * fps)) if total_frames > 0 else 0
                 clip_frames = max(1, end_f - start_f)
+                clip_sec = max(1.0, (end_f - start_f) / fps) if fps > 0 else 10.0
 
-                # Amostrar 3 a 4 momentos-chave ao longo do trecho cortado
-                sample_pcts = [0.15, 0.50, 0.85] if clip_frames < 300 else [0.10, 0.35, 0.65, 0.90]
-                for p in sample_pcts:
-                    frame_idx = start_f + int(clip_frames * p)
+                # Amostrar 8 a 12 frames nítidos (1280px) ao longo de TODO o trecho para capturar placar, lance e banner do autor do gol
+                num_samples = 8 if clip_sec <= 8 else (10 if clip_sec <= 25 else 12)
+                sample_pcts = [0.04 + (0.92 * i / max(1, num_samples - 1)) for i in range(num_samples)]
+
+                for idx_s, p in enumerate(sample_pcts, 1):
+                    frame_idx = min(total_frames - 1, start_f + int(clip_frames * p)) if total_frames > 0 else 0
                     cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
                     ret, frame = cap.read()
                     if ret and frame is not None:
                         h, w = frame.shape[:2]
-                        new_w = min(1024, w)
+                        new_w = min(1280, w)
                         new_h = int(h * (new_w / w))
                         resized = cv2.resize(frame, (new_w, new_h), interpolation=cv2.INTER_AREA)
-                        ok, buf = cv2.imencode('.jpg', resized, [int(cv2.IMWRITE_JPEG_QUALITY), 82])
+                        ok, buf = cv2.imencode('.jpg', resized, [int(cv2.IMWRITE_JPEG_QUALITY), 86])
                         if ok:
                             b64_str = base64.b64encode(buf).decode('utf-8')
                             curr_time_sec = frame_idx / fps if fps > 0 else 0
                             frames.append({
                                 "mimeType": "image/jpeg",
                                 "data": b64_str,
-                                "desc": f"Frame aos {curr_time_sec:.1f}s do vídeo"
+                                "desc": f"Frame {idx_s}/{num_samples} ({curr_time_sec:.1f}s do vídeo '{src_basename}')",
+                                "source_file": src_basename,
                             })
                 cap.release()
-                print(f"[MediaEngine] {len(frames)} frames cronológicos extraídos com sucesso do vídeo: {fname}")
+                print(f"[MediaEngine] ✅ {len(frames)} frames HD cronológicos extraídos do vídeo: {src_basename} ({v_start:.1f}s -> {v_end:.1f}s)")
         except Exception as e:
             print(f"[MediaEngine] Erro ao extrair frames com OpenCV: {e}")
     else:
-        # 4. Processamento de Imagem Estática (.png, .jpg, etc.)
+        # 4. Processamento de Imagem Estática (.png, .jpg, .webp, etc.)
         try:
             import cv2
             img = cv2.imread(target_file)
@@ -965,17 +1684,17 @@ def extract_visual_frames_for_ai(media_data, req_data, base_dir):
                 new_w = min(1280, w)
                 new_h = int(h * (new_w / w))
                 resized = cv2.resize(img, (new_w, new_h), interpolation=cv2.INTER_AREA)
-                ok, buf = cv2.imencode('.jpg', resized, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
+                ok, buf = cv2.imencode('.jpg', resized, [int(cv2.IMWRITE_JPEG_QUALITY), 88])
                 if ok:
                     b64_str = base64.b64encode(buf).decode('utf-8')
-                    frames.append({"mimeType": "image/jpeg", "data": b64_str, "desc": "Imagem do Lance"})
-                    print(f"[MediaEngine] Imagem convertida para IA: {fname}")
+                    frames.append({"mimeType": "image/jpeg", "data": b64_str, "desc": f"Imagem anexada ({src_basename})", "source_file": src_basename})
+                    print(f"[MediaEngine] ✅ Imagem convertida para IA: {src_basename}")
         except Exception as e:
             print(f"[MediaEngine] Erro ao processar imagem: {e}")
 
     return frames
 
-def build_multimodal_prompt(player_name, team_name, career_type, journalist, media_type, notes, post_author="", competition="", num_visual_frames=0):
+def build_multimodal_prompt(player_name, team_name, career_type, journalist, media_type, notes, post_author="", competition="", num_visual_frames=0, media_hint="", video_mode="none", has_match_sheet=False):
     p_keys = list(PERSONAS.keys())
     target_author = (post_author or "").strip()
     matched_name = None
@@ -990,17 +1709,27 @@ def build_multimodal_prompt(player_name, team_name, career_type, journalist, med
     if matched_name:
         author_field_rule = f'"{matched_name}"'
         available_comm_keys = [k for k in p_keys if k != matched_key]
-        sampled_comm_keys = random.sample(available_comm_keys, min(8, len(available_comm_keys)))
+        sampled_comm_keys = random.sample(available_comm_keys, min(6, len(available_comm_keys)))
         sampled_comm_names = [PERSONAS[k]["name"] for k in sampled_comm_keys]
         comm_names_str = ", ".join(sampled_comm_names)
-        author_instruction = f"A postagem principal DEVE ser de autoria de: {matched_name}. Os comentários abaixo dela DEVEM ser sorteados aleatoriamente entre estes comentaristas distintos: {comm_names_str}."
+        author_voice = _build_persona_voice_guide([matched_key])
+        comm_voices = _build_persona_voice_guide(sampled_comm_keys)
+        author_instruction = (
+            f"🎭 INCORPORAÇÃO ABSOLUTA DAS PERSONAS (OBRIGATÓRIO — PROIBIDO TEXTO GENÉRICO DE IA!):\n"
+            f"1. A postagem principal do X/Twitter DEVE ser escrita 100% na voz real, temperamento, gírias e bordões de:\n{author_voice}\n"
+            f"2. Os 3 comentários abaixo dela DEVEM ser de 3 personalidades DISTINTAS escolhidas desta lista, CADA UMA escrevendo EXATAMENTE como fala na vida real (usando seus bordões, humor, acidez ou empolgação característicos — NUNCA comentários genéricos iguais uns aos outros!):\n{comm_voices}"
+        )
     else:
-        sampled_keys = random.sample(p_keys, min(8, len(p_keys)))
+        sampled_keys = random.sample(p_keys, min(7, len(p_keys)))
         sampled_names = [PERSONAS[k]["name"] for k in sampled_keys]
         sampled_names_str = ", ".join(sampled_names)
         author_field_rule = f"Nome de um jornalista/personalidade escolhido EXCLUSIVAMENTE a partir deste subconjunto: {sampled_names_str}"
         comm_names_str = sampled_names_str
-        author_instruction = f"A postagem e os comentários devem usar exclusivamente as personalidades sorteadas: {sampled_names_str}."
+        all_voices = _build_persona_voice_guide(sampled_keys)
+        author_instruction = (
+            f"🎭 INCORPORAÇÃO ABSOLUTA DAS PERSONAS (OBRIGATÓRIO — PROIBIDO TEXTO GENÉRICO DE IA!):\n"
+            f"Escolha o autor da postagem principal e 3 comentaristas DISTINTOS desta lista, fazendo CADA UM escrever 100% como fala na vida real (bordões, gírias, temperamento real):\n{all_voices}"
+        )
 
     # Carregar contexto real profundo do save ativo
     c_ctx = get_career_media_context()
@@ -1106,43 +1835,92 @@ def build_multimodal_prompt(player_name, team_name, career_type, journalist, med
 
     detected_comp = detect_competition(notes, recent_m_list, upcoming_f_list, requested_comp=competition, active_season=active_season)
 
-    visual_instruction = ""
-    if num_visual_frames > 0:
-        visual_instruction = f"""
-    EVIDÊNCIA VISUAL DA PARTIDA ({num_visual_frames} FRAMES CRONOLÓGICOS DO VÍDEO DO JOGO ANEXADOS):
-    Você está recebendo {num_visual_frames} imagens sequenciais em alta definição extraídas do vídeo gravado pelo usuário.
-    ATENÇÃO CRÍTICA AO PLACAR E CRONÔMETRO (HUD DO EA FC):
-    1. Observe o placar e o relógio do jogo no canto superior/inferior da tela em cada imagem.
-    2. Respeite RIGOROSAMENTE a cronologia dos gols mostrada no placar: se o adversário marcou primeiro (ex: o jogo começou com 0x1 contra o {team_name}) e depois o {team_name} buscou o empate ou virada, narre essa exata sequência real! NUNCA diga que o time começou vencendo se os frames mostram o contrário.
-    3. Identifique o momento exato do jogo em que o gol decisivo ou lance do vídeo ocorreu.
-    4. Cruze as evidências visuais do vídeo com os nomes dos jogadores e os números do elenco ({team_name}).
-"""
+    visual_blocks = []
+    if has_match_sheet:
+        visual_blocks.append("""
+    📋 PRINT OFICIAL DA SÚMULA / FATOS DA PARTIDA ANEXADO (VERDADE ABSOLUTA):
+    O treinador anexou o print da tela oficial de Súmula / Fatos da Partida do EA FC.
+    - Leia TODOS os gols, minutos exatos, autores de AMBOS os times e a ordem cronológica exata diretamente dessa imagem!
+    - Se o print mostrar quem abriu o placar, quem empatou, quem virou e os minutos, siga ISSO 100% à risca!""")
+
+    if video_mode == "full_video_gemini":
+        visual_blocks.append(f"""
+    🎬 VÍDEO COMPLETO DA PARTIDA ANEXADO (COM ÁUDIO E TODOS OS SEGUNDOS CONTÍNUOS):
+    Você está assistindo o VÍDEO INTEIRO enviado pelo treinador — NÃO são fotos soltas!
+    ATENÇÃO MÁXIMA À CRONOLOGIA REAL DO VÍDEO (NUNCA INVENTE UMA HISTÓRIA DIFERENTE DO VÍDEO!):
+    1. Assista o vídeo do primeiro ao último segundo observando o PLACAR NO HUD, o CRONÔMETRO e a NARRAÇÃO EM ÁUDIO.
+    2. Reconstrua a ordem EXATA dos gols mostrados no vídeo: quem marcou o 1º gol (1x0 ou 0x1), quem fez o 2º gol (empate ou ampliação), quem fez o 3º e o 4º gol — se o adversário abriu o placar e o {team_name} buscou o empate/virada (ou vice-versa), descreva EXATAMENTE o que o vídeo mostra!
+    3. Leia o BANNER/TARJA DE GOL do EA FC e ouça a narração para identificar os nomes reais de quem marcou os gols e em qual minuto.
+    4. Jamais contradiga o vídeo que o leitor vai assistir logo abaixo da matéria!""")
+    elif num_visual_frames > 0:
+        visual_blocks.append(f"""
+    EVIDÊNCIA VISUAL DA PARTIDA ({num_visual_frames} FRAMES HD CRONOLÓGICOS ANEXADOS):
+    1. Leia com precisão o placar e o cronômetro no canto da tela em cada imagem.
+    2. Procure o banner/tarja de gol do EA FC para identificar o autor do gol e o minuto.
+    3. Respeite RIGOROSAMENTE a cronologia mostrada nas imagens — nunca contradiga o placar visto nos frames.""")
+    elif not has_match_sheet:
+        visual_blocks.append("""
+    ATENÇÃO: Nenhum vídeo ou print da súmula foi anexado nesta solicitação. Baseie-se estritamente na PARTIDA-ALVO abaixo e no RELATO DO USUÁRIO.""")
+
+    visual_instruction = "\n".join(visual_blocks)
+
+    # Resolver dinamicamente QUAL partida do banco corresponde ao pedido e ao vídeo do usuário!
+    target_match, target_reason, season_matches_asc = resolve_target_match_for_prompt(
+        save_id=c_ctx.get("save_id", "carreira_ativa"),
+        team_id=c_ctx.get("team_id", 0),
+        team_name=team_name,
+        notes=notes,
+        media_hint=media_hint,
+        active_season=active_season,
+    )
+
+    if target_match:
+        target_comp = target_match.get("competition_name") or detected_comp
+        if target_comp:
+            detected_comp = target_comp
+        target_match_block = _format_single_match_sheet(
+            target_match,
+            label_prefix=f"🎯 PARTIDA-ALVO DO RELATO/VÍDEO ({target_reason})",
+        )
+        other_matches = [m for m in season_matches_asc if m.get("id") != target_match.get("id")][-5:]
+        recent_str = ", ".join([
+            f"{m.get('match_date')}: {m.get('home_team_name')} {m.get('home_score')} x {m.get('away_score')} {m.get('away_team_name')} ({m.get('competition_name')})"
+            for m in reversed(other_matches)
+        ]) if other_matches else "Sem outras partidas registradas."
+    else:
+        target_match_block = "Pauta editorial aberta definida pelo treinador (sem trava em uma única partida)."
 
     prompt = f"""
     Você é o motor de inteligência e análise esportiva de 'Imersão Modo Carreira - EA SPORTS FC' e do portal 'ge / Siga La Pelota TV'.
     O usuário está jogando como {career_type} (Técnico: {player_name}, Clube: {team_name} — Temporada {active_season}).
     
-    BASE DE DADOS REAIS CARREGADA NO APP:
+    RELATO OFICIAL / INSTRUÇÃO EDITORIAL DO USUÁRIO (PRIORIDADE ABSOLUTA #1):
+    "{notes}"
+    {f'(Arquivo de mídia anexado: {media_hint})' if media_hint else ''}
+
+    {visual_instruction}
+
+    BASE DE DADOS REAIS CARREGADA NO APP (CRUZAMENTO COM O QUE O USUÁRIO PEDIU):
     - Clube: {team_name} | Técnico: {player_name} | Temporada Oficial Ativa: {active_season}
     - Competição Oficial Deste Evento / Matéria: {detected_comp}
+    - {target_match_block}
     - Classificação Atual: {standings_str}
-    - Raio-X dos Atletas (Temporada + Histórico no Clube + Origem): {squad_str}
+    - Raio-X dos Atletas do Elenco Atual (Estatísticas Acumuladas na Temporada — NÃO significa que todos jogaram ou marcaram na partida-alvo!): {squad_str}
     - Mercado & Finanças: Orçamento R$ {t_budget_m:.1f}M | Gastos R$ {spend_m:.1f}M | Maiores Compras: {rec_sign} | Maiores Vendas: {rec_sale}
-    - Jogos e Resultados Recentes: {recent_str}
+    - Outras Partidas da Temporada (APENAS contexto histórico secundário — JAMAIS troque a partida-alvo solicitada pelo usuário por outra partida desta lista!): {recent_str}
     - Próximos Confrontos no Calendário: {upcoming_str}
     
     {focus_player_block}
-
-    {visual_instruction}
     
-    RELATO OFICIAL / INSTRUÇÃO EDITORIAL DO USUÁRIO:
-    "{notes}"
-    
-    DIRETRIZES JORNALÍSTICAS OBRIGATÓRIAS (FIDELIDADE TOTAL AO APP E AO USUÁRIO):
-    1. DIRETIVA SOBERANA DA PAUTA: O que o usuário instruiu/escreveu acima em 'RELATO OFICIAL / INSTRUÇÃO EDITORIAL DO USUÁRIO' é a ordem temática absoluta da matéria. Seja uma análise tática, cobrança de reforços à diretoria, celebração de vitória/classificação, polêmica de arbitragem ou destaque de jogador: a manchete, o subtítulo, o corpo da reportagem do Siga La Pelota e o post do X DEVEM SER ESCRITOS RIGOROSAMENTE SOBRE ESSE TEMA, ancorados nos dados reais da carreira (temporada {active_season}, resultados, tabela, atletas).
-    2. ATLETAS EM CAMPO E NO ELENCO ATUAL: Cite EXCLUSIVAMENTE os jogadores listados acima em 'Raio-X dos Atletas' (ou que o usuário tenha explicitamente citado no relato). NUNCA mencione ex-jogadores já vendidos nem invente atletas que não fazem parte do elenco atual do {team_name}.
-    3. COMPETIÇÃO E TEMPORADA DA MATÉRIA: O chapéu/categoria e a matéria DEVEM tratar da competição correta '{detected_comp}' e da temporada real '{active_season}', respeitando a tabela e os confrontos reais informados. NUNCA troque o ano da temporada para outro ano.
-    4. Se for Pós-Jogo: Prenda-se estritamente aos fatos e ao direcionamento do usuário.
+    DIRETRIZES JORNALÍSTICAS OBRIGATÓRIAS (EQUILÍBRIO ENTRE RELATO, VÍDEO E BANCO DE DADOS):
+    1. DIRETIVA SOBERANA DA PAUTA: Respeite 100% o jogo/tema que o usuário pediu acima em 'RELATO OFICIAL / INSTRUÇÃO EDITORIAL DO USUÁRIO' e o que aparece nos frames do vídeo anexado! Se o usuário pediu uma matéria sobre a estreia ou um jogo específico anterior (ex: 1ª rodada / jogo contra outro adversário), escreva ESTRITAMENTE sobre ESSE jogo (PARTIDA-ALVO acima), e JAMAIS substitua esse jogo pela partida mais recente do calendário!
+    2. REGRA INVIOLÁVEL SOBRE AUTORES DE GOLS E QUEM JOGOU: Você SÓ PODE afirmar que um jogador marcou gol ou atuou na partida-alvo se pelo menos UMA destas 3 fontes confirmar:
+       (A) O nome dele estiver LEGÍVEL nos frames do vídeo/imagem anexados; OU
+       (B) Ele constar explicitamente em 'Autores de Gols Confirmados na Súmula DESTA partida' / 'Atletas Confirmados que Jogaram DESTA partida' acima; OU
+       (C) O usuário tiver citado o nome dele no relato acima.
+       PROIBIDO MISTURAR JOGOS OU CHUTAR ARTILHEIRO: NUNCA use autores de gols de OUTRA partida nem chute um nome do 'Raio-X dos Atletas' se não houver confirmação no vídeo, na súmula da partida-alvo ou no relato!
+    3. COMPETIÇÃO E TEMPORADA DA MATÉRIA: O chapéu/categoria e a matéria DEVEM tratar da competição correta '{detected_comp}' e da temporada real '{active_season}'. NUNCA troque o ano da temporada para outro ano.
+    4. Se for Pós-Jogo: Prenda-se estritamente aos fatos da partida-alvo, ao vídeo analisado e ao direcionamento do usuário.
     5. Se for Cobrança de Diretoria / Mercado / Bastidores: Foque na postura firme de {player_name} e nas necessidades do elenco do {team_name}.
     6. REGRA DE NOMES: O clube é SEMPRE '{team_name}' e o técnico é SEMPRE '{player_name}'.
     
@@ -1233,39 +2011,41 @@ def analyze_media_with_ai(req_data, base_dir, env_api_key=""):
         return mock_res
 
     try:
-        # Extrair frames cronológicos reais do vídeo ou imagem
-        visual_frames = extract_visual_frames_for_ai(media_data, req_data, base_dir)
+        # Preparar evidência visual completa: Print da Súmula (se anexado) + Vídeo Completo via Gemini Files API (ou fallback frames/imagem)
+        vis_ev = prepare_visual_evidence_for_gemini(media_data, req_data, base_dir, active_key)
+        media_hint = (
+            vis_ev.get("source_file")
+            or req_data.get("media_filename")
+            or media_data
+            or ""
+        )
 
         prompt = build_multimodal_prompt(
             player_name, team_name, career_type, journalist, media_type, notes, 
-            post_author, competition=detected_comp, num_visual_frames=len(visual_frames)
+            post_author, competition=detected_comp,
+            num_visual_frames=vis_ev.get("frames_count", 0),
+            media_hint=media_hint,
+            video_mode=vis_ev.get("mode", "none"),
+            has_match_sheet=vis_ev.get("has_match_sheet", False),
         )
-        parts = [{"text": prompt}]
-        for vf in visual_frames:
-            parts.append({
-                "inlineData": {
-                    "mimeType": vf.get("mimeType", "image/jpeg"),
-                    "data": vf.get("data", "")
-                }
-            })
+        parts = [{"text": prompt}] + (vis_ev.get("parts") or [])
 
         models = [
-            "gemini-3.5-flash",
-            "gemini-3-flash-preview",
-            "gemini-flash-latest",
             "gemini-2.5-flash",
+            "gemini-flash-latest",
+            "gemini-2.5-pro",
             "gemini-2.0-flash",
-            "gemini-1.5-flash"
         ]
 
         text_response = None
         last_err = None
+        req_timeout = 120 if vis_ev.get("mode") == "full_video_gemini" else 60
 
         for model in models:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={active_key}"
             payload = {
                 "contents": [{"parts": parts}],
-                "generationConfig": {"responseMimeType": "application/json"}
+                "generationConfig": {"responseMimeType": "application/json", "temperature": 0.75}
             }
             req = urllib.request.Request(
                 url,
@@ -1273,13 +2053,14 @@ def analyze_media_with_ai(req_data, base_dir, env_api_key=""):
                 headers={'Content-Type': 'application/json'}
             )
             try:
-                with urllib.request.urlopen(req, timeout=45) as response:
+                with urllib.request.urlopen(req, timeout=req_timeout) as response:
                     res_raw = response.read().decode('utf-8')
                     res_data = json.loads(res_raw)
                     text_response = res_data['candidates'][0]['content']['parts'][0]['text']
                     if text_response:
                         break
             except Exception as e:
+                print(f"[MediaEngine] Tentativa com {model} falhou: {e}")
                 last_err = e
                 continue
 
@@ -1355,12 +2136,19 @@ def analyze_media_with_ai(req_data, base_dir, env_api_key=""):
             np['season_year'] = active_season
             np['club_name'] = team_name
             np['manager_name'] = player_name
-            np['standings_snippet'] = standings_m[:5]
+            np['sidebar_widget_mode'] = c_ctx.get('sidebar_widget_mode', 'standings')
+            np['sidebar_comp_name'] = c_ctx.get('sidebar_comp_name', '')
+            np['sidebar_stage_label'] = c_ctx.get('sidebar_stage_label', '')
+            np['standings_snippet'] = (c_ctx.get('sidebar_standings') or [])[:5]
             np['next_fixture'] = upcoming_f[0] if upcoming_f else None
             structured_data['newspaper'] = np
 
         structured_data["source"] = "gemini"
         structured_data["api_error"] = None
+        structured_data["video_mode"] = vis_ev.get("mode", "none")
+        structured_data["has_match_sheet_image"] = bool(vis_ev.get("has_match_sheet"))
+        structured_data["visual_frames_count"] = vis_ev.get("frames_count", 0)
+        structured_data["visual_source_file"] = vis_ev.get("source_file", "")
         return structured_data
 
     except Exception as e:
@@ -1371,18 +2159,47 @@ def analyze_media_with_ai(req_data, base_dir, env_api_key=""):
         return mock_res
 
 
-def chat_with_sports_ai(messages, user_input, journalist="André Rizek", save_id="carreira_ativa", team_name="", manager_name="", user_api_key="", env_api_key=""):
+def chat_with_sports_ai(messages, user_input, journalist="André Rizek", save_id="carreira_ativa", team_name="", manager_name="", user_api_key="", env_api_key="", media_url="", media_filename="", match_sheet_image="", video_start=0, video_end=0, base_dir=""):
     """
     Chat conversacional e iterativo com a IA Jornalista / Redator-Chefe de Esportes.
-    Permite ao usuário conversar, instruir e solicitar a criação de matérias esportivas
-    completas (manchete, lead, análise tática, citações e repercussão no X), mantendo
-    a memória da conversa e se contextualizando com todos os dados da carreira.
+    Suporta Print da Súmula + Vídeo Completo via Gemini Files API + Personas autênticas
+    e resolução dinâmica da partida-alvo solicitada pelo treinador.
     """
     import database
     ctx = get_career_media_context(save_id)
     team_name = ctx.get("team_name") or team_name or "Meu Clube"
     manager_name = ctx.get("manager_name") or manager_name or "Treinador"
     active_season = str(ctx.get("active_season") or "2026")
+    active_key = user_api_key or env_api_key or ""
+
+    vis_ev = {"parts": [], "mode": "none", "has_match_sheet": False, "frames_count": 0, "source_file": ""}
+    if (media_url or media_filename or match_sheet_image) and active_key and len(active_key) >= 15:
+        vis_ev = prepare_visual_evidence_for_gemini(
+            media_url,
+            {
+                "video_start": video_start,
+                "video_end": video_end,
+                "media_filename": media_filename,
+                "match_sheet_image": match_sheet_image,
+            },
+            base_dir or os.path.dirname(os.path.abspath(__file__)),
+            active_key,
+        )
+    media_hint = vis_ev.get("source_file") or media_filename or media_url or ""
+    target_match, target_reason, _all_m = resolve_target_match_for_prompt(
+        save_id=save_id,
+        team_id=ctx.get("team_id", 0),
+        team_name=team_name,
+        notes=user_input,
+        media_hint=media_hint,
+        active_season=active_season,
+    )
+    target_sheet_chat = (
+        _format_single_match_sheet(target_match, label_prefix=f"🎯 PARTIDA-ALVO DO PEDIDO/VÍDEO ({target_reason})")
+        if target_match
+        else "Pauta aberta definida pelo treinador (sem trava em uma única partida)."
+    )
+    chat_persona_guide = _build_persona_voice_guide(["Craque_Neto", "Casimiro_Cazé", "Mauro_Cezar", "Galvao_Bueno", "Ale_Oliveira", "PVC"])
 
     # Buscar dados atualizados de mata-mata da temporada
     ko_info = []
@@ -1484,7 +2301,10 @@ def chat_with_sports_ai(messages, user_input, journalist="André Rizek", save_id
   * Situação do Clube: {ctx.get('stand_desc', f'Em campanha na temporada {active_season}')}
   * Classificação Atual: {standings_summary if standings_summary else f'Competição em andamento na temporada {active_season}'}
 
-- Últimas Partidas Disputadas pelo {team_name}:
+- PARTIDA-ALVO IDENTIFICADA PARA ESTA PAUTA:
+{target_sheet_chat}
+
+- Histórico Geral de Partidas Disputadas pelo {team_name} (APENAS referência — NÃO troque a partida-alvo por outro jogo!):
 {chr(10).join(recent_matches_txt) if recent_matches_txt else f"Início de temporada {active_season} do {team_name}."}
 
 - Próximos Jogos Agendados do {team_name}:
@@ -1508,7 +2328,7 @@ DIRETRIZES FUNDAMENTAIS DE CONTEXTUALIZAÇÃO:
    - Se for sobre contratação ou mercado: compare com as maiores contratações ou vendas da história do clube e cite os valores em milhões.
    - Se for sobre finanças ou diretoria: mencione o orçamento disponível de transferências, receitas e folha salarial.
    - Se for pós-jogo: cruze com a tabela de classificação e os confrontos reais da temporada {active_season}.
-3. ATENÇÃO MÁXIMA AO ELENCO ATUAL: Cite apenas jogadores presentes no elenco atual do {team_name} listados no 'Raio-X Detalhado dos Atletas do Elenco' ou explicitamente mencionados pelo técnico. NUNCA cite jogadores de outros clubes/saves nem invente atletas que não atuaram.
+3. REGRA INVIOLÁVEL SOBRE PARTIDA-ALVO, AUTORES DE GOLS E QUEM JOGOU: Respeite 100% qual partida o treinador pediu e o vídeo anexado (JAMAIS troque a partida solicitada pela partida mais recente!). Você SÓ pode afirmar que um jogador marcou gol ou jogou na partida-alvo se: (A) o nome dele estiver legível nos frames do vídeo/imagem anexados, OU (B) ele constar na súmula da PARTIDA-ALVO acima, OU (C) o treinador tiver citado o nome dele no chat. NUNCA misture artilheiros de outro jogo nem chute nome a partir do Raio-X acumulado da temporada!
 4. Toda vez que o treinador fizer um pedido ou ajuste, você DEVE gerar ou refinar uma matéria de jornal COMPLETA e atrativa, incorporando os pedidos dele e os dados reais.
 5. A matéria precisa ter:
    - Manchete de impacto jornalístico de capa de jornal esportivo (estilo GE, Marca, Olé, Lance!).
@@ -1535,16 +2355,18 @@ RETORNE ESTRITAMENTE UM OBJETO JSON COM ESTA ESTRUTURA:
     "author_name": "{journalist}",
     "author_handle": "@{journalist.lower().replace(' ', '_').replace('!', '')}",
     "comments": [
-      {{"author": "Craque Neto", "handle": "@10neto", "text": "Comentário inflamado no estilo do Neto"}},
-      {{"author": "Casimiro", "handle": "@casimiro", "text": "Comentário bem humorado no estilo Cazé"}},
-      {{"author": "Torcedor do {team_name}", "handle": "@torcida_tricolor", "text": "Comentário apaixonado da torcida"}}
+      {{"author": "Craque Neto", "handle": "@10neto", "text": "Comentário 100% na voz explosiva real do Craque Neto (ex: 'DIGA-SE DE PASSAGEM!', 'baita jogo!', 'pão com mortadela')"}},
+      {{"author": "Casimiro (Cazé TV)", "handle": "@casimiro", "text": "Comentário 100% na voz carioca real do Cazé (ex: 'Meteu essa?!', 'meu padrinho', 'bizarro de bom')"}},
+      {{"author": "Mauro Cezar", "handle": "@maurocezar", "text": "Comentário 100% no estilo crítico ácido real do Mauro Cezar (zero oba-oba, apontando detalhes táticos reais)"}}
     ]
   }}
 }}
+
+🎭 GUIA DE PERSONALIDADES REAIS (CADA COMENTARISTA DEVE FALAR EXATAMENTE COMO NA VIDA REAL):
+{chat_persona_guide}
 """
 
-    active_key = user_api_key or env_api_key or ""
-    # Se houver chave Gemini, tenta chamar a API multimodal
+    # Se houver chave Gemini, tenta chamar a API multimodal (com vídeo completo e/ou print da súmula!)
     if active_key and len(active_key) >= 15:
         try:
             # Montar histórico de mensagens para a API Gemini
@@ -1553,6 +2375,11 @@ RETORNE ESTRITAMENTE UM OBJETO JSON COM ESTA ESTRUTURA:
             # Adicionar instrução e contexto no primeiro turno
             first_user_content = f"{system_instruction}\n\n{career_prompt_context}\n\nInstrução inicial do treinador: {user_input}"
             
+            # Montar partes do turno final incluindo vídeo completo / print da súmula anexados
+            final_user_parts = [{"text": user_input if (messages and len(messages) > 0) else first_user_content}]
+            if vis_ev.get("parts"):
+                final_user_parts.extend(vis_ev["parts"])
+
             # Se houver histórico de conversa, incorporar
             if messages and len(messages) > 0:
                 contents.append({"role": "user", "parts": [{"text": f"{system_instruction}\n\n{career_prompt_context}"}]})
@@ -1563,17 +2390,18 @@ RETORNE ESTRITAMENTE UM OBJETO JSON COM ESTA ESTRUTURA:
                     if isinstance(c_text, dict):
                         c_text = json.dumps(c_text)
                     contents.append({"role": role, "parts": [{"text": str(c_text)}]})
-                contents.append({"role": "user", "parts": [{"text": user_input}]})
+                contents.append({"role": "user", "parts": final_user_parts})
             else:
-                contents.append({"role": "user", "parts": [{"text": first_user_content}]})
+                contents.append({"role": "user", "parts": final_user_parts})
 
-            models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
+            models = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"]
             text_response = None
+            req_timeout = 120 if vis_ev.get("mode") == "full_video_gemini" else 50
             for model in models:
                 url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={active_key}"
                 payload = {
                     "contents": contents,
-                    "generationConfig": {"responseMimeType": "application/json"}
+                    "generationConfig": {"responseMimeType": "application/json", "temperature": 0.75}
                 }
                 req = urllib.request.Request(
                     url,
@@ -1581,7 +2409,7 @@ RETORNE ESTRITAMENTE UM OBJETO JSON COM ESTA ESTRUTURA:
                     headers={'Content-Type': 'application/json'}
                 )
                 try:
-                    with urllib.request.urlopen(req, timeout=40) as response:
+                    with urllib.request.urlopen(req, timeout=req_timeout) as response:
                         res_raw = response.read().decode('utf-8')
                         res_data = json.loads(res_raw)
                         text_response = res_data['candidates'][0]['content']['parts'][0]['text']
@@ -1595,6 +2423,17 @@ RETORNE ESTRITAMENTE UM OBJETO JSON COM ESTA ESTRUTURA:
                 cleaned = clean_json_response(text_response)
                 parsed = json.loads(cleaned)
                 parsed["source"] = "gemini"
+                parsed["video_mode"] = vis_ev.get("mode", "none")
+                parsed["has_match_sheet_image"] = bool(vis_ev.get("has_match_sheet"))
+                parsed["visual_frames_count"] = vis_ev.get("frames_count", 0)
+                parsed["visual_source_file"] = vis_ev.get("source_file", "")
+                for k_news in ("newspaper", "article"):
+                    if isinstance(parsed.get(k_news), dict):
+                        parsed[k_news]["sidebar_widget_mode"] = ctx.get("sidebar_widget_mode", "standings")
+                        parsed[k_news]["sidebar_comp_name"] = ctx.get("sidebar_comp_name", "")
+                        parsed[k_news]["sidebar_stage_label"] = ctx.get("sidebar_stage_label", "")
+                        parsed[k_news]["standings_snippet"] = (ctx.get("sidebar_standings") or [])[:5]
+                        parsed[k_news]["next_fixture"] = ctx.get("upcoming_fixtures", [None])[0] if ctx.get("upcoming_fixtures") else None
                 return parsed
         except Exception as err:
             print(f"[MediaEngine] Erro na requisição Gemini para chat: {err}. Usando redator inteligente local.")
@@ -1708,7 +2547,10 @@ Com a torcida abraçando o projeto em {active_season}, o {team_name} mira uma se
             "body": body,
             "quote": quote,
             "caption": f"{team_name} em campo • Temporada {active_season}",
-            "standings_snippet": ctx.get("standings", [])[:5],
+            "sidebar_widget_mode": ctx.get("sidebar_widget_mode", "standings"),
+            "sidebar_comp_name": ctx.get("sidebar_comp_name", ""),
+            "sidebar_stage_label": ctx.get("sidebar_stage_label", ""),
+            "standings_snippet": (ctx.get("sidebar_standings") or [])[:5],
             "next_fixture": ctx.get("upcoming_fixtures", [None])[0] if ctx.get("upcoming_fixtures") else None
         },
         "post": {

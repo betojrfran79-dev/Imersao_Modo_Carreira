@@ -70,6 +70,25 @@ def get_app_folder_name():
     return "App_Modo_carreira_FC27" if is_fc27() else "App_Modo_carreira"
 
 
+def get_master_lua_filename():
+    return "EXTRAIR_DADOS_CARREIRA_FC27.lua" if is_fc27() else "EXTRAIR_DADOS_CARREIRA.lua"
+
+
+def get_custom_live_editor_heads_dir():
+    """Retorna pasta explícita de minifaces (.dds) configurada em .env ou app_settings."""
+    env_val = (os.environ.get("LIVE_EDITOR_HEADS_DIR") or _read_env_file().get("LIVE_EDITOR_HEADS_DIR") or "").strip()
+    if env_val:
+        return env_val
+    try:
+        import database
+        custom = database.get_app_setting("heads_dir")
+        if custom and str(custom).strip():
+            return str(custom).strip()
+    except Exception:
+        pass
+    return ""
+
+
 def get_custom_live_editor_root():
     """Retorna pasta raiz do Live Editor configurada pelo usuário (.env ou app_settings)."""
     env_val = (os.environ.get("LIVE_EDITOR_DIR") or _read_env_file().get("LIVE_EDITOR_DIR") or "").strip()
@@ -90,18 +109,19 @@ def get_live_editor_root_candidates():
     cands = [custom] if custom else []
     if is_fc27():
         cands.extend([
-            r"C:\FC 27 Live Editor",
             r"C:\Program Files\EA Games\EA SPORTS FC 27\FCM 27\Live Editor",
+            r"C:\FC 27 Live Editor",
             r"C:\Program Files\EA Games\EA SPORTS FC 27\Live Editor",
             r"C:\Program Files (x86)\EA Games\EA SPORTS FC 27\Live Editor",
+            r"D:\Program Files\EA Games\EA SPORTS FC 27\FCM 27\Live Editor",
             r"D:\Program Files\EA Games\EA SPORTS FC 27\Live Editor",
             r"D:\EA Games\EA SPORTS FC 27\Live Editor",
             r"D:\FC 27 Live Editor",
         ])
     else:
         cands.extend([
-            r"C:\FC 26 Live Editor",
             r"C:\Program Files\EA Games\EA SPORTS FC 26\FCM 26\Live Editor",
+            r"C:\FC 26 Live Editor",
             r"C:\Program Files\EA Games\EA SPORTS FC 26\Live Editor",
             r"C:\Program Files\EA Games\EA SPORTS FC 25\FCM 25\Live Editor",
             r"C:\Program Files\EA Games\EA SPORTS FC\Live Editor",
@@ -109,23 +129,50 @@ def get_live_editor_root_candidates():
             r"D:\Program Files\EA Games\EA SPORTS FC\Live Editor",
             r"D:\EA Games\EA SPORTS FC\Live Editor",
         ])
-    return cands
+    dedup = []
+    seen = set()
+    for c in cands:
+        if c:
+            key = os.path.normcase(os.path.normpath(c))
+            if key not in seen:
+                seen.add(key)
+                dedup.append(c)
+    return dedup
 
 
 def get_live_editor_lua_dirs():
-    dirs = []
+    """Retorna pastas lua\\scripts (priorizando as que existem) sem misturar FC 26 e FC 27."""
+    existing_scripts = []
+    other_dirs = []
+    seen = set()
     for root in get_live_editor_root_candidates():
         if not root:
             continue
-        dirs.append(os.path.join(root, "lua", "scripts"))
-        dirs.append(os.path.join(root, "lua"))
-    return dirs
+        p_scripts = os.path.join(root, "lua", "scripts")
+        p_lua = os.path.join(root, "lua")
+        for p, is_scripts in ((p_scripts, True), (p_lua, False)):
+            key = os.path.normcase(os.path.normpath(p))
+            if key in seen:
+                continue
+            seen.add(key)
+            if is_scripts and os.path.exists(p):
+                existing_scripts.append(p)
+            else:
+                other_dirs.append(p)
+    return existing_scripts + other_dirs
 
 
 def get_default_live_editor_heads_dir():
+    custom_heads = get_custom_live_editor_heads_dir()
+    if custom_heads:
+        return custom_heads
+    # 1. Prioriza um diretório onde mods\legacy\data\ui\imgAssets\heads ou mods\legacy já existe
     for root in get_live_editor_root_candidates():
-        if root and os.path.exists(root):
-            return os.path.join(root, "mods", "legacy", "data", "ui", "imgAssets", "heads")
+        if not root:
+            continue
+        heads_p = os.path.join(root, "mods", "legacy", "data", "ui", "imgAssets", "heads")
+        if os.path.exists(heads_p) or os.path.exists(os.path.join(root, "mods", "legacy")):
+            return heads_p
     if is_fc27():
         return r"C:\FC 27 Live Editor\mods\legacy\data\ui\imgAssets\heads"
     return r"C:\FC 26 Live Editor\mods\legacy\data\ui\imgAssets\heads"
@@ -133,8 +180,11 @@ def get_default_live_editor_heads_dir():
 
 def get_default_autorun_dir():
     for root in get_live_editor_root_candidates():
-        if root and os.path.exists(root):
-            return os.path.join(root, "lua", "autorun")
+        if not root:
+            continue
+        ar_p = os.path.join(root, "lua", "autorun")
+        if os.path.exists(ar_p):
+            return ar_p
     if is_fc27():
         return r"C:\FC 27 Live Editor\lua\autorun"
     return r"C:\FC 26 Live Editor\lua\autorun"
@@ -218,9 +268,11 @@ def get_environment_summary():
         "port": get_default_port(),
         "sync_folder": get_sync_folder_name(),
         "app_folder": get_app_folder_name(),
+        "master_lua_filename": get_master_lua_filename(),
         "base_dir": BASE_DIR,
         "live_editor_heads_dir": get_default_live_editor_heads_dir(),
         "live_editor_autorun_dir": get_default_autorun_dir(),
+        "live_editor_lua_dirs": [d for d in get_live_editor_lua_dirs() if os.path.exists(d)],
         "custom_live_editor_dir": get_custom_live_editor_root(),
         "patchfcm_source": f"https://patchfcm.fcmania.com.br/imagens/{'fcm27' if is_fc27() else 'fcm26'}/",
     }

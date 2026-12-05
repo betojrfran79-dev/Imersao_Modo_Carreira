@@ -200,15 +200,18 @@ def update_via_http_zip(remote_info):
             commit_date=remote_info.get("date", ""),
             message=remote_info.get("message", "")
         )
-        # Sincroniza cópia do script Lua no Desktop se a pasta existir
+        # Sincroniza cópia do script Lua da edição ativa no Desktop se a pasta existir
         try:
+            import game_config
+            sync_folder = game_config.get_sync_folder_name()
+            lua_fname = game_config.get_master_lua_filename()
             user_prof = os.environ.get("USERPROFILE", "")
             for desk_name in ["Desktop", os.path.join("OneDrive", "Desktop")]:
-                target_desk_dir = os.path.join(user_prof, desk_name, "Imersao_Modo_Carreira")
+                target_desk_dir = os.path.join(user_prof, desk_name, sync_folder)
                 if os.path.exists(target_desk_dir):
-                    lua_src = os.path.join(BASE_DIR, "EXTRAIR_DADOS_CARREIRA.lua")
+                    lua_src = os.path.join(BASE_DIR, lua_fname)
                     if os.path.exists(lua_src):
-                        shutil.copy2(lua_src, os.path.join(target_desk_dir, "EXTRAIR_DADOS_CARREIRA.lua"))
+                        shutil.copy2(lua_src, os.path.join(target_desk_dir, lua_fname))
         except Exception:
             pass
 
@@ -219,66 +222,66 @@ def update_via_http_zip(remote_info):
 
 def sync_lua_to_destinations():
     """
-    Garante que o script EXTRAIR_DADOS_CARREIRA.lua e career_vault_sync.lua sejam propagados
-    para todas as pastas de execução do Live Editor e Desktop do usuário.
+    Garante que o script Lua da edição ativa (FC 26 ou FC 27) seja propagado apenas
+    para os destinos daquela edição, sem nunca misturar FC 26 e FC 27.
     """
-    lua_src = os.path.join(BASE_DIR, "EXTRAIR_DADOS_CARREIRA.lua")
+    try:
+        import game_config
+        is_27 = game_config.is_fc27()
+        lua_fname = game_config.get_master_lua_filename()
+        sync_folder = game_config.get_sync_folder_name()
+        le_lua_dirs = game_config.get_live_editor_lua_dirs()
+    except Exception:
+        is_27 = False
+        lua_fname = "EXTRAIR_DADOS_CARREIRA.lua"
+        sync_folder = "Imersao_Modo_Carreira"
+        le_lua_dirs = []
+
+    lua_src = os.path.join(BASE_DIR, lua_fname)
     if not os.path.exists(lua_src):
         return
 
     user_prof = os.environ.get("USERPROFILE", "")
-    if not user_prof:
-        return
-
-    search_roots = []
-    for d in ["Desktop", os.path.join("OneDrive", "Desktop"), "Documents", os.path.join("OneDrive", "Documents")]:
-        full_d = os.path.join(user_prof, d)
-        if os.path.exists(full_d):
-            search_roots.append(full_d)
-
-    target_folders = [
-        "Imersao_Modo_Carreira",
-        "App_Modo_carreira",
-        "Imersão_Modo_Carreira",
-        "Imersao Modo Carreira",
-        "Live Editor",
-        "FC 24 Live Editor",
-        "FC 25 Live Editor",
-        "FIFA 23 Live Editor"
-    ]
-
     copied_paths = set()
 
-    for root in search_roots:
-        # 1. Pastas conhecidas de Live Editor e App
-        for f in target_folders:
-            candidate = os.path.join(root, f)
-            if os.path.exists(candidate) and candidate.lower() != BASE_DIR.lower():
-                target_file = os.path.join(candidate, "EXTRAIR_DADOS_CARREIRA.lua")
-                try:
-                    shutil.copy2(lua_src, target_file)
-                    copied_paths.add(target_file)
-                    sub_lua = os.path.join(candidate, "lua")
-                    if os.path.exists(sub_lua):
-                        shutil.copy2(lua_src, os.path.join(sub_lua, "career_vault_sync.lua"))
-                except Exception:
-                    pass
-
-        # 2. Busca scripts EXTRAIR_DADOS_CARREIRA.lua existentes no Desktop para sobrescrever
-        if "desktop" in root.lower():
+    # 1. Propagar para a pasta lua\scripts do Live Editor da edição ativa
+    for lp in le_lua_dirs:
+        if os.path.exists(lp) and os.path.basename(lp).lower() == "scripts":
+            target_file = os.path.join(lp, lua_fname)
             try:
-                for dirpath, _, filenames in os.walk(root):
-                    if "EXTRAIR_DADOS_CARREIRA.lua" in filenames:
-                        target_file = os.path.join(dirpath, "EXTRAIR_DADOS_CARREIRA.lua")
-                        if target_file.lower() != lua_src.lower():
-                            shutil.copy2(lua_src, target_file)
-                            copied_paths.add(target_file)
+                shutil.copy2(lua_src, target_file)
+                copied_paths.add(target_file)
             except Exception:
                 pass
 
+    if user_prof:
+        search_roots = []
+        for d in ["Desktop", os.path.join("OneDrive", "Desktop")]:
+            full_d = os.path.join(user_prof, d)
+            if os.path.exists(full_d):
+                search_roots.append(full_d)
+
+        target_folders = [sync_folder, "App_Modo_carreira_FC27"] if is_27 else [
+            "Imersao_Modo_Carreira",
+            "App_Modo_carreira",
+            "Imersão_Modo_Carreira",
+            "Imersao Modo Carreira",
+        ]
+
+        for root in search_roots:
+            for f in target_folders:
+                candidate = os.path.join(root, f)
+                if os.path.exists(candidate) and candidate.lower() != BASE_DIR.lower():
+                    target_file = os.path.join(candidate, lua_fname)
+                    try:
+                        shutil.copy2(lua_src, target_file)
+                        copied_paths.add(target_file)
+                    except Exception:
+                        pass
+
     if copied_paths:
         for p in copied_paths:
-            print(f"[Updater] [LUA] Script EXTRAIR_DADOS_CARREIRA.lua sincronizado em: {p}")
+            print(f"[Updater] [LUA] Script {lua_fname} sincronizado em: {p}")
 
 def check_and_apply_update(auto_apply=True):
     """

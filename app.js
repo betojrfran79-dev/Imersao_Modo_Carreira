@@ -107,23 +107,117 @@ async function loadAppEnvironment() {
     const env = await res.json();
     window.__APP_ENV__ = env;
     const is27 = env.edition === "fc27";
+    document.body.classList.remove("theme-fc26", "theme-fc27");
+    document.body.classList.add(is27 ? "theme-fc27" : "theme-fc26");
+
     const badge = document.querySelector(".brand-badge");
     if (badge) {
-      badge.textContent = is27 ? "FC 27" : "FC 26";
-      if (is27) {
-        badge.style.background = "linear-gradient(135deg, #10b981, #0ea5e9)";
-        badge.style.color = "#04131a";
-        badge.style.boxShadow = "0 0 14px rgba(16, 185, 129, 0.45)";
-      }
-      badge.title = `${env.game_label} • ${env.patch_label} • Pasta: ${env.sync_folder}`;
+      badge.textContent = is27 ? "FCM 27" : "FCM 26";
+      badge.removeAttribute("style");
+      badge.style.cursor = "pointer";
+      badge.title = `${env.game_label} • ${env.patch_label} • Clique para trocar de jogo`;
     }
     const brandSub = document.querySelector(".brand-sub");
-    if (brandSub && is27) {
-      brandSub.textContent = `${env.game_label} • ${env.patch_label} • AMBIENTE DEDICADO`;
+    if (brandSub) {
+      brandSub.textContent = is27
+        ? `${env.game_label} • ${env.patch_label} • COFRE ISOLADO`
+        : `${env.game_label} • ${env.patch_label} • STATS & IMMERSION ENGINE`;
     }
     document.title = `Imersão Modo Carreira - ${env.game_label}`;
+
+    // Atualizar pill de alternância rápida no topo
+    const swBtns = document.querySelectorAll("#editionSwitcherPill .ed-switch-btn");
+    swBtns.forEach(btn => {
+      const ed = btn.getAttribute("data-edition");
+      btn.classList.toggle("active", ed === env.edition);
+    });
+
+    // Popular o Hub Unificado com preview dos saves isolados (FC 26 e FC 27)
+    populateEditionHubModal(env);
+
+    // Exibir seletor de edição 1x por sessão ao abrir o app unificado
+    if (env.unified_mode && !sessionStorage.getItem("editionChosenThisSession")) {
+      openEditionHubModal();
+    }
   } catch (e) {}
 }
+
+function populateEditionHubModal(env) {
+  const eds = (env && env.editions) || {};
+  const activeEd = (env && env.edition) || "fc26";
+  ["fc26", "fc27"].forEach(ed => {
+    const info = eds[ed] || {};
+    const suffix = ed === "fc27" ? "Fc27" : "Fc26";
+    const saveEl = document.getElementById(`hubSaveInfo${suffix}`);
+    const pillEl = document.getElementById(`hubActivePill${suffix}`);
+    const cardEl = document.getElementById(`hubCard${suffix}`);
+    if (saveEl) {
+      if (info.has_save && info.club_name) {
+        const mgr = info.manager_name ? ` • Técnico: ${escapeHtml(info.manager_name)}` : "";
+        saveEl.innerHTML = `<strong>${escapeHtml(info.club_name)}</strong>${mgr}`;
+      } else {
+        saveEl.textContent = "Pronto para iniciar nova carreira";
+      }
+    }
+    if (pillEl) pillEl.style.display = (activeEd === ed) ? "inline-flex" : "none";
+    if (cardEl) cardEl.classList.toggle("is-current", activeEd === ed);
+  });
+}
+
+window.openEditionHubModal = function() {
+  const modal = document.getElementById("editionHubModal");
+  if (!modal) return;
+  if (window.__APP_ENV__) populateEditionHubModal(window.__APP_ENV__);
+  modal.style.display = "flex";
+};
+
+window.closeEditionHubModal = function() {
+  const modal = document.getElementById("editionHubModal");
+  if (modal) modal.style.display = "none";
+  if (window.__APP_ENV__ && window.__APP_ENV__.edition) {
+    sessionStorage.setItem("editionChosenThisSession", window.__APP_ENV__.edition);
+  }
+};
+
+window.selectEditionFromHub = async function(targetEdition) {
+  sessionStorage.setItem("editionChosenThisSession", targetEdition);
+  const currentEd = window.__APP_ENV__ ? window.__APP_ENV__.edition : "fc26";
+  if (targetEdition === currentEd) {
+    closeEditionHubModal();
+    return;
+  }
+  await window.switchGameEdition(targetEdition);
+};
+
+window.switchGameEdition = async function(targetEdition) {
+  const currentEd = window.__APP_ENV__ ? window.__APP_ENV__.edition : "fc26";
+  sessionStorage.setItem("editionChosenThisSession", targetEdition);
+  if (targetEdition === currentEd) {
+    closeEditionHubModal();
+    return;
+  }
+  try {
+    if (typeof showToast === "function") {
+      showToast(`🔄 Alternando para ${targetEdition === "fc27" ? "EA FC 27 (FCM 27)" : "EA FC 26 (FCM 26)"}...`, "info");
+    }
+    const resp = await fetch(`${API_BASE}/environment/switch`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ edition: targetEdition })
+    });
+    const data = await resp.json();
+    if (!resp.ok || data.status !== "success") {
+      throw new Error(data.message || "Falha ao alternar edição");
+    }
+    // Recarrega a página para limpar 100% do estado JS em memória e aplicar o tema/banco da nova edição
+    window.location.reload();
+  } catch (err) {
+    console.error("Erro ao trocar de edição:", err);
+    if (typeof showToast === "function") {
+      showToast(`Erro ao alternar edição: ${err.message}`, "error");
+    }
+  }
+};
 
 function formatCurrency(val) {
   if (!val || isNaN(val)) return "$ 0";
@@ -6991,6 +7085,15 @@ function initScoutHub() {
       if (msg) {
         sendScoutChatMessage(msg);
         inputScoutMessage.value = "";
+      } else {
+        const manualFilters = getActiveManualScoutFilters();
+        const hasManual = Object.keys(manualFilters).some(k => k !== "gender");
+        if (hasManual) {
+          executeManualScoutSearch();
+        } else {
+          showToast("Digite o perfil desejado no campo de busca, use o microfone ou selecione filtros à direita.", "info");
+          inputScoutMessage.focus();
+        }
       }
     });
   }
@@ -7913,7 +8016,7 @@ window.executeManualScoutSearch = async function() {
       }
 
       // Rolar suavemente para a área de resultados
-      const resultsEl = document.querySelector(".scout-results-card");
+      const resultsEl = document.getElementById("scoutResultsSection") || document.querySelector(".scout-results-section");
       if (resultsEl) {
         resultsEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
       }
@@ -9304,11 +9407,16 @@ function printScoutReport() {
 // ========================================================
 window.projectionsData = null;
 window.currentProjectionsFilter = "all";
+window.currentProjectionsComp = "";
 
-async function loadPrognosticosDashboard() {
+async function loadPrognosticosDashboard(selectedComp = null) {
   try {
+    if (selectedComp !== null) {
+      window.currentProjectionsComp = selectedComp;
+    }
     const yearParam = currentSeasonYear ? `&year=${encodeURIComponent(currentSeasonYear)}` : "";
-    const res = await fetch(`${API_BASE}/projections?save_id=${encodeURIComponent(currentSaveId)}${yearParam}&_t=${Date.now()}`);
+    const compParam = window.currentProjectionsComp ? `&comp=${encodeURIComponent(window.currentProjectionsComp)}` : "";
+    const res = await fetch(`${API_BASE}/projections?save_id=${encodeURIComponent(currentSaveId)}${yearParam}${compParam}&_t=${Date.now()}`);
     if (!res.ok) throw new Error("Erro na requisição dos prognósticos");
     const data = await res.json();
     if (data.error) {
@@ -9320,15 +9428,59 @@ async function loadPrognosticosDashboard() {
       currentSeasonYear = String(data.season_year);
     }
     window.projectionsData = data;
+    const rm = data.rules_meta || {};
+
+    // 0. Seletor de competições (quando há mais de uma tabela ativa no save)
+    const compSelect = document.getElementById("progCompSelect");
+    const availComps = data.available_competitions || [];
+    if (compSelect) {
+      if (availComps.length > 1) {
+        compSelect.style.display = "inline-block";
+        compSelect.innerHTML = availComps.map(c =>
+          `<option value="${escapeHtml(c)}" ${c === data.competition_name ? 'selected' : ''}>${escapeHtml(c)}</option>`
+        ).join("");
+      } else {
+        compSelect.style.display = "none";
+      }
+    }
+
+    // 0.1 Atualizar subtítulo e rótulos dinâmicos conforme regulamento oficial da competição
+    const subPane = document.getElementById("progPaneSubtitle");
+    if (subPane && rm.subtitle) subPane.textContent = rm.subtitle;
+
+    const setTxt = (id, val) => { const el = document.getElementById(id); if (el && val) el.textContent = val; };
+    setTxt("progSlot1Title", rm.slot1_label || "Chance de Título");
+    setTxt("progSlot2Title", rm.slot2_label || "Libertadores (G-5)");
+    setTxt("progSlot3Title", rm.slot3_label || "Sul-Americana");
+    setTxt("progSlot4Title", rm.slot4_label || "Risco de Z-4");
+
+    setTxt("progCutLbl1", `${rm.slot1_short || "Título"}:`);
+    setTxt("progCutLbl2", `${rm.slot2_short || "Topo"}:`);
+    setTxt("progCutLbl3", `${rm.slot3_short || "Classificação"}:`);
+    setTxt("progCutLbl4", rm.has_relegation === false ? `Corte ${rm.slot4_short || "Eliminação"}:` : `Salvação ${rm.slot4_short || "Z-4"}:`);
+
+    setTxt("progFilterLblAll", rm.filter_all_label || `Todos os ${data.total_teams || 20} Clubes`);
+    setTxt("progFilterLblTitle", rm.filter_title_label || "Briga pelo Título");
+    setTxt("progFilterLblSlot2", rm.filter_slot2_label || "Disputa Classificação");
+    setTxt("progFilterLblSlot4", rm.filter_slot4_label || "Luta contra Queda");
+
+    setTxt("progThSlot1", `${rm.slot1_short || "Título"} %`);
+    setTxt("progThSlot2", `${rm.slot2_short || "Acesso"} %`);
+    setTxt("progThSlot3", `${rm.slot3_short || "Classif."} %`);
+    setTxt("progThSlot4", `${rm.slot4_short || "Queda"} %`);
 
     // 1. Badge de Modelo e Rodada
     const badgeEl = document.getElementById("progModelBadge");
     if (badgeEl) {
-      badgeEl.innerHTML = `<i data-lucide="cpu" style="width: 14px; height: 14px; vertical-align: middle;"></i> Rodada ${data.current_round} • ${data.weight_mode}`;
+      badgeEl.innerHTML = `<i data-lucide="cpu" style="width: 14px; height: 14px; vertical-align: middle;"></i> Rodada ${data.current_round}/${data.total_rounds || 38} • ${data.weight_mode}`;
     }
 
-    // 2. Spotlight do Time do Usuário (Madureira)
+    // 2. Spotlight do Clube do Treinador
     const userTeam = data.user_team;
+    const zTop = Number(rm.zone_top || 4);
+    const zMid = Number(rm.zone_mid || 12);
+    const zRelegStart = Number(rm.zone_releg_start || 17);
+
     if (userTeam) {
       const crestEl = document.getElementById("progUserCrest");
       if (crestEl) crestEl.src = userTeam.crest_url || `/assets/crest/l${userTeam.team_id}.png`;
@@ -9339,11 +9491,13 @@ async function loadPrognosticosDashboard() {
       const posBadgeEl = document.getElementById("progUserPosBadge");
       if (posBadgeEl) {
         posBadgeEl.textContent = `${userTeam.position}º Lugar (${userTeam.points} pts)`;
-        posBadgeEl.className = `pos-badge ${userTeam.position <= 4 ? 'zone-g4' : (userTeam.position <= 12 ? 'zone-sula' : (userTeam.position >= 17 ? 'zone-z4' : ''))}`;
+        posBadgeEl.className = `pos-badge ${userTeam.position <= zTop ? 'zone-g4' : (userTeam.position <= zMid ? 'zone-sula' : (userTeam.position >= zRelegStart ? 'zone-z4' : ''))}`;
       }
 
       const subEl = document.getElementById("progUserSub");
-      if (subEl) subEl.textContent = `${data.competition_name} • ${data.season_year} • ${userTeam.played} jogos disputados`;
+      if (subEl) {
+        subEl.textContent = `${data.competition_name} • ${data.season_year} • ${userTeam.played} de ${data.total_rounds || 38} jogos disputados`;
+      }
 
       // Aproveitamento Casa / Fora e Projeção
       const effHomeEl = document.getElementById("progUserEffHome");
@@ -9355,45 +9509,64 @@ async function loadPrognosticosDashboard() {
       const projPtsEl = document.getElementById("progUserProjPts");
       if (projPtsEl) projPtsEl.textContent = `${userTeam.proj_pts} pts`;
 
-      // 4 Metas
-      // Título
+      // 4 Metas Dinâmicas
       const pctTitleEl = document.getElementById("progUserPctTitle");
       if (pctTitleEl) pctTitleEl.textContent = `${userTeam.prob_title}%`;
       const barTitleEl = document.getElementById("progBarTitle");
       if (barTitleEl) barTitleEl.style.width = `${Math.min(100, userTeam.prob_title)}%`;
       const magicTitleEl = document.getElementById("progUserMagicTitle");
       if (magicTitleEl) {
-        magicTitleEl.textContent = userTeam.magic_title > 0 ? `Meta corte: faltam ${userTeam.magic_title} pts` : "Meta de corte atingida!";
+        if (rm.format_id === "serie_c_stage1") {
+          magicTitleEl.textContent = `${rm.slot1_sub || "Final após Quadrangular"} • Corte liderança: ${userTeam.magic_title > 0 ? `faltam ${userTeam.magic_title} pts` : "no ritmo!"}`;
+        } else {
+          magicTitleEl.textContent = userTeam.magic_title > 0 ? `Meta corte: faltam ${userTeam.magic_title} pts` : "Meta de corte atingida!";
+        }
       }
 
-      // Libertadores
       const pctLibEl = document.getElementById("progUserPctLib");
       if (pctLibEl) pctLibEl.textContent = `${userTeam.prob_libertadores}%`;
       const barLibEl = document.getElementById("progBarLib");
       if (barLibEl) barLibEl.style.width = `${Math.min(100, userTeam.prob_libertadores)}%`;
       const magicLibEl = document.getElementById("progUserMagicLib");
       if (magicLibEl) {
-        magicLibEl.textContent = userTeam.magic_liberta > 0 ? `Meta corte: faltam ${userTeam.magic_liberta} pts` : "Vaga virtualmente carimbada!";
+        if (rm.format_id === "serie_c_stage1") {
+          magicLibEl.textContent = `${rm.slot2_sub || "Top 2 nos Quadrangulares"}`;
+        } else if (rm.format_id === "serie_b_2026" || rm.format_id === "euro_tier2") {
+          magicLibEl.textContent = userTeam.magic_liberta > 0 ? `G-2 direto: faltam ${userTeam.magic_liberta} pts (+ Playoffs 3º–6º)` : "No ritmo de acesso direto!";
+        } else {
+          magicLibEl.textContent = userTeam.magic_liberta > 0 ? `Meta corte: faltam ${userTeam.magic_liberta} pts` : "Vaga virtualmente encaminhada!";
+        }
       }
 
-      // Sul-Americana
       const pctSulaEl = document.getElementById("progUserPctSula");
       if (pctSulaEl) pctSulaEl.textContent = `${userTeam.prob_sulamericana}%`;
       const barSulaEl = document.getElementById("progBarSula");
       if (barSulaEl) barSulaEl.style.width = `${Math.min(100, userTeam.prob_sulamericana)}%`;
+      const magicSulaEl = document.getElementById("progUserMagicSula");
+      if (magicSulaEl) {
+        if (userTeam.magic_sula !== undefined && rm.format_id === "serie_c_stage1") {
+          magicSulaEl.textContent = userTeam.magic_sula > 0 ? `Corte G-8 (1ª Fase): faltam ${userTeam.magic_sula} pts` : "Classificação ao Quadrangular encaminhada!";
+        } else {
+          magicSulaEl.textContent = rm.slot3_sub || "Zona de classificação";
+        }
+      }
 
-      // Z-4
       const pctZ4El = document.getElementById("progUserPctZ4");
       if (pctZ4El) pctZ4El.textContent = `${userTeam.prob_rebaixamento}%`;
       const barZ4El = document.getElementById("progBarZ4");
       if (barZ4El) barZ4El.style.width = `${Math.min(100, userTeam.prob_rebaixamento)}%`;
       const magicSafeEl = document.getElementById("progUserMagicSafety");
       if (magicSafeEl) {
-        magicSafeEl.textContent = userTeam.magic_safety > 0 ? `Segurança matemática: faltam ${userTeam.magic_safety} pts` : "Matematicamente livre do Z-4!";
+        const zLbl = rm.slot4_short || "Z-4";
+        if (rm.has_relegation === false) {
+          magicSafeEl.textContent = rm.slot4_sub || "Risco de eliminação";
+        } else {
+          magicSafeEl.textContent = userTeam.magic_safety > 0 ? `Segurança (${zLbl}): faltam ${userTeam.magic_safety} pts` : `Matematicamente livre do ${zLbl}!`;
+        }
       }
     }
 
-    // 3. Linhas de corte da rodada
+    // 3. Linhas de corte da rodada + Resumo Oficial do Regulamento
     const cuts = data.cut_offs || {};
     const cTitle = document.getElementById("progCutTitle");
     if (cTitle) cTitle.textContent = `${cuts.title || '--'} pts`;
@@ -9406,9 +9579,11 @@ async function loadPrognosticosDashboard() {
 
     const cDesc = document.getElementById("progCutOffDesc");
     if (cDesc) {
-      cDesc.textContent = data.current_round > 0
-        ? `Linhas móveis na ${data.current_round}ª rodada calculadas com base nas posições de fronteira do campeonato.`
-        : `Pré-temporada ${data.season_year} (aguardando 1ª rodada): linhas de corte baseadas no histórico da Série A.`;
+      cDesc.textContent = rm.rule_summary
+        ? rm.rule_summary
+        : (data.current_round > 0
+          ? `Linhas móveis na ${data.current_round}ª rodada calculadas para ${data.competition_name}.`
+          : `Pré-temporada ${data.season_year}: linhas de corte baseadas no histórico da competição.`);
     }
 
     // 4. Renderizar Tabela
@@ -9435,14 +9610,18 @@ function filterProjectionsTable(filterType) {
   if (!window.projectionsData || !window.projectionsData.teams) return;
 
   const allTeams = window.projectionsData.teams;
+  const rm = window.projectionsData.rules_meta || {};
+  const zTop = Number(rm.zone_top || 4);
+  const zMid = Number(rm.zone_mid || 8);
+  const zRelegStart = Number(rm.zone_releg_start || Math.max(1, allTeams.length - 3));
   let filtered = allTeams;
 
   if (filterType === "title") {
-    filtered = allTeams.filter(t => t.prob_title >= 0.5 || t.position <= 4);
+    filtered = allTeams.filter(t => t.prob_title >= 0.5 || t.position <= Math.max(4, zTop));
   } else if (filterType === "liberta") {
-    filtered = allTeams.filter(t => t.prob_libertadores >= 1.0 || t.position <= 8);
+    filtered = allTeams.filter(t => t.prob_libertadores >= 1.0 || t.prob_sulamericana >= 15.0 || t.position <= zMid);
   } else if (filterType === "z4") {
-    filtered = allTeams.filter(t => t.prob_rebaixamento >= 1.0 || t.position >= 15);
+    filtered = allTeams.filter(t => t.prob_rebaixamento >= 1.0 || t.position >= Math.max(1, zRelegStart - 2));
   }
 
   const countDisplay = document.getElementById("progTotalCountDisplay");
@@ -9462,16 +9641,20 @@ function renderProjectionsTable(teams) {
     return;
   }
 
+  const rm = (window.projectionsData && window.projectionsData.rules_meta) || {};
+  const zTop = Number(rm.zone_top || 4);
+  const zMid = Number(rm.zone_mid || 12);
+  const zRelegStart = Number(rm.zone_releg_start || 17);
+
   tbody.innerHTML = teams.map(t => {
     const isUser = (t.is_user_team || t.team_id === (window.projectionsData?.user_team?.team_id));
     const rowClass = isUser ? "user-row" : "";
     const crestUrl = t.crest_url || `/assets/crest/l${t.team_id}.png`;
 
     let zoneClass = "";
-    if (t.position <= 4) zoneClass = "zone-g4";
-    else if (t.position <= 6) zoneClass = "zone-g6";
-    else if (t.position <= 12) zoneClass = "zone-sula";
-    else if (t.position >= 17) zoneClass = "zone-z4";
+    if (t.position <= zTop) zoneClass = "zone-g4";
+    else if (t.position <= zMid) zoneClass = "zone-sula";
+    else if (t.position >= zRelegStart) zoneClass = "zone-z4";
 
     return `
       <tr class="${rowClass}">

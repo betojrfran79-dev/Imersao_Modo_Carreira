@@ -11,6 +11,7 @@ require 'imports/career_mode/helpers'
 require 'imports/other/helpers'
 require 'imports/services/enums'
 local MEMORY = require 'imports/core/memory'
+local ok_fce_cls, FCEDataManagerClass = pcall(require, 'imports/career_mode/FCEDataManager')
 
 -- ------------------------------------------------------------------------------
 -- CONFIGURAÇÕES DE DIRETÓRIOS E API
@@ -54,11 +55,16 @@ LOGGER:LogInfo("🏆 [Career Vault FC 27] Iniciando Extração Master de Dados d
 LOGGER:LogInfo(string.format("📁 Pasta de Destino: %s", VAULT_CONFIG.TARGET_DIR))
 LOGGER:LogInfo("==================================================================")
 
+local function IsValidPtr(addr)
+    return type(addr) == "number" and addr > 0x10000 and addr < 0x7FFFFFFFFFFF
+end
+
 function SafeGetFCEDataManager() 
     local ok, res = pcall(function()
         local IFCEInterface = GetPlugin(ENUM_djb2IFCEInterface_CLSS)
-        if not IFCEInterface or IFCEInterface == 0 then return 0 end
-        return MEMORY:ReadMultilevelPointer(IFCEInterface, {0x18, 0x10, 0x08, 0x00})
+        if not IsValidPtr(IFCEInterface) then return 0 end
+        local dm = MEMORY:ReadMultilevelPointer(IFCEInterface, {0x18, 0x10, 0x08, 0x00})
+        return IsValidPtr(dm) and dm or 0
     end)
     return (ok and res) and res or 0
 end
@@ -249,379 +255,39 @@ end
 -- 🔄 MOTOR ARANAKTU: EXTRAÇÃO DIRETA DE NEGOCIAÇÕES E TRANSFERÊNCIAS DA MEMÓRIA
 -- ==============================================================================
 local function ExtractMemoryTransfers(user_team_id, cur_date, player_contracts)
+    -- Modo 100% Anti-Crash EA FC 27:
+    -- O offset interno antigo de FCECareerModeTransferManager mudou no EA FC 27 e causava crash nativo no FC27.exe.
+    -- Lemos empréstimos/transferências exclusivamente via tabelas oficiais seguras do LE.db!
     local transfers_list = {}
-    local ok, _ = pcall(function()
-        local transfer_mgr = GetManagerObjByTypeId(ENUM_FCEGameModesFCECareerModeTransferManager)
-        if not transfer_mgr or transfer_mgr == 0 then return end
+    local d_str = string.format("%02d/%02d/%04d", cur_date.day or 1, cur_date.month or 1, cur_date.year or 2026)
+    local t_season = tostring(cur_date.year or 2026)
 
-        local neg_storage = MEMORY:ReadPointer(transfer_mgr + 0x1DD0)
-        if not neg_storage or neg_storage == 0 then return end
-
-        local player_negos = {}
-        local club_negos = {}
-
-        -- 1. AI Club Transfers (0x8, size 0xB8)
-        local function get_succeeded_ai_club_transfers(out, storage)
-            local obj_size = 0xB8
-            local vec = MEMORY:ReadPointer(storage + 0x8)
-            if not vec or vec == 0 then return end
-            local mBegin = MEMORY:ReadPointer(vec + 0x0)
-            local mEnd = MEMORY:ReadPointer(vec + 0x8)
-            local cur = mBegin
-            while cur and cur < mEnd do
-                local playerid = MEMORY:ReadInt(cur + 0x0)
-                local buying_team = MEMORY:ReadInt(cur + 0x4)
-                local selling_team = MEMORY:ReadInt(cur + 0x8)
-                if playerid > 0 and buying_team > 0 and selling_team > 0 then
-                    local seller_accepted = MEMORY:ReadBool(cur + 0x6E)
-                    local buyer_accepted = MEMORY:ReadBool(cur + 0x6F)
-                    if seller_accepted or buyer_accepted then
-                        local final_fee = 0
-                        local exchange_value = 0
-                        if seller_accepted then
-                            local ptr = MEMORY:ReadPointer(cur + 0x28)
-                            if ptr and ptr > 0 then final_fee = MEMORY:ReadInt(ptr - 0xC) or 0 end
-                        else
-                            local mLastReq = MEMORY:ReadPointer(cur + 0x48)
-                            if mLastReq and mLastReq > 0 then
-                                final_fee = MEMORY:ReadInt(mLastReq - 0x14 + 0x0) or 0
-                                exchange_value = MEMORY:ReadInt(mLastReq - 0x14 + 0x4) or 0
-                            end
-                        end
-                        local key = string.format("T%d-%d-%d", playerid, buying_team, selling_team)
-                        out[key] = { final_fee = final_fee, exchange_value = exchange_value }
-                    end
+    pcall(function()
+        local loans_tbl = LE.db:GetTable("playerloans")
+        if not loans_tbl then return end
+        local r = loans_tbl:GetFirstRecord()
+        while r > 0 do
+            local pid = tonumber(loans_tbl:GetRecordFieldValue(r, "playerid")) or 0
+            local loan_from = tonumber(loans_tbl:GetRecordFieldValue(r, "teamidloanedfrom")) or 0
+            if pid > 0 and loan_from > 0 then
+                local cur_tid = tonumber(GetTeamIdFromPlayerId(pid)) or 0
+                if user_team_id == 0 or loan_from == user_team_id or cur_tid == user_team_id then
+                    local t_type = (cur_tid == user_team_id) and "LOAN_IN" or ((loan_from == user_team_id) and "LOAN_OUT" or "LOAN")
+                    table.insert(transfers_list, {
+                        player_id = pid,
+                        player_name = GetPlayerName(pid) or string.format("Jogador #%d", pid),
+                        from_team_id = loan_from,
+                        from_team_name = GetTeamName(loan_from) or "Clube",
+                        to_team_id = cur_tid,
+                        to_team_name = (cur_tid > 0) and (GetTeamName(cur_tid) or "Clube") or "Clube",
+                        fee = 0,
+                        transfer_type = t_type,
+                        transfer_date = d_str,
+                        season_year = t_season
+                    })
                 end
-                cur = cur + obj_size
             end
-        end
-
-        -- 2. User Club Transfers (0x28, size 0xA0)
-        local function get_succeeded_user_club_transfers(out, storage)
-            local obj_size = 0xA0
-            local vec = MEMORY:ReadPointer(storage + 0x28)
-            if not vec or vec == 0 then return end
-            local mBegin = MEMORY:ReadPointer(vec + 0x0)
-            local mEnd = MEMORY:ReadPointer(vec + 0x8)
-            local cur = mBegin
-            while cur and cur < mEnd do
-                local playerid = MEMORY:ReadInt(cur + 0x0)
-                local buying_team = MEMORY:ReadInt(cur + 0x4)
-                local selling_team = MEMORY:ReadInt(cur + 0x8)
-                if playerid > 0 and buying_team > 0 and selling_team > 0 then
-                    local mActionsBegin = MEMORY:ReadPointer(cur + 0x58)
-                    local mActionsEnd = MEMORY:ReadPointer(cur + 0x60)
-                    if mActionsBegin and mActionsEnd and mActionsBegin ~= mActionsEnd then
-                        local last_action = MEMORY:ReadChar(mActionsEnd - 0xC + 0x8)
-                        if last_action == 0 or last_action == 4 then
-                            local final_fee = 0
-                            local exchange_value = 0
-                            local exchange_player = 0
-                            if last_action == 0 then
-                                local mLastOff = MEMORY:ReadPointer(cur + 0x20)
-                                if mLastOff and mLastOff > 0 then
-                                    exchange_player = MEMORY:ReadInt(mLastOff - 0x28 + 0x0) or 0
-                                    exchange_value = MEMORY:ReadInt(mLastOff - 0x28 + 0x4) or 0
-                                    final_fee = MEMORY:ReadInt(mLastOff - 0x28 + 0xC) or 0
-                                end
-                            else
-                                local mLastReq = MEMORY:ReadPointer(cur + 0x40)
-                                if mLastReq and mLastReq > 0 then
-                                    exchange_player = MEMORY:ReadInt(mLastReq - 0x28 + 0x0) or 0
-                                    exchange_value = MEMORY:ReadInt(mLastReq - 0x28 + 0x4) or 0
-                                    final_fee = MEMORY:ReadInt(mLastReq - 0x28 + 0xC) or 0
-                                end
-                            end
-                            local key = string.format("T%d-%d-%d", playerid, buying_team, selling_team)
-                            out[key] = { final_fee = final_fee, exchange_player = exchange_player, exchange_value = exchange_value }
-                        end
-                    end
-                end
-                cur = cur + obj_size
-            end
-        end
-
-        -- 3. AI Player Transfers (0x10, size 0xB0)
-        local function get_succeeded_ai_player_transfers(out, storage)
-            local obj_size = 0xB0
-            local vec = MEMORY:ReadPointer(storage + 0x10)
-            if not vec or vec == 0 then return end
-            local mBegin = MEMORY:ReadPointer(vec + 0x0)
-            local mEnd = MEMORY:ReadPointer(vec + 0x8)
-            local cur = mBegin
-            while cur and cur < mEnd do
-                local playerid = MEMORY:ReadInt(cur + 0x0)
-                local buying_team = MEMORY:ReadInt(cur + 0x4)
-                local selling_team = MEMORY:ReadInt(cur + 0x8)
-                if playerid > 0 and buying_team > 0 and selling_team > 0 then
-                    local seller_accepted = MEMORY:ReadBool(cur + 0x67)
-                    if seller_accepted then
-                        local last_action_idx = MEMORY:ReadChar(cur + 0x6C) or 0
-                        local last_action_date = MEMORY:ReadInt(cur + 0x70 + (0xC * last_action_idx)) or 0
-                        local key = string.format("T%d-%d-%d", playerid, buying_team, selling_team)
-                        out[key] = {
-                            playerid = playerid,
-                            buying_team = buying_team,
-                            selling_team = selling_team,
-                            date = last_action_date,
-                            type = "transfer"
-                        }
-                    end
-                end
-                cur = cur + obj_size
-            end
-        end
-
-        -- 3. AI Player Exchanges (0x40, size 0xA8)
-        local function get_succeeded_ai_player_exchanges(out, storage)
-            local obj_size = 0xA8
-            local vec = MEMORY:ReadPointer(storage + 0x40)
-            if not vec or vec == 0 then return end
-            local mBegin = MEMORY:ReadPointer(vec + 0x0)
-            local mEnd = MEMORY:ReadPointer(vec + 0x8)
-            local cur = mBegin
-            while cur and cur < mEnd do
-                local playerid = MEMORY:ReadInt(cur + 0x0)
-                local buying_team = MEMORY:ReadInt(cur + 0x4)
-                local selling_team = MEMORY:ReadInt(cur + 0x8)
-                if playerid > 0 and buying_team > 0 and selling_team > 0 then
-                    local seller_accepted = MEMORY:ReadBool(cur + 0x67)
-                    if seller_accepted then
-                        local last_action_idx = MEMORY:ReadChar(cur + 0x6B) or 1
-                        local last_action_date = MEMORY:ReadInt(cur + 0x6C + (0xC * (last_action_idx - 1))) or 0
-                        local key = string.format("T%d-%d-%d", playerid, buying_team, selling_team)
-                        out[key] = {
-                            playerid = playerid,
-                            buying_team = buying_team,
-                            selling_team = selling_team,
-                            date = last_action_date,
-                            type = "transfer"
-                        }
-                    end
-                end
-                cur = cur + obj_size
-            end
-        end
-
-        -- 4. User Player Transfers (0x38, size 0x98)
-        local function get_succeeded_user_player_transfers(out, storage)
-            local obj_size = 0x98
-            local vec = MEMORY:ReadPointer(storage + 0x38)
-            if not vec or vec == 0 then return end
-            local mBegin = MEMORY:ReadPointer(vec + 0x0)
-            local mEnd = MEMORY:ReadPointer(vec + 0x8)
-            local cur = mBegin
-            while cur and cur < mEnd do
-                local playerid = MEMORY:ReadInt(cur + 0x0)
-                local buying_team = MEMORY:ReadInt(cur + 0x4)
-                local selling_team = MEMORY:ReadInt(cur + 0x8)
-                if playerid > 0 and buying_team > 0 and selling_team > 0 then
-                    local mActionsBegin = MEMORY:ReadPointer(cur + 0x50)
-                    local mActionsEnd = MEMORY:ReadPointer(cur + 0x58)
-                    if mActionsBegin and mActionsEnd and mActionsBegin ~= mActionsEnd then
-                        local last_action = MEMORY:ReadChar(mActionsEnd - 0xC + 0x8)
-                        if last_action == 0 or last_action == 4 then
-                            local last_action_date = MEMORY:ReadInt(mActionsEnd - 0xC + 0x0) or 0
-                            local key = string.format("T%d-%d-%d", playerid, buying_team, selling_team)
-                            out[key] = {
-                                playerid = playerid,
-                                buying_team = buying_team,
-                                selling_team = selling_team,
-                                date = last_action_date,
-                                type = "transfer"
-                            }
-                        end
-                    end
-                end
-                cur = cur + obj_size
-            end
-        end
-
-        -- 5. User Player Exchanges (0x48, size 0x98)
-        local function get_succeeded_user_player_exchanges(out, storage)
-            local obj_size = 0x98
-            local vec = MEMORY:ReadPointer(storage + 0x48)
-            if not vec or vec == 0 then return end
-            local mBegin = MEMORY:ReadPointer(vec + 0x0)
-            local mEnd = MEMORY:ReadPointer(vec + 0x8)
-            local cur = mBegin
-            while cur and cur < mEnd do
-                local playerid = MEMORY:ReadInt(cur + 0x0)
-                local buying_team = MEMORY:ReadInt(cur + 0x4)
-                local selling_team = MEMORY:ReadInt(cur + 0x8)
-                if playerid > 0 and buying_team > 0 and selling_team > 0 then
-                    local mActionsBegin = MEMORY:ReadPointer(cur + 0x50)
-                    local mActionsEnd = MEMORY:ReadPointer(cur + 0x58)
-                    if mActionsBegin and mActionsEnd and mActionsBegin ~= mActionsEnd then
-                        local last_action = MEMORY:ReadChar(mActionsEnd - 0xC + 0x8)
-                        if last_action == 0 or last_action == 4 then
-                            local last_action_date = MEMORY:ReadInt(mActionsEnd - 0xC + 0x0) or 0
-                            local key = string.format("T%d-%d-%d", playerid, buying_team, selling_team)
-                            out[key] = {
-                                playerid = playerid,
-                                buying_team = buying_team,
-                                selling_team = selling_team,
-                                date = last_action_date,
-                                type = "transfer"
-                            }
-                        end
-                    end
-                end
-                cur = cur + obj_size
-            end
-        end
-
-        -- 6. AI Loans (0x20, size 0x98)
-        local function get_succeeded_ai_player_loans(out, storage)
-            local obj_size = 0x98
-            local vec = MEMORY:ReadPointer(storage + 0x20)
-            if not vec or vec == 0 then return end
-            local mBegin = MEMORY:ReadPointer(vec + 0x0)
-            local mEnd = MEMORY:ReadPointer(vec + 0x8)
-            local cur = mBegin
-            while cur and cur < mEnd do
-                local playerid = MEMORY:ReadInt(cur + 0x0)
-                local buying_team = MEMORY:ReadInt(cur + 0x4)
-                local selling_team = MEMORY:ReadInt(cur + 0x8)
-                if playerid > 0 and buying_team > 0 and selling_team > 0 then
-                    local seller_accepted = MEMORY:ReadBool(cur + 0x52)
-                    if seller_accepted then
-                        local last_action_idx = MEMORY:ReadChar(cur + 0x57) or 1
-                        local last_action_date = MEMORY:ReadInt(cur + 0x58 + (0xC * (last_action_idx - 1))) or 0
-                        local key = string.format("L%d-%d-%d", playerid, buying_team, selling_team)
-                        out[key] = {
-                            playerid = playerid,
-                            buying_team = buying_team,
-                            selling_team = selling_team,
-                            date = last_action_date,
-                            type = "loan"
-                        }
-                    end
-                end
-                cur = cur + obj_size
-            end
-        end
-
-        -- 7. AI Club Loans (0x18, size 0xB8)
-        local function get_succeeded_ai_club_loans(out, storage)
-            local obj_size = 0xB8
-            local vec = MEMORY:ReadPointer(storage + 0x18)
-            if not vec or vec == 0 then return end
-            local mBegin = MEMORY:ReadPointer(vec + 0x0)
-            local mEnd = MEMORY:ReadPointer(vec + 0x8)
-            local cur = mBegin
-            while cur and cur < mEnd do
-                local playerid = MEMORY:ReadInt(cur + 0x0)
-                local buying_team = MEMORY:ReadInt(cur + 0x4)
-                local selling_team = MEMORY:ReadInt(cur + 0x8)
-                if playerid > 0 and buying_team > 0 and selling_team > 0 then
-                    local seller_accepted = MEMORY:ReadBool(cur + 0x72)
-                    local buyer_accepted = MEMORY:ReadBool(cur + 0x73)
-                    if seller_accepted or buyer_accepted then
-                        local key = string.format("L%d-%d-%d", playerid, buying_team, selling_team)
-                        out[key] = { final_fee = 0 }
-                    end
-                end
-                cur = cur + obj_size
-            end
-        end
-
-        -- 8. User Club Loans (0x30, size 0xF8)
-        local function get_succeeded_user_club_loans(out, storage)
-            local obj_size = 0xF8
-            local vec = MEMORY:ReadPointer(storage + 0x30)
-            if not vec or vec == 0 then return end
-            local mBegin = MEMORY:ReadPointer(vec + 0x0)
-            local mEnd = MEMORY:ReadPointer(vec + 0x8)
-            local cur = mBegin
-            while cur and cur < mEnd do
-                local playerid = MEMORY:ReadInt(cur + 0x0)
-                local buying_team = MEMORY:ReadInt(cur + 0x4)
-                local selling_team = MEMORY:ReadInt(cur + 0x8)
-                if playerid > 0 and buying_team > 0 and selling_team > 0 then
-                    local mActionsBegin = MEMORY:ReadPointer(cur + 0x50)
-                    local mActionsEnd = MEMORY:ReadPointer(cur + 0x58)
-                    if mActionsBegin and mActionsEnd and mActionsBegin ~= mActionsEnd then
-                        local last_action = MEMORY:ReadChar(mActionsEnd - 0xC + 0x8)
-                        if last_action == 0 or last_action == 4 then
-                            local key = string.format("L%d-%d-%d", playerid, buying_team, selling_team)
-                            out[key] = { final_fee = 0 }
-                        end
-                    end
-                end
-                cur = cur + obj_size
-            end
-        end
-
-        get_succeeded_ai_player_transfers(player_negos, neg_storage)
-        get_succeeded_ai_player_exchanges(player_negos, neg_storage)
-        get_succeeded_ai_player_loans(player_negos, neg_storage)
-
-        get_succeeded_user_player_transfers(player_negos, neg_storage)
-        get_succeeded_user_player_exchanges(player_negos, neg_storage)
-
-        get_succeeded_ai_club_transfers(club_negos, neg_storage)
-        get_succeeded_ai_club_loans(club_negos, neg_storage)
-
-        get_succeeded_user_club_transfers(club_negos, neg_storage)
-        get_succeeded_user_club_loans(club_negos, neg_storage)
-
-        for key, p_nego in pairs(player_negos) do
-            local c_nego = club_negos[key] or {}
-            local pid = p_nego.playerid
-            local b_tid = p_nego.buying_team
-            local s_tid = p_nego.selling_team
-            
-            -- FILTRAR APENAS TRANSFERÊNCIAS DO TIME DO USUÁRIO OU GERAIS
-            local is_user_transfer = false
-            if user_team_id == 0 then
-                is_user_transfer = true
-            elseif b_tid == user_team_id or s_tid == user_team_id then
-                is_user_transfer = true
-            end
-
-            if is_user_transfer then
-                local fee = (c_nego.final_fee or 0) + (c_nego.exchange_value or 0)
-
-                local d_str = string.format("%02d/%02d/%04d", cur_date.day, cur_date.month, cur_date.year)
-                local t_season = tostring(cur_date.year)
-                
-                local nego_date = (p_nego.date and p_nego.date > 0) and p_nego.date or nil
-                if (not nego_date or nego_date <= 0) and player_contracts and player_contracts[pid] and player_contracts[pid].join_date and player_contracts[pid].join_date > 0 then
-                    nego_date = player_contracts[pid].join_date
-                end
-
-                if nego_date and nego_date > 0 then
-                    pcall(function()
-                        local d = DATE:new()
-                        d:FromGregorianDays(nego_date)
-                        if d.year and d.year > 1900 and d.year < 2050 then
-                            d_str = string.format("%02d/%02d/%04d", d.day, d.month, d.year)
-                            t_season = tostring(d.year)
-                        end
-                    end)
-                end
-
-                local t_type = "TRANSFER"
-                if p_nego.type == "loan" then
-                    t_type = (b_tid == user_team_id) and "LOAN_IN" or ((s_tid == user_team_id) and "LOAN_OUT" or "LOAN")
-                else
-                    t_type = (b_tid == user_team_id) and "BUY" or ((s_tid == user_team_id) and "SALE" or "TRANSFER")
-                end
-
-                table.insert(transfers_list, {
-                    player_id = pid,
-                    player_name = GetPlayerName(pid) or string.format("Jogador #%d", pid),
-                    from_team_id = s_tid,
-                    from_team_name = GetTeamName(s_tid) or "Clube",
-                    to_team_id = b_tid,
-                    to_team_name = GetTeamName(b_tid) or "Clube",
-                    fee = fee,
-                    transfer_type = t_type,
-                    transfer_date = d_str,
-                    season_year = t_season
-                })
-            end
+            r = loans_tbl:GetNextValidRecord()
         end
     end)
 
@@ -1123,32 +789,77 @@ function ExtractAndSyncFullCareer(is_silent)
     end
     LOGGER:LogInfo(string.format("[Career Vault FC 27] Atletas do Elenco Carregados: %d | Base Master de Scout: %d atletas", #payload.players, #scout_all_players))
 
-    -- 4. Partidas com Decodificação Real de Data (Mundial Julho/2029 vs Intercontinental Dez/2029 vs 2030)
+    -- 4. Partidas e Tabelas com Offsets Oficiais EA FC 27 (FCEDataManager.lua v27.2+)
     local FCEDataManager = SafeGetFCEDataManager()
+    local fce_mgr = nil
+    if ok_fce_cls and FCEDataManagerClass and FCEDataManagerClass.new then
+        pcall(function() fce_mgr = FCEDataManagerClass:new() end)
+    end
     local competitions_calc = {}
 
-    if FCEDataManager ~= 0 then
+    local function ResolveCompNameFC27(comp_id, fallback_name)
+        local cname = ""
+        pcall(function()
+            if GetCompetitionNameByObjID and comp_id and comp_id > 0 then
+                cname = GetCompetitionNameByObjID(comp_id) or ""
+            end
+        end)
+        if (not cname or cname == "" or cname:find("^COBJ") or cname:find("^cobj")) and fce_mgr then
+            pcall(function()
+                local co = fce_mgr:GetCompObject(comp_id)
+                if co and co.mId then
+                    local parent_comp = fce_mgr:GetCompObjectWithType(co, 3)
+                    if parent_comp and parent_comp.mId and GetCompetitionNameByObjID then
+                        local p_name = GetCompetitionNameByObjID(parent_comp.mId) or ""
+                        if p_name ~= "" and not p_name:find("^COBJ") and not p_name:find("^cobj") then
+                            cname = p_name
+                        end
+                    end
+                    if (not cname or cname == "" or cname:find("^COBJ")) and parent_comp and parent_comp.mDisplayName and parent_comp.mDisplayName ~= "" then
+                        cname = parent_comp.mDisplayName
+                    end
+                end
+            end)
+        end
+        if not cname or cname == "" or cname:find("^COBJ") or cname:find("^cobj") then
+            cname = fallback_name or "Campeonato"
+        end
+        return cname
+    end
+
+    if IsValidPtr(FCEDataManager) then
         local FixtureDataList = MEMORY:ReadPointer(FCEDataManager + 0x60)
         local StandingsDataList = MEMORY:ReadPointer(FCEDataManager + 0x88)
+        LOGGER:LogInfo(string.format("[Career Vault FC 27] Diag FCEDataManager=0x%X | FixList=0x%X | StdList=0x%X", FCEDataManager, FixtureDataList or 0, StandingsDataList or 0))
         
-        if FixtureDataList and FixtureDataList ~= 0 and StandingsDataList and StandingsDataList ~= 0 then
+        if IsValidPtr(FixtureDataList) and IsValidPtr(StandingsDataList) then
             local itemSize = 0x18
-            local fix_begin = MEMORY:ReadPointer(FixtureDataList + 0x28)
-            local max_fix = MEMORY:ReadInt(FixtureDataList + 0x1C) - 1
-            local std_begin = MEMORY:ReadPointer(StandingsDataList + 0x28)
-            local max_std = MEMORY:ReadInt(StandingsDataList + 0x1C) - 1
+            -- EA FC 27 Official Offsets (imports/career_mode/FCEDataManager.lua):
+            -- FixtureDataList:   count at +0x00, _begin at +0x08
+            -- StandingsDataList: _begin at +0x00, _end at +0x08 (std::vector<StandingsData>)
+            local fix_begin = MEMORY:ReadPointer(FixtureDataList + 0x08)
+            local max_fix = (MEMORY:ReadInt(FixtureDataList + 0x00) or 0) - 1
+            local std_begin = MEMORY:ReadPointer(StandingsDataList + 0x00)
+            local std_end = MEMORY:ReadPointer(StandingsDataList + 0x08)
+            local max_std = -1
+            if IsValidPtr(std_begin) and IsValidPtr(std_end) and std_end > std_begin then
+                max_std = math.floor((std_end - std_begin) / itemSize) - 1
+            end
+            LOGGER:LogInfo(string.format("[Career Vault FC 27] Diag FC27 fix_begin=0x%X (max_fix=%d) | std_begin=0x%X std_end=0x%X (max_std=%d)", fix_begin or 0, max_fix, std_begin or 0, std_end or 0, max_std))
+            if not IsValidPtr(fix_begin) or max_fix < 0 or max_fix > 60000 then max_fix = -1 end
+            if not IsValidPtr(std_begin) or max_std < 0 or max_std > 20000 then max_std = -1 end
 
             -- Mapeamento seguro de Standings (índice e ID para team_id)
             local std_by_idx = {}
             local std_by_id = {}
-            if std_begin and std_begin ~= 0 and max_std >= 0 then
+            if IsValidPtr(std_begin) and max_std >= 0 then
                 for i = 0, max_std do
                     local mCurrent = std_begin + (itemSize * i)
                     local mId = MEMORY:ReadShort(mCurrent + 0x00)
                     local mTeamId = MEMORY:ReadInt(mCurrent + 0x04)
                     if mTeamId and mTeamId > 0 then
                         std_by_idx[i] = mTeamId
-                        if mId and mId > 0 then
+                        if mId and mId >= 0 then
                             std_by_id[mId] = mTeamId
                         end
                     end
@@ -1166,14 +877,14 @@ function ExtractAndSyncFullCareer(is_silent)
                 return 0
             end
 
-            local limit_fix = (max_fix and max_fix > 0) and max_fix or 0
+            local limit_fix = (max_fix and max_fix >= 0) and max_fix or -1
             for i = 0, limit_fix do
                 local cur = fix_begin + (itemSize * i)
                 local is_used = MEMORY:ReadBool(cur + 0x14)
                 local is_done = MEMORY:ReadBool(cur + 0x13)
                 local f_date = MEMORY:ReadInt(cur + 0x00) or 0
 
-                if f_date and f_date > 0 then
+                if is_used and f_date and f_date > 0 then
                     local h_std = MEMORY:ReadShort(cur + 0x0A)
                     local a_std = MEMORY:ReadShort(cur + 0x0C)
                     local h_id = ResolveTeamId(h_std)
@@ -1198,10 +909,7 @@ function ExtractAndSyncFullCareer(is_silent)
 
                     if (is_user_match or (is_done and h_id > 0 and a_id > 0)) then
                         local comp_id = MEMORY:ReadShort(cur + 0x08)
-                        local comp_name = GetCompetitionNameByObjID(comp_id) or payload.league_name
-                        if not comp_name or comp_name == "" or comp_name:find("^COBJ") then
-                            comp_name = payload.league_name or "Campeonato"
-                        end
+                        local comp_name = ResolveCompNameFC27(comp_id, payload.league_name or "Campeonato")
                         
                         -- Decodificação precisa da data
                         local d = DATE:new()
@@ -1365,13 +1073,12 @@ function ExtractAndSyncFullCareer(is_silent)
             local all_standings = {}
             local user_comps = {}
 
-            if std_begin and std_begin ~= 0 and max_std >= 0 then
+            if IsValidPtr(std_begin) and max_std >= 0 then
                 for i = 0, max_std do
                     local cur = std_begin + (itemSize * i)
-                    local is_used = MEMORY:ReadBool(cur + 0x16)
                     local team_id = MEMORY:ReadInt(cur + 0x04)
 
-                    if is_used and team_id and team_id > 0 then
+                    if team_id and team_id > 0 then
                         local comp_obj_id = MEMORY:ReadShort(cur + 0x02)
                         local pts = MEMORY:ReadShort(cur + 0x14) or 0
 
@@ -1393,21 +1100,7 @@ function ExtractAndSyncFullCareer(is_silent)
                             if tn and tn ~= "" then team_name = tn end
                         end)
 
-                        local comp_name = "Competição"
-                        pcall(function()
-                            if comp_obj_id == 1606 or comp_obj_id == 1608 then
-                                comp_name = "Supercopa do Brasil"
-                            elseif comp_obj_id == 1497 then
-                                comp_name = "Brasileirão Série A"
-                            elseif comp_obj_id == 1638 then
-                                comp_name = "Cariocão (Taça Guanabara)"
-                            elseif comp_obj_id == 1635 then
-                                comp_name = "Cariocão (Taça Rio)"
-                            elseif GetCompetitionNameByObjID then
-                                local cn = GetCompetitionNameByObjID(comp_obj_id)
-                                if cn and cn ~= "" and not cn:find("^COBJ") then comp_name = cn end
-                            end
-                        end)
+                        local comp_name = ResolveCompNameFC27(comp_obj_id, "Competição")
 
                         if user_team_id > 0 and team_id == user_team_id then
                             user_comps[comp_obj_id] = comp_name
@@ -1475,6 +1168,7 @@ function ExtractAndSyncFullCareer(is_silent)
 
             payload.tabelas_classificacao = result_competitions
             payload.standings = result_competitions
+            LOGGER:LogInfo(string.format("[Career Vault FC 27] Partidas & Tabelas: %d jogos concluidos | %d proximos jogos | %d tabelas de classificacao", #payload.matches, #payload.upcoming_matches, #result_competitions))
 
             -- Gravar automaticamente TABELAS_AO_VIVO.json e TABELAS_AO_VIVO.txt em todos os diretórios possíveis
             pcall(function()
@@ -1486,8 +1180,6 @@ function ExtractAndSyncFullCareer(is_silent)
                 local encoded_j = json.encode(payl_tables)
                 local json_locations = {
                     string.format("%s\\TABELAS_AO_VIVO.json", target_folder),
-                    string.format("%s\\Desktop\\TABELAS_AO_VIVO.json", userprofile),
-                    string.format("%s\\OneDrive\\Desktop\\TABELAS_AO_VIVO.json", userprofile),
                     string.format("%s\\Desktop\\Imersao_Modo_Carreira_FC27\\TABELAS_AO_VIVO.json", userprofile),
                     string.format("%s\\OneDrive\\Desktop\\Imersao_Modo_Carreira_FC27\\TABELAS_AO_VIVO.json", userprofile),
                     "TABELAS_AO_VIVO.json"
@@ -1502,8 +1194,6 @@ function ExtractAndSyncFullCareer(is_silent)
 
                 local txt_locations = {
                     string.format("%s\\TABELAS_AO_VIVO.txt", target_folder),
-                    string.format("%s\\Desktop\\TABELAS_AO_VIVO.txt", userprofile),
-                    string.format("%s\\OneDrive\\Desktop\\TABELAS_AO_VIVO.txt", userprofile),
                     "TABELAS_AO_VIVO.txt"
                 }
                 for _, tloc in ipairs(txt_locations) do
@@ -1655,7 +1345,6 @@ function ExtractAndSyncFullCareer(is_silent)
         }
         local y_str = json.encode(y_export)
         local y_files = {
-            string.format("%s\\Desktop\\BASE_JOVENS_EXTRAIDA.json", userprofile),
             string.format("%s\\BASE_JOVENS_EXTRAIDA.json", target_folder),
             "BASE_JOVENS_EXTRAIDA.json"
         }
@@ -1754,8 +1443,6 @@ function ExtractAndSyncFullCareer(is_silent)
                 string.format("%s\\jogadores_contratos.csv", VAULT_CONFIG.TARGET_DIR),
                 string.format("%s\\Desktop\\Imersao_Modo_Carreira_FC27\\jogadores_contratos.csv", userprofile),
                 string.format("%s\\OneDrive\\Desktop\\Imersao_Modo_Carreira_FC27\\jogadores_contratos.csv", userprofile),
-                string.format("%s\\Desktop\\jogadores_contratos.csv", userprofile),
-                string.format("%s\\OneDrive\\Desktop\\jogadores_contratos.csv", userprofile),
             }
             for _, cloc in ipairs(csv_contratos_locations) do
                 local cf = io.open(cloc, "w+")

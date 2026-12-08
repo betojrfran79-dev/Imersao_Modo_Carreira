@@ -21,17 +21,29 @@ LOCAL_REPO_PATHS = [
 DEFAULT_LIVE_EDITOR_HEADS_DIR = game_config.get_default_live_editor_heads_dir()
 
 def get_heads_dir():
-    """Retorna o diretório configurado de heads (Live Editor DDS) ou o caminho padrão."""
+    """Retorna o diretório configurado de heads (Live Editor DDS) ou o caminho padrão da edição ativa."""
     try:
         import database
         custom = database.get_app_setting("heads_dir")
         if custom and str(custom).strip():
-            return str(custom).strip()
+            cl = str(custom).strip().lower()
+            if (game_config.is_fc27() and "26" not in cl) or (not game_config.is_fc27() and "27" not in cl):
+                return str(custom).strip()
     except Exception:
         pass
-    return DEFAULT_LIVE_EDITOR_HEADS_DIR
+    return game_config.get_default_live_editor_heads_dir()
 
 LIVE_EDITOR_HEADS_DIR = get_heads_dir()
+
+def reset_edition_caches():
+    """Limpa caches em RAM e atualiza caminhos ao alternar entre EA FC 26 e EA FC 27."""
+    global _PLAYER_CACHE, _TEAM_CACHE, _FCM_DB_PATH, _NAMES_DB, DEFAULT_LIVE_EDITOR_HEADS_DIR, LIVE_EDITOR_HEADS_DIR
+    _PLAYER_CACHE.clear()
+    _TEAM_CACHE.clear()
+    _FCM_DB_PATH = None
+    _NAMES_DB = None
+    DEFAULT_LIVE_EDITOR_HEADS_DIR = game_config.get_default_live_editor_heads_dir()
+    LIVE_EDITOR_HEADS_DIR = get_heads_dir()
 
 def get_repo_dir():
     for p in LOCAL_REPO_PATHS:
@@ -47,7 +59,7 @@ def find_dds_head(player_id):
     """
     Verifica se existe miniface gerada em formato DDS ou em cache de PNGs convertidos.
     """
-    cache_png = os.path.join(BASE_DIR, "uploads", "dds_cache", f"p{player_id}.png")
+    cache_png = os.path.join(game_config.get_uploads_dir(), "dds_cache", f"p{player_id}.png")
     if os.path.exists(cache_png):
         return cache_png
 
@@ -80,8 +92,8 @@ def check_player_has_miniface(player_id):
             for ext in [".dds", ".DDS", ".png", ".PNG"]:
                 if os.path.exists(os.path.join(active_heads, f"p{pid}{ext}")):
                     return True
-        # 2. Checa se já tem PNG convertido no cache DDS
-        cache_png = os.path.join(BASE_DIR, "uploads", "dds_cache", f"p{pid}.png")
+        # 2. Checa se já tem PNG convertido no cache DDS da edição ativa
+        cache_png = os.path.join(game_config.get_uploads_dir(), "dds_cache", f"p{pid}.png")
         if os.path.exists(cache_png):
             return True
         # 3. Checa se existe no repositório local do FC Mania ou pasta assets
@@ -103,10 +115,17 @@ def find_fcm_db():
         return _FCM_DB_PATH
 
     patterns = game_config.get_fcm_db_patterns()
+    is_27 = game_config.is_fc27()
+
+    def _matches_edition(db_path):
+        bn = os.path.basename(db_path).lower()
+        if is_27:
+            return ("fcm 27" in bn or "fcm27" in bn) and ("fcm 26" not in bn and "fcm26" not in bn)
+        return ("fcm 27" not in bn and "fcm27" not in bn)
 
     # 1. Prioriza o banco da edição ativa dentro do próprio diretório do app (BASE_DIR)
     for pat in patterns:
-        dbs = glob.glob(os.path.join(BASE_DIR, pat))
+        dbs = [d for d in glob.glob(os.path.join(BASE_DIR, pat)) if _matches_edition(d)]
         if dbs:
             dbs.sort(key=lambda x: (os.path.getmtime(x), x), reverse=True)
             _FCM_DB_PATH = dbs[0]
@@ -116,7 +135,7 @@ def find_fcm_db():
     for repo_path in LOCAL_REPO_PATHS:
         if os.path.exists(repo_path):
             for pat in patterns:
-                dbs = glob.glob(os.path.join(repo_path, pat))
+                dbs = [d for d in glob.glob(os.path.join(repo_path, pat)) if _matches_edition(d)]
                 if dbs:
                     dbs.sort(key=lambda x: (os.path.getmtime(x), x), reverse=True)
                     _FCM_DB_PATH = dbs[0]
@@ -161,7 +180,7 @@ def resolve_player_info(player_id):
     if player_id in _PLAYER_CACHE:
         return _PLAYER_CACHE[player_id]
 
-    vault_db = os.path.join(BASE_DIR, "career_vault.db")
+    vault_db = game_config.get_db_path()
     if os.path.exists(vault_db):
         try:
             conn = sqlite3.connect(vault_db)
@@ -355,7 +374,7 @@ def get_full_player_profile(player_id, save_id="carreira_ativa"):
 
     # 1. Carregar dados reais do save ativo no career_vault.db (scout_live_players)
     live_p = None
-    vault_db = os.path.join(BASE_DIR, "career_vault.db")
+    vault_db = game_config.get_db_path()
     if os.path.exists(vault_db):
         try:
             conn = sqlite3.connect(vault_db)
@@ -927,7 +946,7 @@ def search_teams_by_name(query, limit=12):
             pass
 
     # 3. Também checar no career_vault.db
-    vault_db = os.path.join(BASE_DIR, "career_vault.db")
+    vault_db = game_config.get_db_path()
     if os.path.exists(vault_db):
         try:
             conn = sqlite3.connect(vault_db)
@@ -1079,7 +1098,7 @@ def get_active_career_context(save_id="carreira_ativa"):
             pass
 
     if not cur_date:
-        vault_db = os.path.join(BASE_DIR, "career_vault.db")
+        vault_db = game_config.get_db_path()
         if os.path.exists(vault_db):
             try:
                 conn_v = sqlite3.connect(vault_db)
@@ -2778,7 +2797,14 @@ REGRAS OBRIGATÓRIAS:
 4. Se o treinador disser "Brasil ou México" ou citar múltiplos países/ligas de atuação, retorne todos na lista 'club_countries' (ex: ["Brasil", "México"]) para busca combinada (OR).
 5. Responda ESTRITAMENTE o JSON sem markdown, sem explicações extras."""
 
-    models = ["gemini-3.5-flash", "gemini-3.6-flash", "gemini-flash-latest"]
+    models = [
+        "gemini-3-flash-preview",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+        "gemini-flash-lite-latest",
+        "gemini-3.7-flash",
+        "gemini-flash-latest",
+    ]
     payload = {
         "contents": [
             {

@@ -898,7 +898,7 @@ async function executeMediaGeneration(useFullCareerData = false) {
       notes: promptText || "Análise oficial da temporada e momento esportivo do clube",
       prompt: promptText || "Análise oficial da temporada e momento esportivo do clube",
       competition: promptText ? "" : (window.SocialStudioState?.lastMatchCompetition || ""),
-      use_full_career_data: useFullCareerData,
+      use_full_career_data: true,
       postAuthor: personaKey,
       persona: personaKey,
       journalist: journalistName,
@@ -942,13 +942,19 @@ async function executeMediaGeneration(useFullCareerData = false) {
       else if (vFrames > 0) tags.push(`🎬 ${vFrames} FRAMES`);
       const prefix = tags.length > 0 ? `${tags.join(" + ")} • ` : "";
       if (data.source && data.source.startsWith("gemini")) {
-        aiBadge.textContent = useFullCareerData ? `${prefix}IA + SAVE: ${data.source.toUpperCase()}` : `${prefix}IA: ${data.source.toUpperCase()}`;
+        const modelLabel = data.source.replace(/^gemini:/i, "").toUpperCase();
+        aiBadge.textContent = `${prefix}IA + SAVE: ${modelLabel}`;
         aiBadge.style.background = "rgba(0, 255, 102, 0.15)";
         aiBadge.style.color = "var(--neon-green)";
+        aiBadge.title = "Gerado em tempo real pelo Google Gemini cruzado com os dados reais do seu save.";
       } else {
-        aiBadge.textContent = useFullCareerData ? "Simulação + Dados Reais do Save" : "Simulação / Mock Oficial";
+        aiBadge.textContent = "Simulação + Dados Reais do Save";
         aiBadge.style.background = "rgba(0, 210, 255, 0.15)";
         aiBadge.style.color = "var(--neon-blue)";
+        if (data.api_error) {
+          aiBadge.title = `Motivo do fallback: ${data.api_error}`;
+          if (hintEl) hintEl.textContent = `Aviso IA: ${data.api_error}`;
+        }
       }
     }
 

@@ -40,10 +40,15 @@ PROTECTED_PATHS = {
     "career_vault.db-wal",
     "database.db",
     ".env",
-    "version.json"
+    "version.json",
+    "active_edition.json"
 }
 
 PROTECTED_PREFIXES = (
+    "data/",
+    "data\\",
+    "backups_pre_unificacao/",
+    "backups_pre_unificacao\\",
     "python_runtime/",
     "python_runtime\\",
     "uploads/",

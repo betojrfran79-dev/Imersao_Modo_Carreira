@@ -586,10 +586,7 @@ def parse_context_notes(notes, team_name, default_player="Roberto"):
             extracted = re.sub(r'[,;\.\!\?].*$', '', extracted).strip()
             if extracted and extracted.lower() != str(team_name).lower():
                 opponent = extracted
-        
-        if opponent == "Adversário":
-            available = [t for t in teams_list if t.lower() != str(team_name).lower()]
-            opponent = random.choice(available)
+        # NUNCA sortear clube fictício (ex: Arsenal/Chelsea) — deixar "Adversário" para o save preencher o rival real!
 
     result = "win"
     if any(w in notes_lower for w in ["perde", "derrot", "loss", "reves", "revés", "elimin", "queda", "cair"]):
@@ -887,10 +884,13 @@ def generate_mock_analysis(media_type, player_name, team_name, career_type, jour
 
     opponent, result, rating, goals, assists = parse_context_notes(notes, team_name, player_name)
     if opponent in ["Rival", "Adversário"] and recent_m:
-        last_m = recent_m[0]
-        opponent = last_m.get("away_team_name") if last_m.get("home_team_name") == team_name else last_m.get("home_team_name")
-        u_sc = last_m.get("home_score") if last_m.get("home_team_name") == team_name else last_m.get("away_score")
-        o_sc = last_m.get("away_score") if last_m.get("home_team_name") == team_name else last_m.get("home_score")
+        target_m = resolve_target_match_for_prompt(notes, recent_m, team_name) or recent_m[0]
+        h_name = target_m.get("home_team_name") or ""
+        a_name = target_m.get("away_team_name") or ""
+        is_home_u = (str(h_name).lower() == str(team_name).lower()) or (team_id and target_m.get("home_team_id") == team_id)
+        opponent = (a_name if is_home_u else h_name) or "Adversário"
+        u_sc = target_m.get("home_score") if is_home_u else target_m.get("away_score")
+        o_sc = target_m.get("away_score") if is_home_u else target_m.get("home_score")
         if u_sc is not None and o_sc is not None:
             result = "win" if u_sc > o_sc else ("draw" if u_sc == o_sc else "loss")
     
@@ -2031,15 +2031,19 @@ def analyze_media_with_ai(req_data, base_dir, env_api_key=""):
         parts = [{"text": prompt}] + (vis_ev.get("parts") or [])
 
         models = [
-            "gemini-2.5-flash",
+            "gemini-3-flash-preview",
+            "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite",
+            "gemini-flash-lite-latest",
+            "gemini-3.7-flash",
+            "gemini-3.8-flash",
             "gemini-flash-latest",
-            "gemini-2.5-pro",
-            "gemini-2.0-flash",
         ]
 
         text_response = None
+        used_model = None
         last_err = None
-        req_timeout = 120 if vis_ev.get("mode") == "full_video_gemini" else 60
+        req_timeout = 120 if vis_ev.get("mode") == "full_video_gemini" else 35
 
         for model in models:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={active_key}"
@@ -2058,6 +2062,7 @@ def analyze_media_with_ai(req_data, base_dir, env_api_key=""):
                     res_data = json.loads(res_raw)
                     text_response = res_data['candidates'][0]['content']['parts'][0]['text']
                     if text_response:
+                        used_model = model
                         break
             except Exception as e:
                 print(f"[MediaEngine] Tentativa com {model} falhou: {e}")
@@ -2143,7 +2148,7 @@ def analyze_media_with_ai(req_data, base_dir, env_api_key=""):
             np['next_fixture'] = upcoming_f[0] if upcoming_f else None
             structured_data['newspaper'] = np
 
-        structured_data["source"] = "gemini"
+        structured_data["source"] = f"gemini:{used_model}" if used_model else "gemini"
         structured_data["api_error"] = None
         structured_data["video_mode"] = vis_ev.get("mode", "none")
         structured_data["has_match_sheet_image"] = bool(vis_ev.get("has_match_sheet"))
@@ -2394,9 +2399,18 @@ RETORNE ESTRITAMENTE UM OBJETO JSON COM ESTA ESTRUTURA:
             else:
                 contents.append({"role": "user", "parts": final_user_parts})
 
-            models = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"]
+            models = [
+                "gemini-3-flash-preview",
+                "gemini-3.5-flash-lite",
+                "gemini-3.1-flash-lite",
+                "gemini-flash-lite-latest",
+                "gemini-3.7-flash",
+                "gemini-3.8-flash",
+                "gemini-flash-latest",
+            ]
             text_response = None
-            req_timeout = 120 if vis_ev.get("mode") == "full_video_gemini" else 50
+            used_model = None
+            req_timeout = 120 if vis_ev.get("mode") == "full_video_gemini" else 35
             for model in models:
                 url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={active_key}"
                 payload = {
@@ -2414,6 +2428,7 @@ RETORNE ESTRITAMENTE UM OBJETO JSON COM ESTA ESTRUTURA:
                         res_data = json.loads(res_raw)
                         text_response = res_data['candidates'][0]['content']['parts'][0]['text']
                         if text_response:
+                            used_model = model
                             break
                 except Exception as e:
                     print(f"[MediaEngine] Tentativa com {model} falhou: {e}")
@@ -2422,7 +2437,7 @@ RETORNE ESTRITAMENTE UM OBJETO JSON COM ESTA ESTRUTURA:
             if text_response:
                 cleaned = clean_json_response(text_response)
                 parsed = json.loads(cleaned)
-                parsed["source"] = "gemini"
+                parsed["source"] = f"gemini:{used_model}" if used_model else "gemini"
                 parsed["video_mode"] = vis_ev.get("mode", "none")
                 parsed["has_match_sheet_image"] = bool(vis_ev.get("has_match_sheet"))
                 parsed["visual_frames_count"] = vis_ev.get("frames_count", 0)

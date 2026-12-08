@@ -32,8 +32,41 @@ if hasattr(sys.stdout, 'reconfigure'):
 
 PORT = game_config.get_default_port()
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-UPLOADS_DIR = os.path.join(BASE_DIR, "uploads")
+UPLOADS_DIR = game_config.get_uploads_dir()
 os.makedirs(UPLOADS_DIR, exist_ok=True)
+_edition_switch_lock = threading.Lock()
+
+
+def switch_active_edition(new_edition):
+    """
+    Alterna a edição ativa ('fc26' ou 'fc27') de forma atômica, trocando banco de dados,
+    pasta de uploads, banco FCM, pasta de minifaces e limpando TODOS os caches em memória.
+    Garante isolamento físico 100% entre EA FC 26 e EA FC 27.
+    """
+    global UPLOADS_DIR, _last_scout_sync_mtime
+    with _edition_switch_lock:
+        ed = game_config.set_active_edition(new_edition)
+        database.refresh_db_path()
+        database.init_db()
+        UPLOADS_DIR = game_config.get_uploads_dir(ed)
+        os.makedirs(UPLOADS_DIR, exist_ok=True)
+        fcm_resolver.reset_edition_caches()
+        _last_imported_mtimes.clear()
+        _last_scout_sync_mtime = 0
+        try:
+            media_engine._GEMINI_VIDEO_FILE_CACHE.clear()
+        except Exception:
+            pass
+        try:
+            threading.Thread(target=preconvert_all_dds_heads, daemon=True).start()
+        except Exception:
+            pass
+        print(f"[Career Vault] 🔄 Edição alternada para {game_config.get_game_label()} ({game_config.get_patch_label()}) | DB: {database.DB_PATH}")
+        env_info = game_config.get_environment_summary()
+        fcm_db = fcm_resolver.find_fcm_db()
+        env_info["fcm_db"] = os.path.basename(fcm_db) if fcm_db else ""
+        env_info["fcm_db_ready"] = bool(fcm_db and os.path.exists(fcm_db))
+        return env_info
 
 REPO_DIR = fcm_resolver.get_repo_dir()
 REPO_HEADS_DIR = os.path.join(REPO_DIR, "heads")
@@ -148,13 +181,13 @@ def call_gemini_vision(images, prompt, api_key=None):
         raise ValueError("Nenhuma imagem válida fornecida para o Gemini Vision.")
 
     models = [
-        "gemini-3.6-flash",
-        "gemini-3.7-flash",
-        "gemini-3.5-flash",
         "gemini-3-flash-preview",
-        "gemini-flash-latest",
-        "gemini-1.5-flash",
-        "gemini-2.0-flash"
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+        "gemini-flash-lite-latest",
+        "gemini-3.7-flash",
+        "gemini-3.8-flash",
+        "gemini-flash-latest"
     ]
     last_err = None
 
@@ -760,6 +793,24 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
                 env_info["fcm_db_ready"] = bool(fcm_db and os.path.exists(fcm_db))
                 return self.send_json(env_info)
 
+            # 0.0.1 Servir index.html já com a classe de tema oficial da edição (theme-fc26 vs theme-fc27) sem flash visual
+            if path in ("/", "/index.html"):
+                idx_path = os.path.join(BASE_DIR, "index.html")
+                if os.path.isfile(idx_path):
+                    with open(idx_path, "r", encoding="utf-8") as f:
+                        html_content = f.read()
+                    theme_cls = "theme-fc27" if game_config.is_fc27() else "theme-fc26"
+                    if "<body>" in html_content:
+                        html_content = html_content.replace("<body>", f'<body class="{theme_cls}">', 1)
+                    data_bytes = html_content.encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(data_bytes)))
+                    self.send_header("Cache-Control", "no-cache")
+                    self.end_headers()
+                    self.wfile.write(data_bytes)
+                    return
+
             # 0. Ícone Oficial do Projeto & Favicon
             if path in ("/siga_logo.ico", "/favicon.ico"):
                 ico_path = os.path.join(BASE_DIR, "siga_logo.ico")
@@ -841,11 +892,13 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
                 candidates = [
                     os.path.join(UPLOADS_DIR, fname),
                     os.path.join(BASE_DIR, "assets", "uploads", fname),
-                    os.path.join(os.environ.get("USERPROFILE", "C:\\Users\\Roberto"), "Desktop", "App_Modo_carreira", "uploads", fname),
-                    os.path.join(r"c:\Users\Roberto\.gemini\antigravity-ide\scratch\Imersão_Modo_Carreira\uploads", fname),
+                ]
+                if not game_config.is_fc27():
+                    candidates.append(os.path.join(BASE_DIR, "uploads", fname))
+                candidates.extend([
                     os.path.join(capture_folder, fname) if capture_folder else None,
                     os.path.join(os.environ.get("USERPROFILE", "C:\\Users\\Roberto"), "Videos", "Captures", fname)
-                ]
+                ])
                 fpath = None
                 for c in candidates:
                     if c and os.path.isfile(c):
@@ -2654,41 +2707,24 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
                 })
 
             if path == "/api/scout/sync_from_desktop":
-                uprof = os.environ.get("USERPROFILE", "C:\\Users\\Roberto")
-                search_roots = [
-                    os.path.join(uprof, "Desktop"),
-                    os.path.join(uprof, "OneDrive", "Desktop"),
-                    os.path.join(uprof, "OneDrive", "Área de Trabalho"),
-                    os.path.join(uprof, "Área de Trabalho"),
-                    BASE_DIR
-                ]
+                sync_folder_name = game_config.get_sync_folder_name()
+                candidates = game_config.get_sync_file_candidates("SCOUT_LIVE_DATABASE.json", include_legacy_loose=True)
                 target_file = None
                 best_mtime = 0
-                for root in search_roots:
-                    if not os.path.exists(root): continue
-                    try:
-                        for d in os.listdir(root):
-                            full_d = os.path.join(root, d)
-                            if os.path.isdir(full_d) and any(k in d.lower() for k in ["dado", "imer", "carreira", "fc"]):
-                                cand = os.path.join(full_d, "SCOUT_LIVE_DATABASE.json")
-                                if os.path.exists(cand):
-                                    mt = os.path.getmtime(cand)
-                                    if mt > best_mtime:
-                                        best_mtime = mt
-                                        target_file = cand
-                    except Exception:
-                        pass
-                    cand_root = os.path.join(root, "SCOUT_LIVE_DATABASE.json")
-                    if os.path.exists(cand_root):
-                        mt = os.path.getmtime(cand_root)
-                        if mt > best_mtime:
-                            best_mtime = mt
-                            target_file = cand_root
+                for cand in candidates:
+                    if os.path.exists(cand):
+                        try:
+                            mt = os.path.getmtime(cand)
+                            if mt > best_mtime:
+                                best_mtime = mt
+                                target_file = cand
+                        except Exception:
+                            pass
 
                 if not target_file:
                     return self.send_json({
                         "status": "not_found",
-                        "message": "Nenhum arquivo SCOUT_LIVE_DATABASE.json encontrado na pasta Dados_Carreira_FC da Área de Trabalho. Execute o script SCOUT_PESQUISA_AO_VIVO.lua no Live Editor (F9)."
+                        "message": f"Nenhum arquivo SCOUT_LIVE_DATABASE.json encontrado na pasta Desktop\\{sync_folder_name}. Execute o script {game_config.get_master_lua_filename()} no Live Editor."
                     }, 404)
 
                 with open(target_file, "r", encoding="utf-8", errors="ignore") as f:
@@ -3622,11 +3658,23 @@ Retorne exclusivamente o objeto JSON válido, sem texto explicativo nem markdown
                 except Exception as err:
                     return self.send_json({"status": "error", "message": f"Erro ao preparar pasta: {err}"}, 500)
 
+            if path == "/api/environment/switch":
+                target_ed = str(payload.get("edition", "")).strip().lower()
+                if target_ed not in ("fc26", "fc27"):
+                    return self.send_json({"status": "error", "message": "Edição inválida. Use 'fc26' ou 'fc27'."}, 400)
+                env_info = switch_active_edition(target_ed)
+                return self.send_json({
+                    "status": "success",
+                    "message": f"Ambiente alternado para {env_info['game_label']} ({env_info['patch_label']})!",
+                    "environment": env_info
+                })
+
             if path == "/api/environment/live_editor_dir":
                 new_le_dir = str(payload.get("live_editor_dir", "")).strip()
                 database.set_app_setting("live_editor_dir", new_le_dir)
                 if new_le_dir:
-                    save_env_var("LIVE_EDITOR_DIR", new_le_dir)
+                    ed_key = "LIVE_EDITOR_DIR_FC27" if game_config.is_fc27() else "LIVE_EDITOR_DIR_FC26"
+                    save_env_var(ed_key, new_le_dir)
                     heads_auto = os.path.join(new_le_dir, "mods", "legacy", "data", "ui", "imgAssets", "heads")
                     database.set_app_setting("heads_dir", heads_auto)
                     fcm_resolver.LIVE_EDITOR_HEADS_DIR = heads_auto

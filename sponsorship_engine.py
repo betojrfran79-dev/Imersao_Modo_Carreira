@@ -137,9 +137,8 @@ SLOT_SHARES = {
 # 3. INICIALIZAÇÃO DAS TABELAS DE PERSISTÊNCIA CONTÍNUA NO BANCO
 # ==============================================================================
 def get_db():
-    conn = sqlite3.connect(DB_PATH, timeout=30.0)
-    conn.row_factory = sqlite3.Row
-    return conn
+    import database as _db_mod
+    return _db_mod.get_db()
 
 def ensure_sponsorship_tables():
     conn = get_db()

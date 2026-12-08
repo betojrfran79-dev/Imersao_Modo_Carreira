@@ -113,9 +113,14 @@ def call_gemini_json(prompt, system_instruction="", api_key=""):
     if not key:
         raise ValueError("Chave de API do Gemini não configurada.")
 
-    model = "gemini-2.5-flash"
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"
-
+    models = [
+        "gemini-3-flash-preview",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+        "gemini-flash-lite-latest",
+        "gemini-3.7-flash",
+        "gemini-flash-latest",
+    ]
     full_prompt = f"{system_instruction}\n\n{prompt}" if system_instruction else prompt
     payload = {
         "contents": [
@@ -131,12 +136,19 @@ def call_gemini_json(prompt, system_instruction="", api_key=""):
     }
 
     data = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
-
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        res = json.loads(resp.read().decode("utf-8"))
-        txt = res["candidates"][0]["content"]["parts"][0]["text"].strip()
-        return json.loads(txt)
+    last_err = None
+    for model in models:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"
+        req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                res = json.loads(resp.read().decode("utf-8"))
+                txt = res["candidates"][0]["content"]["parts"][0]["text"].strip()
+                return json.loads(txt)
+        except Exception as e:
+            last_err = e
+            continue
+    raise RuntimeError(f"Modelos Gemini indisponíveis na Coletiva: {last_err}")
 
 
 def generate_press_questions_with_gemini(save_id="carreira_ativa"):

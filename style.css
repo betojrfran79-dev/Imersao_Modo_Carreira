@@ -1,28 +1,38 @@
 /* ==============================================================================
-   IMERSÃO MODO CARREIRA - EA FC (DARK GLASSMORPHISM & ATHLETIC GLOW)
+   IMERSÃO MODO CARREIRA - EA FC (DUAL EDITION THEME: PATCH FCM 26 & PATCH FCM 27)
    ============================================================================== */
 
 :root {
-  --bg-main: #0a0d14;
-  --bg-sidebar: #0f131c;
-  --bg-card: rgba(20, 26, 38, 0.75);
-  --bg-card-hover: rgba(28, 36, 52, 0.85);
-  --bg-input: #151b27;
+  /* Default: Patch FCM 26 Palette — Midnight Stadium Indigo, Electric Cyan, Neon Green & Shield Magenta */
+  --bg-main: #070916;
+  --bg-sidebar: rgba(9, 13, 28, 0.96);
+  --bg-card: rgba(12, 17, 36, 0.84);
+  --bg-card-hover: rgba(18, 25, 52, 0.92);
+  --bg-input: #0e1428;
+  --bg-panel-deep: #090d1f;
   
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-focus: rgba(229, 9, 20, 0.5);
+  --border-subtle: rgba(9, 191, 212, 0.16);
+  --border-focus: rgba(9, 191, 212, 0.62);
   --border-gold: rgba(245, 158, 11, 0.4);
 
-  --accent-red: #e50914;
-  --accent-red-glow: rgba(229, 9, 20, 0.3);
+  --fcm26-cyan: #09bfd4;
+  --fcm26-cyan-bright: #22d3ee;
+  --fcm26-cobalt: #003d9a;
+  --fcm26-neon-green: #09e306;
+  --fcm26-lime-bright: #03e63d;
+  --fcm26-violet: #9038b0;
+  --fcm26-magenta: #c822d8;
+
+  --accent-red: #09bfd4;
+  --accent-red-glow: rgba(9, 191, 212, 0.36);
   --accent-gold: #f59e0b;
   --accent-gold-glow: rgba(245, 158, 11, 0.25);
-  --accent-green: #10b981;
-  --accent-blue: #3b82f6;
+  --accent-green: #03e63d;
+  --accent-blue: #09bfd4;
 
-  --text-main: #f3f4f6;
-  --text-muted: #9ca3af;
-  --text-dim: #6b7280;
+  --text-main: #eef4ff;
+  --text-muted: #98a8c4;
+  --text-dim: #637394;
 
   --font-heading: 'Outfit', sans-serif;
   --font-body: 'Plus Jakarta Sans', sans-serif;
@@ -36,6 +46,37 @@
   --transition-smooth: 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+/* EA FC 27 Theme Tokens (Patch FCM 27 Mod Launcher — Obsidian & Neon Mint-Emerald) */
+body.theme-fc27 {
+  --bg-main: #040d0c;
+  --bg-sidebar: rgba(7, 17, 17, 0.96);
+  --bg-card: rgba(10, 24, 24, 0.84);
+  --bg-card-hover: rgba(14, 33, 31, 0.92);
+  --bg-input: #11191d;
+  --bg-panel-deep: #0b1416;
+
+  --border-subtle: rgba(37, 201, 148, 0.14);
+  --border-focus: rgba(20, 216, 130, 0.58);
+
+  --fcm-emerald: #14d882;
+  --fcm-emerald-bright: #1aec87;
+  --fcm-emerald-teal: #25c994;
+  --fcm-emerald-deep: #0a9e62;
+  --fcm-emerald-ink: #041812;
+  --fcm-danger: #f27480;
+  --fcm-danger-bg: rgba(64, 14, 20, 0.72);
+  --fcm-danger-border: rgba(220, 74, 88, 0.38);
+
+  --accent-red: #14d882;
+  --accent-red-glow: rgba(20, 216, 130, 0.34);
+  --accent-green: #1aec87;
+  --accent-blue: #25c994;
+
+  --text-main: #eef5f2;
+  --text-muted: #93a8a3;
+  --text-dim: #5e7570;
+}
+
 /* Reset & Global */
 * {
   margin: 0;
@@ -44,10 +85,15 @@
 }
 
 body {
-  background-color: var(--bg-main);
-  background-image: 
-    radial-gradient(circle at 15% 15%, rgba(229, 9, 20, 0.06) 0%, transparent 40%),
-    radial-gradient(circle at 85% 85%, rgba(59, 130, 246, 0.05) 0%, transparent 40%);
+  background-color: #070916;
+  background-image:
+    radial-gradient(ellipse at 10% 8%, rgba(9, 227, 6, 0.19) 0%, rgba(1, 182, 201, 0.09) 28%, transparent 56%),
+    radial-gradient(ellipse at 86% 24%, rgba(3, 230, 61, 0.16) 0%, rgba(9, 191, 212, 0.08) 30%, transparent 55%),
+    radial-gradient(ellipse at 52% 48%, rgba(144, 56, 176, 0.16) 0%, rgba(200, 34, 216, 0.07) 26%, transparent 58%),
+    radial-gradient(ellipse at 88% 92%, rgba(9, 191, 212, 0.2) 0%, rgba(0, 61, 154, 0.14) 32%, transparent 60%),
+    radial-gradient(ellipse at 12% 88%, rgba(0, 61, 154, 0.22) 0%, transparent 52%),
+    linear-gradient(180deg, #090c1c 0%, #070916 52%, #0c0e21 100%);
+  background-attachment: fixed;
   color: var(--text-main);
   font-family: var(--font-body);
   font-size: 14.5px;
@@ -56,6 +102,16 @@ body {
   display: flex;
   flex-direction: column;
   overflow-x: hidden;
+}
+
+body.theme-fc27 {
+  background-color: #031210;
+  background-image:
+    radial-gradient(ellipse at 14% 6%, rgba(20, 216, 130, 0.22) 0%, rgba(16, 126, 101, 0.08) 32%, transparent 60%),
+    radial-gradient(ellipse at 92% 38%, rgba(26, 236, 135, 0.14) 0%, transparent 48%),
+    radial-gradient(ellipse at 52% 100%, rgba(16, 168, 114, 0.14) 0%, transparent 55%),
+    linear-gradient(132deg, transparent 24%, rgba(26, 236, 135, 0.05) 47%, rgba(37, 201, 148, 0.015) 53%, transparent 72%),
+    linear-gradient(180deg, #041513 0%, #050f0e 45%, #04100f 100%);
 }
 
 /* Global Custom Scrollbars */
@@ -432,6 +488,260 @@ body {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.4; transform: scale(0.85); }
 }
+
+.btn-setup-guide {
+  background: rgba(20, 216, 130, 0.12);
+  color: #1aec87;
+  border: 1px solid rgba(20, 216, 130, 0.36);
+}
+
+.btn-setup-guide:hover {
+  background: rgba(20, 216, 130, 0.22);
+  border-color: #1aec87;
+  color: #c8ffe4;
+  box-shadow: 0 0 16px rgba(20, 216, 130, 0.32);
+}
+
+.btn-setup-package {
+  background: linear-gradient(135deg, rgba(16, 42, 37, 0.95), rgba(11, 28, 26, 0.95));
+  color: #d8f8e9;
+  border: 1px solid rgba(37, 201, 148, 0.42);
+  box-shadow: 0 4px 14px rgba(10, 158, 98, 0.22);
+}
+
+.btn-setup-package:hover {
+  background: linear-gradient(135deg, rgba(20, 216, 130, 0.24), rgba(16, 126, 101, 0.32));
+  border-color: #1aec87;
+  color: #ffffff;
+  box-shadow: 0 6px 20px rgba(20, 216, 130, 0.32);
+}
+
+/* Live Status Pill & Club Status Pill */
+.club-status-card {
+  background: rgba(10, 23, 22, 0.88);
+  border: 1px solid rgba(37, 201, 148, 0.18);
+}
+
+.live-pill {
+  background: rgba(20, 216, 130, 0.12);
+  border: 1px solid rgba(26, 236, 135, 0.36);
+  color: #1aec87;
+}
+
+.live-dot {
+  background-color: #1aec87;
+  box-shadow: 0 0 10px #1aec87;
+}
+
+/* Language Selector */
+.lang-selector,
+.lang-dropdown-trigger {
+  background: rgba(11, 21, 22, 0.88);
+  border: 1px solid rgba(37, 201, 148, 0.18);
+}
+
+.lang-dropdown-trigger:hover,
+.lang-dropdown-wrapper.open .lang-dropdown-trigger {
+  border-color: rgba(26, 236, 135, 0.55);
+  background: rgba(20, 216, 130, 0.14);
+  color: #1aec87;
+  box-shadow: 0 0 12px rgba(20, 216, 130, 0.24);
+}
+
+.lang-btn.active,
+.lang-menu-item.active {
+  background: rgba(20, 216, 130, 0.18);
+  border-color: rgba(26, 236, 135, 0.42);
+  color: #1aec87;
+}
+
+.lang-dropdown-menu {
+  background: rgba(9, 20, 20, 0.97);
+  border: 1px solid rgba(37, 201, 148, 0.22);
+}
+
+/* Sidebar Navigation Active State */
+.nav-item:hover {
+  background: rgba(20, 216, 130, 0.07);
+  color: #eef5f2;
+}
+
+.nav-item.active {
+  background: linear-gradient(90deg, rgba(20, 216, 130, 0.2), rgba(20, 216, 130, 0.03) 78%, transparent);
+  color: #ffffff;
+  border-left: 3px solid #14d882;
+}
+
+.nav-item.active svg {
+  color: #1aec87;
+}
+
+.sidebar-footer-card {
+  background: rgba(10, 22, 22, 0.88);
+  border: 1px solid rgba(37, 201, 148, 0.16);
+}
+
+/* Glass Cards & Deep Panels (Matching FCM 27 Launcher Cards & Log Console) */
+.glass-card {
+  background: rgba(10, 23, 23, 0.85);
+  border: 1px solid rgba(37, 201, 148, 0.15);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(120, 255, 200, 0.04);
+}
+
+.glass-card:hover {
+  border-color: rgba(26, 236, 135, 0.28);
+}
+
+.ch-title svg,
+.mc-icon svg,
+.hof-cat-title svg {
+  color: #1aec87;
+}
+
+/* Active Pills, Season Selectors, Competition Tabs, Social Sub-tabs */
+.season-pill-btn.active,
+.comp-tab-btn.active {
+  background: linear-gradient(135deg, #1aec87, #14d882);
+  color: #041812;
+  border-color: #1aec87;
+  font-weight: 800;
+  box-shadow: 0 2px 12px rgba(20, 216, 130, 0.34);
+}
+
+.social-subtabs-pill {
+  background: rgba(11, 21, 22, 0.9);
+  border: 1px solid rgba(37, 201, 148, 0.18);
+}
+
+.social-subtab-btn.active {
+  background: linear-gradient(135deg, rgba(20, 216, 130, 0.26), rgba(37, 201, 148, 0.12));
+  border: 1px solid rgba(26, 236, 135, 0.52);
+  color: #1aec87;
+  box-shadow: 0 0 12px rgba(20, 216, 130, 0.25);
+}
+
+.chat-prompt-pill:hover {
+  background: rgba(20, 216, 130, 0.16);
+  border-color: rgba(26, 236, 135, 0.45);
+  color: #1aec87;
+}
+
+/* Inputs & Selects */
+.vault-input,
+.vault-select,
+input[type="text"],
+input[type="number"],
+input[type="password"],
+select,
+textarea {
+  background-color: #11191d;
+  border-color: rgba(37, 201, 148, 0.18);
+}
+
+.vault-select:focus,
+.vault-input:focus,
+.standings-edit-input:focus {
+  border-color: #14d882;
+  box-shadow: 0 0 0 2px rgba(20, 216, 130, 0.24);
+}
+
+/* Standings User Club Row & Highlight Cards */
+.standings-table tbody tr.user-team-row {
+  background: rgba(20, 216, 130, 0.14) !important;
+  border-left: 3px solid #14d882;
+}
+
+.live-standings-card::before {
+  background: linear-gradient(90deg, #14d882 0%, #25c994 50%, #f59e0b 100%);
+}
+
+.mhc-icon {
+  background: rgba(20, 216, 130, 0.15);
+  color: #1aec87;
+}
+
+.sync-action-card.highlight {
+  border-color: rgba(20, 216, 130, 0.42);
+  background: linear-gradient(135deg, rgba(20, 216, 130, 0.1) 0%, rgba(10, 23, 23, 0.88) 100%);
+}
+
+.sync-action-card.highlight:hover {
+  border-color: #1aec87;
+  box-shadow: 0 8px 24px rgba(20, 216, 130, 0.28);
+}
+
+.sync-action-card.highlight .sac-icon {
+  background: linear-gradient(135deg, #1aec87, #14d882);
+  color: #041812;
+  box-shadow: 0 0 12px rgba(20, 216, 130, 0.36);
+}
+
+/* Setup Wizard Steps & Highlight */
+.step-number {
+  background: linear-gradient(135deg, #1aec87, #10b978);
+  color: #041812;
+  font-weight: 900;
+  box-shadow: 0 0 12px rgba(20, 216, 130, 0.36);
+}
+
+.ig-step.highlight-step {
+  background: linear-gradient(135deg, rgba(20, 216, 130, 0.12), rgba(37, 201, 148, 0.06));
+  border-color: rgba(20, 216, 130, 0.32);
+}
+
+/* Scout Chat User Bubble */
+.scout-chat-bubble.user .scb-avatar,
+.scout-msg-user .scb-avatar {
+  border-color: rgba(20, 216, 130, 0.48);
+}
+
+.scout-chat-bubble.user .scb-content,
+.scout-msg-user .scb-content {
+  background: rgba(20, 216, 130, 0.16);
+  border-color: rgba(20, 216, 130, 0.4);
+}
+
+/* Semantic Danger / Error States (Exact FCM 27 "Desinstalar patch" / "Remover" Crimson-Obsidian) */
+.h2h-stat-pill.red {
+  border-color: rgba(220, 74, 88, 0.38);
+  background: rgba(64, 14, 20, 0.55);
+}
+
+.sync-feedback-banner.error {
+  background: rgba(64, 14, 20, 0.72);
+  border: 1px solid rgba(220, 74, 88, 0.42);
+  color: #f79aa3;
+}
+
+.vault-toast.error {
+  border-left: 4px solid #e05260;
+}
+
+.btn-danger,
+.btn-delete,
+button.danger {
+  background: rgba(64, 14, 20, 0.72);
+  border: 1px solid rgba(220, 74, 88, 0.38);
+  color: #f27480;
+}
+
+.btn-danger:hover,
+.btn-delete:hover,
+button.danger:hover {
+  background: rgba(94, 18, 28, 0.85);
+  border-color: rgba(242, 116, 128, 0.65);
+  color: #ffd5da;
+}
+
+/* Scrollbar Emerald Hover */
+::-webkit-scrollbar-thumb {
+  background: rgba(37, 201, 148, 0.22);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #14d882;
+}
+
 
 .btn-setup-guide {
   background: rgba(245, 158, 11, 0.12);
@@ -11801,5 +12111,895 @@ body {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.4; transform: scale(0.85); }
 }
+
+/* ==============================================================================
+   1. PATCH FCM 26 — MIDNIGHT STADIUM INDIGO, ELECTRIC CYAN, NEON GREEN & MAGENTA
+   (Aplicado automaticamente no app do EA FC 26 via body.theme-fc26)
+   ============================================================================== */
+
+body.theme-fc26 .top-nav {
+  background: rgba(8, 11, 26, 0.94);
+  border-bottom: 1px solid rgba(9, 191, 212, 0.22);
+  box-shadow: 0 6px 26px rgba(0, 0, 0, 0.52), 0 1px 0 rgba(192, 38, 211, 0.16);
+}
+
+body.theme-fc26 .top-nav::-webkit-scrollbar-thumb {
+  background: rgba(9, 191, 212, 0.4);
+}
+
+body.theme-fc26 .sidebar-nav {
+  background: linear-gradient(180deg, rgba(9, 13, 30, 0.96) 0%, rgba(7, 9, 22, 0.98) 100%);
+  border-right: 1px solid rgba(9, 191, 212, 0.16);
+}
+
+body.theme-fc26 .brand-logo-img {
+  border: 1.5px solid rgba(9, 191, 212, 0.55);
+  box-shadow: 0 0 16px rgba(9, 227, 6, 0.24), 0 0 12px rgba(200, 34, 216, 0.28);
+}
+
+body.theme-fc26 .brand-badge {
+  background: linear-gradient(135deg, #09e306 0%, #09bfd4 48%, #c026d3 100%);
+  color: #ffffff;
+  font-weight: 900;
+  text-shadow: 0 1px 3px rgba(7, 9, 22, 0.75);
+  box-shadow: 0 0 16px rgba(9, 191, 212, 0.42), 0 0 10px rgba(192, 38, 211, 0.3);
+}
+
+/* Primary Buttons (FCM 26 Electric Cyan -> Cobalt -> Violet Shield Glow) */
+body.theme-fc26 .btn-primary,
+body.theme-fc26 .btn-cta-launch {
+  background: linear-gradient(135deg, #09bfd4 0%, #0284c7 52%, #7c3aed 100%);
+  color: #ffffff;
+  border: 1px solid rgba(34, 211, 238, 0.45);
+  font-weight: 800;
+  box-shadow: 0 4px 18px rgba(9, 191, 212, 0.36), 0 0 12px rgba(144, 56, 176, 0.22);
+}
+
+body.theme-fc26 .btn-primary svg,
+body.theme-fc26 .btn-cta-launch svg {
+  color: #ffffff;
+  stroke: #ffffff;
+}
+
+body.theme-fc26 .btn-primary:hover,
+body.theme-fc26 .btn-cta-launch:hover {
+  background: linear-gradient(135deg, #22d3ee 0%, #0ea5e9 48%, #a855f7 100%);
+  color: #ffffff;
+  box-shadow: 0 6px 24px rgba(9, 191, 212, 0.5), 0 0 16px rgba(192, 38, 211, 0.35);
+  transform: translateY(-1px);
+}
+
+/* Secondary & Setup Buttons */
+body.theme-fc26 .btn-secondary {
+  background: rgba(14, 20, 42, 0.9);
+  color: #e2ecff;
+  border: 1px solid rgba(9, 191, 212, 0.22);
+}
+
+body.theme-fc26 .btn-secondary:hover {
+  background: rgba(20, 30, 62, 0.95);
+  border-color: rgba(34, 211, 238, 0.55);
+  color: #22d3ee;
+}
+
+body.theme-fc26 .btn-setup-guide {
+  background: rgba(9, 191, 212, 0.13);
+  color: #22d3ee;
+  border: 1px solid rgba(9, 191, 212, 0.42);
+}
+
+body.theme-fc26 .btn-setup-guide:hover {
+  background: rgba(9, 191, 212, 0.24);
+  border-color: #22d3ee;
+  color: #ffffff;
+  box-shadow: 0 0 16px rgba(9, 191, 212, 0.36);
+}
+
+body.theme-fc26 .btn-setup-package {
+  background: linear-gradient(135deg, rgba(107, 33, 168, 0.85), rgba(14, 42, 102, 0.92));
+  color: #f5d0fe;
+  border: 1px solid rgba(200, 34, 216, 0.48);
+  box-shadow: 0 4px 16px rgba(144, 56, 176, 0.3);
+}
+
+body.theme-fc26 .btn-setup-package:hover {
+  background: linear-gradient(135deg, rgba(147, 51, 234, 0.9), rgba(9, 191, 212, 0.45));
+  border-color: #e879f9;
+  color: #ffffff;
+  box-shadow: 0 6px 22px rgba(200, 34, 216, 0.44);
+}
+
+/* Status Pills & Live Neon Green Dot (FCM 26 Stadium Green) */
+body.theme-fc26 .club-status-card {
+  background: rgba(11, 16, 36, 0.9);
+  border: 1px solid rgba(9, 191, 212, 0.22);
+}
+
+body.theme-fc26 .live-pill {
+  background: rgba(9, 227, 6, 0.12);
+  border: 1px solid rgba(3, 230, 61, 0.42);
+  color: #2cf25c;
+}
+
+body.theme-fc26 .live-dot {
+  background-color: #09e306;
+  box-shadow: 0 0 10px #09e306;
+}
+
+/* Language Selector */
+body.theme-fc26 .lang-selector,
+body.theme-fc26 .lang-dropdown-trigger {
+  background: rgba(11, 17, 38, 0.9);
+  border: 1px solid rgba(9, 191, 212, 0.22);
+}
+
+body.theme-fc26 .lang-dropdown-trigger:hover,
+body.theme-fc26 .lang-dropdown-wrapper.open .lang-dropdown-trigger {
+  border-color: rgba(34, 211, 238, 0.6);
+  background: rgba(9, 191, 212, 0.16);
+  color: #22d3ee;
+  box-shadow: 0 0 12px rgba(9, 191, 212, 0.28);
+}
+
+body.theme-fc26 .lang-btn.active,
+body.theme-fc26 .lang-menu-item.active {
+  background: rgba(9, 191, 212, 0.2);
+  border-color: rgba(34, 211, 238, 0.48);
+  color: #22d3ee;
+}
+
+body.theme-fc26 .lang-dropdown-menu {
+  background: rgba(10, 15, 34, 0.97);
+  border: 1px solid rgba(9, 191, 212, 0.25);
+}
+
+/* Sidebar Active Item (Electric Cyan + Violet-Magenta Aurora) */
+body.theme-fc26 .nav-item:hover {
+  background: rgba(9, 191, 212, 0.08);
+  color: #ffffff;
+}
+
+body.theme-fc26 .nav-item.active {
+  background: linear-gradient(90deg, rgba(9, 191, 212, 0.22), rgba(144, 56, 176, 0.09) 74%, transparent);
+  color: #ffffff;
+  border-left: 3px solid #09bfd4;
+}
+
+body.theme-fc26 .nav-item.active svg {
+  color: #22d3ee;
+}
+
+body.theme-fc26 .sidebar-footer-card {
+  background: rgba(11, 16, 36, 0.9);
+  border: 1px solid rgba(9, 191, 212, 0.18);
+}
+
+/* Glass Cards */
+body.theme-fc26 .glass-card {
+  background: rgba(11, 16, 36, 0.85);
+  border: 1px solid rgba(9, 191, 212, 0.17);
+  box-shadow: 0 10px 30px rgba(3, 5, 16, 0.48), inset 0 1px 0 rgba(34, 211, 238, 0.06);
+}
+
+body.theme-fc26 .glass-card:hover {
+  border-color: rgba(34, 211, 238, 0.34);
+}
+
+body.theme-fc26 .ch-title svg,
+body.theme-fc26 .mc-icon svg,
+body.theme-fc26 .hof-cat-title svg {
+  color: #22d3ee;
+}
+
+/* Active Pills & Tabs */
+body.theme-fc26 .season-pill-btn.active,
+body.theme-fc26 .comp-tab-btn.active {
+  background: linear-gradient(135deg, #09bfd4 0%, #2563eb 60%, #9333ea 100%);
+  color: #ffffff;
+  border-color: #22d3ee;
+  font-weight: 800;
+  box-shadow: 0 2px 14px rgba(9, 191, 212, 0.38);
+}
+
+body.theme-fc26 .social-subtabs-pill {
+  background: rgba(11, 16, 36, 0.92);
+  border: 1px solid rgba(9, 191, 212, 0.22);
+}
+
+body.theme-fc26 .social-subtab-btn.active {
+  background: linear-gradient(135deg, rgba(9, 191, 212, 0.26), rgba(144, 56, 176, 0.18));
+  border: 1px solid rgba(34, 211, 238, 0.55);
+  color: #22d3ee;
+  box-shadow: 0 0 12px rgba(9, 191, 212, 0.28);
+}
+
+body.theme-fc26 .chat-prompt-pill:hover {
+  background: rgba(9, 191, 212, 0.18);
+  border-color: rgba(34, 211, 238, 0.5);
+  color: #22d3ee;
+}
+
+/* Inputs & Selects */
+body.theme-fc26 .vault-input,
+body.theme-fc26 .vault-select,
+body.theme-fc26 input[type="text"],
+body.theme-fc26 input[type="number"],
+body.theme-fc26 input[type="password"],
+body.theme-fc26 select,
+body.theme-fc26 textarea {
+  background-color: #0e1428;
+  border-color: rgba(9, 191, 212, 0.2);
+}
+
+body.theme-fc26 .vault-select:focus,
+body.theme-fc26 .vault-input:focus,
+body.theme-fc26 .standings-edit-input:focus {
+  border-color: #09bfd4;
+  box-shadow: 0 0 0 2px rgba(9, 191, 212, 0.28);
+}
+
+/* Standings User Row & FCM 26 Tri-Color Shield Accent Bar */
+body.theme-fc26 .standings-table tbody tr.user-team-row {
+  background: rgba(9, 191, 212, 0.15) !important;
+  border-left: 3px solid #09bfd4;
+}
+
+body.theme-fc26 .live-standings-card::before {
+  background: linear-gradient(90deg, #09e306 0%, #09bfd4 50%, #c026d3 100%);
+}
+
+body.theme-fc26 .mhc-icon {
+  background: rgba(9, 191, 212, 0.16);
+  color: #22d3ee;
+}
+
+body.theme-fc26 .sync-action-card.highlight {
+  border-color: rgba(9, 191, 212, 0.45);
+  background: linear-gradient(135deg, rgba(9, 191, 212, 0.12) 0%, rgba(144, 56, 176, 0.1) 100%);
+}
+
+body.theme-fc26 .sync-action-card.highlight:hover {
+  border-color: #22d3ee;
+  box-shadow: 0 8px 24px rgba(9, 191, 212, 0.32);
+}
+
+body.theme-fc26 .sync-action-card.highlight .sac-icon {
+  background: linear-gradient(135deg, #09e306, #09bfd4);
+  color: #070916;
+  box-shadow: 0 0 12px rgba(9, 191, 212, 0.4);
+}
+
+body.theme-fc26 .step-number {
+  background: linear-gradient(135deg, #09bfd4, #7c3aed);
+  color: #ffffff;
+  font-weight: 900;
+  box-shadow: 0 0 12px rgba(9, 191, 212, 0.38);
+}
+
+body.theme-fc26 .ig-step.highlight-step {
+  background: linear-gradient(135deg, rgba(9, 191, 212, 0.12), rgba(144, 56, 176, 0.1));
+  border-color: rgba(9, 191, 212, 0.36);
+}
+
+body.theme-fc26 .scout-chat-bubble.user .scb-avatar,
+body.theme-fc26 .scout-msg-user .scb-avatar {
+  border-color: rgba(9, 191, 212, 0.52);
+}
+
+body.theme-fc26 .scout-chat-bubble.user .scb-content,
+body.theme-fc26 .scout-msg-user .scb-content {
+  background: rgba(9, 191, 212, 0.16);
+  border-color: rgba(9, 191, 212, 0.42);
+}
+
+body.theme-fc26 .h2h-stat-pill.red {
+  border-color: rgba(248, 113, 113, 0.38);
+  background: rgba(127, 29, 29, 0.35);
+}
+
+body.theme-fc26 .sync-feedback-banner.error {
+  background: rgba(127, 29, 29, 0.45);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+}
+
+body.theme-fc26 .vault-toast.error {
+  border-left: 4px solid #ef4444;
+}
+
+body.theme-fc26 ::-webkit-scrollbar-thumb {
+  background: rgba(9, 191, 212, 0.28);
+}
+
+body.theme-fc26 ::-webkit-scrollbar-thumb:hover {
+  background: #09bfd4;
+}
+
+/* ==============================================================================
+   2. PATCH FCM 27 MOD LAUNCHER — OBSIDIAN & NEON EMERALD MASTER PALETTE
+   (Aplicado automaticamente no app do EA FC 27 via body.theme-fc27)
+   ============================================================================== */
+
+/* Top Bar & Sidebar Glass */
+body.theme-fc27 .top-nav {
+  background: rgba(6, 17, 16, 0.94);
+  border-bottom: 1px solid rgba(37, 201, 148, 0.16);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}
+
+body.theme-fc27 .top-nav::-webkit-scrollbar-thumb {
+  background: rgba(20, 216, 130, 0.35);
+}
+
+body.theme-fc27 .sidebar-nav {
+  background: linear-gradient(180deg, rgba(7, 18, 17, 0.96) 0%, rgba(5, 13, 13, 0.98) 100%);
+  border-right: 1px solid rgba(37, 201, 148, 0.14);
+}
+
+/* Brand Logo & Badge */
+body.theme-fc27 .brand-logo-img {
+  border: 1.5px solid rgba(20, 216, 130, 0.48);
+  box-shadow: 0 0 14px rgba(20, 216, 130, 0.28);
+}
+
+body.theme-fc27 .brand-badge {
+  background: linear-gradient(135deg, #1aec87, #14d882 55%, #10b978);
+  color: #041812;
+  font-weight: 900;
+  box-shadow: 0 0 14px rgba(20, 216, 130, 0.38);
+}
+
+/* Primary Buttons (Signature FCM 27 "JOGAR" / "Live Editor" Mint-Emerald CTA) */
+body.theme-fc27 .btn-primary,
+body.theme-fc27 .btn-cta-launch {
+  background: linear-gradient(135deg, #1aec87 0%, #14d882 55%, #1bc88c 100%);
+  color: #041812;
+  border: 1px solid rgba(110, 255, 188, 0.35);
+  font-weight: 800;
+  box-shadow: 0 4px 18px rgba(20, 216, 130, 0.34);
+}
+
+body.theme-fc27 .btn-primary svg,
+body.theme-fc27 .btn-cta-launch svg {
+  color: #041812;
+  stroke: #041812;
+}
+
+body.theme-fc27 .btn-primary:hover,
+body.theme-fc27 .btn-cta-launch:hover {
+  background: linear-gradient(135deg, #2ef596 0%, #1de58c 60%, #25d497 100%);
+  color: #03140f;
+  box-shadow: 0 6px 24px rgba(26, 236, 135, 0.48);
+  transform: translateY(-1px);
+}
+
+/* Secondary & Action Buttons (Matching FCM 27 dark slate-obsidian action tiles) */
+body.theme-fc27 .btn-secondary {
+  background: rgba(13, 22, 24, 0.9);
+  color: #dbe8e4;
+  border: 1px solid rgba(37, 201, 148, 0.18);
+}
+
+body.theme-fc27 .btn-secondary:hover {
+  background: rgba(18, 34, 33, 0.95);
+  border-color: rgba(26, 236, 135, 0.42);
+  color: #1aec87;
+}
+
+body.theme-fc27 .btn-setup-guide {
+  background: rgba(20, 216, 130, 0.12);
+  color: #1aec87;
+  border: 1px solid rgba(20, 216, 130, 0.36);
+}
+
+body.theme-fc27 .btn-setup-guide:hover {
+  background: rgba(20, 216, 130, 0.22);
+  border-color: #1aec87;
+  color: #c8ffe4;
+  box-shadow: 0 0 16px rgba(20, 216, 130, 0.32);
+}
+
+body.theme-fc27 .btn-setup-package {
+  background: linear-gradient(135deg, rgba(16, 42, 37, 0.95), rgba(11, 28, 26, 0.95));
+  color: #d8f8e9;
+  border: 1px solid rgba(37, 201, 148, 0.42);
+  box-shadow: 0 4px 14px rgba(10, 158, 98, 0.22);
+}
+
+body.theme-fc27 .btn-setup-package:hover {
+  background: linear-gradient(135deg, rgba(20, 216, 130, 0.24), rgba(16, 126, 101, 0.32));
+  border-color: #1aec87;
+  color: #ffffff;
+  box-shadow: 0 6px 20px rgba(20, 216, 130, 0.32);
+}
+
+/* Live Status Pill & Club Status Pill */
+body.theme-fc27 .club-status-card {
+  background: rgba(10, 23, 22, 0.88);
+  border: 1px solid rgba(37, 201, 148, 0.18);
+}
+
+body.theme-fc27 .live-pill {
+  background: rgba(20, 216, 130, 0.12);
+  border: 1px solid rgba(26, 236, 135, 0.36);
+  color: #1aec87;
+}
+
+body.theme-fc27 .live-dot {
+  background-color: #1aec87;
+  box-shadow: 0 0 10px #1aec87;
+}
+
+/* Language Selector */
+body.theme-fc27 .lang-selector,
+body.theme-fc27 .lang-dropdown-trigger {
+  background: rgba(11, 21, 22, 0.88);
+  border: 1px solid rgba(37, 201, 148, 0.18);
+}
+
+body.theme-fc27 .lang-dropdown-trigger:hover,
+body.theme-fc27 .lang-dropdown-wrapper.open .lang-dropdown-trigger {
+  border-color: rgba(26, 236, 135, 0.55);
+  background: rgba(20, 216, 130, 0.14);
+  color: #1aec87;
+  box-shadow: 0 0 12px rgba(20, 216, 130, 0.24);
+}
+
+body.theme-fc27 .lang-btn.active,
+body.theme-fc27 .lang-menu-item.active {
+  background: rgba(20, 216, 130, 0.18);
+  border-color: rgba(26, 236, 135, 0.42);
+  color: #1aec87;
+}
+
+body.theme-fc27 .lang-dropdown-menu {
+  background: rgba(9, 20, 20, 0.97);
+  border: 1px solid rgba(37, 201, 148, 0.22);
+}
+
+/* Sidebar Navigation Active State */
+body.theme-fc27 .nav-item:hover {
+  background: rgba(20, 216, 130, 0.07);
+  color: #eef5f2;
+}
+
+body.theme-fc27 .nav-item.active {
+  background: linear-gradient(90deg, rgba(20, 216, 130, 0.2), rgba(20, 216, 130, 0.03) 78%, transparent);
+  color: #ffffff;
+  border-left: 3px solid #14d882;
+}
+
+body.theme-fc27 .nav-item.active svg {
+  color: #1aec87;
+}
+
+body.theme-fc27 .sidebar-footer-card {
+  background: rgba(10, 22, 22, 0.88);
+  border: 1px solid rgba(37, 201, 148, 0.16);
+}
+
+/* Glass Cards & Deep Panels (Matching FCM 27 Launcher Cards & Log Console) */
+body.theme-fc27 .glass-card {
+  background: rgba(10, 23, 23, 0.85);
+  border: 1px solid rgba(37, 201, 148, 0.15);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(120, 255, 200, 0.04);
+}
+
+body.theme-fc27 .glass-card:hover {
+  border-color: rgba(26, 236, 135, 0.28);
+}
+
+body.theme-fc27 .ch-title svg,
+body.theme-fc27 .mc-icon svg,
+body.theme-fc27 .hof-cat-title svg {
+  color: #1aec87;
+}
+
+/* Active Pills, Season Selectors, Competition Tabs, Social Sub-tabs */
+body.theme-fc27 .season-pill-btn.active,
+body.theme-fc27 .comp-tab-btn.active {
+  background: linear-gradient(135deg, #1aec87, #14d882);
+  color: #041812;
+  border-color: #1aec87;
+  font-weight: 800;
+  box-shadow: 0 2px 12px rgba(20, 216, 130, 0.34);
+}
+
+body.theme-fc27 .social-subtabs-pill {
+  background: rgba(11, 21, 22, 0.9);
+  border: 1px solid rgba(37, 201, 148, 0.18);
+}
+
+body.theme-fc27 .social-subtab-btn.active {
+  background: linear-gradient(135deg, rgba(20, 216, 130, 0.26), rgba(37, 201, 148, 0.12));
+  border: 1px solid rgba(26, 236, 135, 0.52);
+  color: #1aec87;
+  box-shadow: 0 0 12px rgba(20, 216, 130, 0.25);
+}
+
+body.theme-fc27 .chat-prompt-pill:hover {
+  background: rgba(20, 216, 130, 0.16);
+  border-color: rgba(26, 236, 135, 0.45);
+  color: #1aec87;
+}
+
+/* Inputs & Selects */
+body.theme-fc27 .vault-input,
+body.theme-fc27 .vault-select,
+body.theme-fc27 input[type="text"],
+body.theme-fc27 input[type="number"],
+body.theme-fc27 input[type="password"],
+body.theme-fc27 select,
+body.theme-fc27 textarea {
+  background-color: #11191d;
+  border-color: rgba(37, 201, 148, 0.18);
+}
+
+body.theme-fc27 .vault-select:focus,
+body.theme-fc27 .vault-input:focus,
+body.theme-fc27 .standings-edit-input:focus {
+  border-color: #14d882;
+  box-shadow: 0 0 0 2px rgba(20, 216, 130, 0.24);
+}
+
+/* Standings User Club Row & Highlight Cards */
+body.theme-fc27 .standings-table tbody tr.user-team-row {
+  background: rgba(20, 216, 130, 0.14) !important;
+  border-left: 3px solid #14d882;
+}
+
+body.theme-fc27 .live-standings-card::before {
+  background: linear-gradient(90deg, #14d882 0%, #25c994 50%, #f59e0b 100%);
+}
+
+body.theme-fc27 .mhc-icon {
+  background: rgba(20, 216, 130, 0.15);
+  color: #1aec87;
+}
+
+body.theme-fc27 .sync-action-card.highlight {
+  border-color: rgba(20, 216, 130, 0.42);
+  background: linear-gradient(135deg, rgba(20, 216, 130, 0.1) 0%, rgba(10, 23, 23, 0.88) 100%);
+}
+
+body.theme-fc27 .sync-action-card.highlight:hover {
+  border-color: #1aec87;
+  box-shadow: 0 8px 24px rgba(20, 216, 130, 0.28);
+}
+
+body.theme-fc27 .sync-action-card.highlight .sac-icon {
+  background: linear-gradient(135deg, #1aec87, #14d882);
+  color: #041812;
+  box-shadow: 0 0 12px rgba(20, 216, 130, 0.36);
+}
+
+/* Setup Wizard Steps & Highlight */
+body.theme-fc27 .step-number {
+  background: linear-gradient(135deg, #1aec87, #10b978);
+  color: #041812;
+  font-weight: 900;
+  box-shadow: 0 0 12px rgba(20, 216, 130, 0.36);
+}
+
+body.theme-fc27 .ig-step.highlight-step {
+  background: linear-gradient(135deg, rgba(20, 216, 130, 0.12), rgba(37, 201, 148, 0.06));
+  border-color: rgba(20, 216, 130, 0.32);
+}
+
+/* Scout Chat User Bubble */
+body.theme-fc27 .scout-chat-bubble.user .scb-avatar,
+body.theme-fc27 .scout-msg-user .scb-avatar {
+  border-color: rgba(20, 216, 130, 0.48);
+}
+
+body.theme-fc27 .scout-chat-bubble.user .scb-content,
+body.theme-fc27 .scout-msg-user .scb-content {
+  background: rgba(20, 216, 130, 0.16);
+  border-color: rgba(20, 216, 130, 0.4);
+}
+
+/* Semantic Danger / Error States (Exact FCM 27 "Desinstalar patch" / "Remover" Crimson-Obsidian) */
+body.theme-fc27 .h2h-stat-pill.red {
+  border-color: rgba(220, 74, 88, 0.38);
+  background: rgba(64, 14, 20, 0.55);
+}
+
+body.theme-fc27 .sync-feedback-banner.error {
+  background: rgba(64, 14, 20, 0.72);
+  border: 1px solid rgba(220, 74, 88, 0.42);
+  color: #f79aa3;
+}
+
+body.theme-fc27 .vault-toast.error {
+  border-left: 4px solid #e05260;
+}
+
+body.theme-fc27 .btn-danger,
+body.theme-fc27 .btn-delete,
+body.theme-fc27 button.danger {
+  background: rgba(64, 14, 20, 0.72);
+  border: 1px solid rgba(220, 74, 88, 0.38);
+  color: #f27480;
+}
+
+body.theme-fc27 .btn-danger:hover,
+body.theme-fc27 .btn-delete:hover,
+body.theme-fc27 button.danger:hover {
+  background: rgba(94, 18, 28, 0.85);
+  border-color: rgba(242, 116, 128, 0.65);
+  color: #ffd5da;
+}
+
+/* Scrollbar Emerald Hover */
+body.theme-fc27 ::-webkit-scrollbar-thumb {
+  background: rgba(37, 201, 148, 0.22);
+}
+
+body.theme-fc27 ::-webkit-scrollbar-thumb:hover {
+  background: #14d882;
+}
+
+/* ==============================================================================
+   3. HUB UNIFICADO — SELETOR RÁPIDO NO TOPO & MODAL FC 26 / FC 27
+   ============================================================================== */
+.edition-switcher-pill {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(5, 10, 20, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  padding: 2px;
+  gap: 2px;
+  margin-left: 6px;
+}
+
+.ed-switch-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-heading);
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.ed-switch-btn:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.ed-switch-btn[data-edition="fc26"].active {
+  background: linear-gradient(135deg, #09bfd4, #7c3aed);
+  color: #ffffff;
+  box-shadow: 0 0 10px rgba(9, 191, 212, 0.4);
+}
+
+.ed-switch-btn[data-edition="fc27"].active {
+  background: linear-gradient(135deg, #1aec87, #14d882);
+  color: #041812;
+  box-shadow: 0 0 10px rgba(20, 216, 130, 0.45);
+}
+
+.edition-hub-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 25000;
+  background: rgba(3, 6, 14, 0.86);
+  backdrop-filter: blur(14px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  animation: fadeIn 0.25s ease;
+}
+
+.edition-hub-box {
+  position: relative;
+  width: 100%;
+  max-width: 780px;
+  background: linear-gradient(160deg, rgba(10, 15, 28, 0.97), rgba(6, 14, 18, 0.98));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 20px;
+  padding: 2rem;
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.72);
+}
+
+.edition-hub-close {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #cbd5e1;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  font-size: 1.35rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.edition-hub-close:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+
+.edition-hub-header {
+  text-align: center;
+  margin-bottom: 1.5rem;
+}
+
+.edition-hub-kicker {
+  display: inline-block;
+  font-family: var(--font-heading);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  color: #94a3b8;
+  margin-bottom: 0.4rem;
+}
+
+.edition-hub-header h2 {
+  font-family: var(--font-heading);
+  font-size: 1.7rem;
+  font-weight: 900;
+  color: #ffffff;
+  margin-bottom: 0.35rem;
+}
+
+.edition-hub-header p {
+  font-size: 0.88rem;
+  color: #94a3b8;
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+.edition-hub-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 1.25rem;
+}
+
+.edition-card {
+  border-radius: 16px;
+  padding: 1.45rem;
+  cursor: pointer;
+  transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.edition-card:hover {
+  transform: translateY(-4px);
+}
+
+.edition-card.card-fc26 {
+  background:
+    radial-gradient(ellipse at 12% 10%, rgba(9, 227, 6, 0.18), transparent 55%),
+    radial-gradient(ellipse at 92% 85%, rgba(192, 38, 211, 0.22), transparent 55%),
+    linear-gradient(155deg, rgba(11, 18, 44, 0.96), rgba(7, 10, 26, 0.98));
+  border: 1.5px solid rgba(9, 191, 212, 0.4);
+  box-shadow: 0 12px 30px rgba(9, 191, 212, 0.14);
+}
+
+.edition-card.card-fc26:hover,
+.edition-card.card-fc26.is-current {
+  border-color: #22d3ee;
+  box-shadow: 0 16px 38px rgba(9, 191, 212, 0.28), 0 0 18px rgba(192, 38, 211, 0.18);
+}
+
+.edition-card.card-fc27 {
+  background:
+    radial-gradient(ellipse at 14% 12%, rgba(26, 236, 135, 0.2), transparent 55%),
+    radial-gradient(ellipse at 90% 88%, rgba(16, 126, 101, 0.22), transparent 55%),
+    linear-gradient(155deg, rgba(8, 24, 22, 0.96), rgba(4, 14, 13, 0.98));
+  border: 1.5px solid rgba(20, 216, 130, 0.4);
+  box-shadow: 0 12px 30px rgba(20, 216, 130, 0.14);
+}
+
+.edition-card.card-fc27:hover,
+.edition-card.card-fc27.is-current {
+  border-color: #1aec87;
+  box-shadow: 0 16px 38px rgba(20, 216, 130, 0.3);
+}
+
+.ec-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ec-badge {
+  font-family: var(--font-heading);
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 1px;
+  padding: 4px 10px;
+  border-radius: 6px;
+}
+
+.ec-badge.fc26 {
+  background: linear-gradient(135deg, #09e306, #09bfd4 50%, #c026d3);
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+}
+
+.ec-badge.fc27 {
+  background: linear-gradient(135deg, #1aec87, #14d882);
+  color: #041812;
+}
+
+.ec-active-pill {
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  letter-spacing: 0.8px;
+}
+
+.ec-title {
+  font-family: var(--font-heading);
+  font-size: 1.35rem;
+  font-weight: 900;
+  color: #ffffff;
+  margin: 0;
+}
+
+.ec-save-info {
+  font-size: 0.88rem;
+  color: #e2e8f0;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  padding: 0.65rem 0.85rem;
+}
+
+.ec-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.75rem;
+  color: #94a3b8;
+}
+
+.ec-enter-btn {
+  margin-top: auto;
+  width: 100%;
+  border: none;
+  border-radius: 10px;
+  padding: 0.72rem 1rem;
+  font-family: var(--font-heading);
+  font-size: 0.9rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: filter 0.2s ease, transform 0.18s ease;
+}
+
+.ec-enter-btn.fc26 {
+  background: linear-gradient(135deg, #09bfd4, #0284c7 55%, #7c3aed);
+  color: #ffffff;
+  box-shadow: 0 4px 16px rgba(9, 191, 212, 0.34);
+}
+
+.ec-enter-btn.fc27 {
+  background: linear-gradient(135deg, #1aec87, #14d882);
+  color: #041812;
+  box-shadow: 0 4px 16px rgba(20, 216, 130, 0.34);
+}
+
+.ec-enter-btn:hover {
+  filter: brightness(1.08);
+}
+
+
 
 

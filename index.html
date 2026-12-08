@@ -22,7 +22,7 @@
   <link rel="shortcut icon" type="image/x-icon" href="/siga_logo.ico">
 
   <!-- Main CSS -->
-  <link rel="stylesheet" href="style.css?v=6.5">
+  <link rel="stylesheet" href="style.css?v=7.4">
 
   <!-- html2canvas CDN (Exportação de cards e capas de jornais em imagem PNG) -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" crossorigin="anonymous"
@@ -40,10 +40,14 @@
   <!-- Top Navigation & Club Bar -->
   <header class="top-nav">
     <div class="nav-brand">
-      <div class="brand-badge">EA FC</div>
+      <div class="brand-badge" onclick="openEditionHubModal()" style="cursor: pointer;" title="Clique para abrir o Seletor EA FC 26 / EA FC 27">EA FC</div>
       <div class="brand-title">
         <span class="brand-main" data-i18n="nav.brandMain">IMERSÃO MODO CARREIRA</span>
         <span class="brand-sub" data-i18n="nav.brandSub">EA SPORTS FC • STATS & IMMERSION ENGINE</span>
+      </div>
+      <div class="edition-switcher-pill" id="editionSwitcherPill" title="Alternar entre EA FC 26 (FCM 26) e EA FC 27 (FCM 27) — bancos 100% isolados">
+        <button type="button" class="ed-switch-btn" data-edition="fc26" onclick="switchGameEdition('fc26')">FC 26</button>
+        <button type="button" class="ed-switch-btn" data-edition="fc27" onclick="switchGameEdition('fc27')">FC 27</button>
       </div>
     </div>
 
@@ -1249,11 +1253,13 @@
           <div>
             <h2><i data-lucide="line-chart" style="color: var(--accent-gold); vertical-align: middle;"></i> Prognósticos
               & Chances Matemáticas</h2>
-            <p>Projeção de pontuação final, chances de título, vagas continentais e rebaixamento com linhas de corte
-              móveis e fator casa/fora.</p>
+            <p id="progPaneSubtitle">Projeção matemática adaptada ao regulamento oficial da competição ativa com simulação Monte Carlo e fator casa/fora.</p>
           </div>
 
           <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
+            <select id="progCompSelect" class="vault-select" style="display: none; padding: 6px 12px; font-size: 0.82rem; min-width: 190px;"
+              onchange="loadPrognosticosDashboard(this.value)" title="Selecionar competição com tabela">
+            </select>
             <span class="badge-tag live-badge" id="progModelBadge"
               style="background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3); padding: 4px 10px; border-radius: 6px; font-size: 0.8rem; font-weight: 600;">
               <i data-lucide="cpu" style="width: 14px; height: 14px; vertical-align: middle;"></i> Modelo Estatístico
@@ -1311,13 +1317,13 @@
           <!-- 4 Cards de Probabilidade do Time -->
           <div class="prog-targets-grid"
             style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem;">
-            <!-- 1. Título -->
+            <!-- 1. Slot 1 (Título) -->
             <div class="prog-target-box box-gold"
               style="background: rgba(234, 179, 8, 0.06); border: 1px solid rgba(234, 179, 8, 0.25); border-radius: 10px; padding: 1rem;">
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
                 <span
                   style="font-size: 0.8rem; font-weight: 700; color: #fbbf24; display: flex; align-items: center; gap: 6px;">
-                  <i data-lucide="trophy" style="width: 16px; height: 16px;"></i> Chance de Título
+                  <i data-lucide="trophy" style="width: 16px; height: 16px;"></i> <span id="progSlot1Title">Chance de Título</span>
                 </span>
                 <strong id="progUserPctTitle" style="font-size: 1.35rem; font-weight: 800; color: #fbbf24;">--%</strong>
               </div>
@@ -1330,13 +1336,13 @@
               <span id="progUserMagicTitle" style="font-size: 0.75rem; color: #cbd5e1;">Meta: faltam -- pts</span>
             </div>
 
-            <!-- 2. Libertadores (G-4) -->
+            <!-- 2. Slot 2 (Acesso / Libertadores / Champions / Oitavas) -->
             <div class="prog-target-box box-cyan"
               style="background: rgba(6, 182, 212, 0.06); border: 1px solid rgba(6, 182, 212, 0.25); border-radius: 10px; padding: 1rem;">
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
                 <span
                   style="font-size: 0.8rem; font-weight: 700; color: #38bdf8; display: flex; align-items: center; gap: 6px;">
-                  <i data-lucide="shield-check" style="width: 16px; height: 16px;"></i> Libertadores (G-4)
+                  <i data-lucide="shield-check" style="width: 16px; height: 16px;"></i> <span id="progSlot2Title">Acesso / Classificação</span>
                 </span>
                 <strong id="progUserPctLib" style="font-size: 1.35rem; font-weight: 800; color: #38bdf8;">--%</strong>
               </div>
@@ -1349,13 +1355,13 @@
               <span id="progUserMagicLib" style="font-size: 0.75rem; color: #cbd5e1;">Meta: faltam -- pts</span>
             </div>
 
-            <!-- 3. Sul-Americana (G-12) -->
+            <!-- 3. Slot 3 (Quadrangular G-8 / Playoffs / Sul-Americana / Mata-Mata) -->
             <div class="prog-target-box box-yellow"
               style="background: rgba(16, 185, 129, 0.06); border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 10px; padding: 1rem;">
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
                 <span
                   style="font-size: 0.8rem; font-weight: 700; color: #34d399; display: flex; align-items: center; gap: 6px;">
-                  <i data-lucide="compass" style="width: 16px; height: 16px;"></i> Sul-Americana
+                  <i data-lucide="compass" style="width: 16px; height: 16px;"></i> <span id="progSlot3Title">Zona de Classificação</span>
                 </span>
                 <strong id="progUserPctSula" style="font-size: 1.35rem; font-weight: 800; color: #34d399;">--%</strong>
               </div>
@@ -1365,16 +1371,16 @@
                   style="height: 100%; width: 0%; background: linear-gradient(90deg, #059669, #34d399); border-radius: 3px; transition: width 0.6s ease;">
                 </div>
               </div>
-              <span id="progUserMagicSula" style="font-size: 0.75rem; color: #cbd5e1;">Zona continental</span>
+              <span id="progUserMagicSula" style="font-size: 0.75rem; color: #cbd5e1;">Regulamento da competição</span>
             </div>
 
-            <!-- 4. Risco de Rebaixamento (Z-4) -->
+            <!-- 4. Slot 4 (Risco de Rebaixamento / Z-2 / Z-4 / Eliminação) -->
             <div class="prog-target-box box-red"
               style="background: rgba(239, 68, 68, 0.06); border: 1px solid rgba(239, 68, 68, 0.25); border-radius: 10px; padding: 1rem;">
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
                 <span
                   style="font-size: 0.8rem; font-weight: 700; color: #f87171; display: flex; align-items: center; gap: 6px;">
-                  <i data-lucide="alert-triangle" style="width: 16px; height: 16px;"></i> Risco de Z-4
+                  <i data-lucide="alert-triangle" style="width: 16px; height: 16px;"></i> <span id="progSlot4Title">Risco de Rebaixamento</span>
                 </span>
                 <strong id="progUserPctZ4" style="font-size: 1.35rem; font-weight: 800; color: #f87171;">--%</strong>
               </div>
@@ -1394,8 +1400,7 @@
           <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem;">
             <div>
               <span
-                style="font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-dim); display: block;">Régua
-                Matemática Dinâmica</span>
+                style="font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-dim); display: block;">Regulamento & Régua Matemática Dinâmica</span>
               <strong style="color: #fff; font-size: 0.95rem;" id="progCutOffDesc">Linhas de corte móveis ponderadas
                 pelo desenvolvimento da competição</strong>
             </div>
@@ -1403,22 +1408,22 @@
             <div class="prog-cutoffs-strip" style="display: flex; gap: 14px; flex-wrap: wrap;">
               <div
                 style="background: rgba(234, 179, 8, 0.12); border: 1px solid rgba(234, 179, 8, 0.3); border-radius: 6px; padding: 4px 12px; font-size: 0.8rem;">
-                <span style="color: #94a3b8;">Título:</span> <strong id="progCutTitle" style="color: #fbbf24;">--
+                <span id="progCutLbl1" style="color: #94a3b8;">Título:</span> <strong id="progCutTitle" style="color: #fbbf24;">--
                   pts</strong>
               </div>
               <div
                 style="background: rgba(6, 182, 212, 0.12); border: 1px solid rgba(6, 182, 212, 0.3); border-radius: 6px; padding: 4px 12px; font-size: 0.8rem;">
-                <span style="color: #94a3b8;">G-4 Liberta:</span> <strong id="progCutLib" style="color: #38bdf8;">--
+                <span id="progCutLbl2" style="color: #94a3b8;">Acesso / Topo:</span> <strong id="progCutLib" style="color: #38bdf8;">--
                   pts</strong>
               </div>
               <div
                 style="background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 6px; padding: 4px 12px; font-size: 0.8rem;">
-                <span style="color: #94a3b8;">Sul-Americana:</span> <strong id="progCutSula" style="color: #34d399;">--
+                <span id="progCutLbl3" style="color: #94a3b8;">Classificação:</span> <strong id="progCutSula" style="color: #34d399;">--
                   pts</strong>
               </div>
               <div
                 style="background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 6px; padding: 4px 12px; font-size: 0.8rem;">
-                <span style="color: #94a3b8;">Salvação Z-4:</span> <strong id="progCutZ4" style="color: #f87171;">--
+                <span id="progCutLbl4" style="color: #94a3b8;">Salvação:</span> <strong id="progCutZ4" style="color: #f87171;">--
                   pts</strong>
               </div>
             </div>
@@ -1429,22 +1434,22 @@
         <div
           style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; flex-wrap: wrap; gap: 0.75rem;">
           <div class="filter-group" id="progFilterGroup" style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
-            <button class="filter-btn active" data-filter="all" onclick="filterProjectionsTable('all')">
-              <i data-lucide="layers"></i> Todos os 20 Clubes
+            <button class="filter-btn active" id="progFilterBtnAll" data-filter="all" onclick="filterProjectionsTable('all')">
+              <i data-lucide="layers"></i> <span id="progFilterLblAll">Todos os Clubes</span>
             </button>
-            <button class="filter-btn" data-filter="title" onclick="filterProjectionsTable('title')">
-              <i data-lucide="trophy"></i> Briga pelo Título
+            <button class="filter-btn" id="progFilterBtnTitle" data-filter="title" onclick="filterProjectionsTable('title')">
+              <i data-lucide="trophy"></i> <span id="progFilterLblTitle">Briga pelo Título</span>
             </button>
-            <button class="filter-btn" data-filter="liberta" onclick="filterProjectionsTable('liberta')">
-              <i data-lucide="shield-check"></i> Disputa Libertadores
+            <button class="filter-btn" id="progFilterBtnSlot2" data-filter="liberta" onclick="filterProjectionsTable('liberta')">
+              <i data-lucide="shield-check"></i> <span id="progFilterLblSlot2">Disputa Classificação</span>
             </button>
-            <button class="filter-btn" data-filter="z4" onclick="filterProjectionsTable('z4')">
-              <i data-lucide="alert-triangle"></i> Luta Contra o Z-4
+            <button class="filter-btn" id="progFilterBtnSlot4" data-filter="z4" onclick="filterProjectionsTable('z4')">
+              <i data-lucide="alert-triangle"></i> <span id="progFilterLblSlot4">Luta contra Queda</span>
             </button>
           </div>
 
           <div style="color: var(--text-dim); font-size: 0.8rem;" id="progTotalCountDisplay">
-            Exibindo 20 clubes
+            Exibindo clubes
           </div>
         </div>
 
@@ -1461,11 +1466,11 @@
                 </th>
                 <th class="text-center" title="Pontuação final projetada considerando jogos restantes casa/fora"
                   style="width: 75px;">Projetado</th>
-                <th class="text-center" style="width: 130px;">Título %</th>
-                <th class="text-center" style="width: 130px;">Libertadores %</th>
-                <th class="text-center" style="width: 130px;">Sul-Americana %</th>
-                <th class="text-center" style="width: 130px;">Z-4 %</th>
-                <th class="text-center" style="width: 150px;">Diagnóstico</th>
+                <th class="text-center" id="progThSlot1" style="width: 130px;">Título %</th>
+                <th class="text-center" id="progThSlot2" style="width: 130px;">Acesso / Topo %</th>
+                <th class="text-center" id="progThSlot3" style="width: 130px;">Classificação %</th>
+                <th class="text-center" id="progThSlot4" style="width: 130px;">Queda %</th>
+                <th class="text-center" style="width: 170px;">Diagnóstico</th>
               </tr>
             </thead>
             <tbody id="progTableBody">
@@ -5277,11 +5282,52 @@
   <div class="vault-toast-container" id="toastContainer"></div>
 
   <!-- Social Media & Press Studio Module -->
-  <script src="social_media.js?v=3.3"></script>
+  <script src="social_media.js?v=3.4"></script>
   <!-- Categorias de Base & Transição Module -->
   <script src="youth_academy.js?v=2.1"></script>
   <!-- Main JavaScript Application -->
-  <script src="app.js?v=8.0"></script>
+  <script src="app.js?v=8.4"></script>
+
+  <!-- HUB UNIFICADO: SELETOR DE EDIÇÃO EA FC 26 (FCM 26) vs EA FC 27 (FCM 27) -->
+  <div id="editionHubModal" class="edition-hub-overlay" style="display: none;">
+    <div class="edition-hub-box">
+      <button type="button" class="edition-hub-close" onclick="closeEditionHubModal()" title="Fechar e continuar na edição atual">&times;</button>
+      <div class="edition-hub-header">
+        <span class="edition-hub-kicker">IMERSÃO MODO CARREIRA • HUB UNIFICADO</span>
+        <h2>Escolha o seu Jogo &amp; Patch</h2>
+        <p>Cada edição possui banco de dados, pasta do Live Editor, uploads e paleta visual <strong>100% isolados</strong> — zero risco de misturar saves.</p>
+      </div>
+      <div class="edition-hub-grid">
+        <div class="edition-card card-fc26" id="hubCardFc26" onclick="selectEditionFromHub('fc26')">
+          <div class="ec-top-row">
+            <span class="ec-badge fc26">PATCH FCM 26</span>
+            <span class="ec-active-pill" id="hubActivePillFc26" style="display: none;">ATIVO</span>
+          </div>
+          <h3 class="ec-title">EA SPORTS FC 26</h3>
+          <div class="ec-save-info" id="hubSaveInfoFc26">Carregando save FC 26...</div>
+          <div class="ec-meta">
+            <span>📁 Desktop\Imersao_Modo_Carreira</span>
+            <span>🗄️ Cofre isolado: data/fc26</span>
+          </div>
+          <button type="button" class="ec-enter-btn fc26">Entrar no EA FC 26 &rarr;</button>
+        </div>
+
+        <div class="edition-card card-fc27" id="hubCardFc27" onclick="selectEditionFromHub('fc27')">
+          <div class="ec-top-row">
+            <span class="ec-badge fc27">PATCH FCM 27</span>
+            <span class="ec-active-pill" id="hubActivePillFc27" style="display: none;">ATIVO</span>
+          </div>
+          <h3 class="ec-title">EA SPORTS FC 27</h3>
+          <div class="ec-save-info" id="hubSaveInfoFc27">Carregando save FC 27...</div>
+          <div class="ec-meta">
+            <span>📁 Desktop\Imersao_Modo_Carreira_FC27</span>
+            <span>🗄️ Cofre isolado: data/fc27</span>
+          </div>
+          <button type="button" class="ec-enter-btn fc27">Entrar no EA FC 27 &rarr;</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- Modal: Registrar Prêmio Individual -->
   <div class="modal-overlay" id="modalAddPlayerAward" style="display: none;">

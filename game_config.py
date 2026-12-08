@@ -7,8 +7,12 @@ código-fonte versionado.
 """
 
 import os
+import json
+import sqlite3
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+ACTIVE_EDITION_FILE = os.path.join(BASE_DIR, "active_edition.json")
+_ACTIVE_EDITION = None
 
 
 def _read_env_file():
@@ -27,8 +31,49 @@ def _read_env_file():
     return env_vars
 
 
+def _read_persisted_edition():
+    if os.path.exists(ACTIVE_EDITION_FILE):
+        try:
+            with open(ACTIVE_EDITION_FILE, "r", encoding="utf-8") as f:
+                d = json.load(f)
+                ed = str(d.get("edition") or "").strip().lower()
+                if ed in ("fc26", "fc27"):
+                    return ed
+        except Exception:
+            pass
+    return None
+
+
+def set_active_edition(edition):
+    """Alterna a edição ativa em tempo de execução ('fc26' ou 'fc27') e persiste em active_edition.json."""
+    global _ACTIVE_EDITION
+    ed = str(edition or "").strip().lower()
+    if ed in ("fc27", "eafc27", "ea_fc_27", "27", "fcm27"):
+        ed = "fc27"
+    else:
+        ed = "fc26"
+    _ACTIVE_EDITION = ed
+    try:
+        with open(ACTIVE_EDITION_FILE, "w", encoding="utf-8") as f:
+            json.dump({"edition": ed}, f, indent=2)
+    except Exception:
+        pass
+    return ed
+
+
 def get_game_edition():
-    """Retorna 'fc27' ou 'fc26'."""
+    """Retorna 'fc27' ou 'fc26' respeitando a seleção ativa do Hub Unificado."""
+    global _ACTIVE_EDITION
+    if _ACTIVE_EDITION in ("fc26", "fc27"):
+        return _ACTIVE_EDITION
+
+    # 1. Seleção persistida pelo Hub Unificado (active_edition.json)
+    persisted = _read_persisted_edition()
+    if persisted in ("fc26", "fc27"):
+        _ACTIVE_EDITION = persisted
+        return persisted
+
+    # 2. Variável de ambiente / .env / nome da pasta (compatibilidade com instalações isoladas)
     val = (os.environ.get("GAME_VERSION") or "").strip().lower()
     if not val:
         val = (_read_env_file().get("GAME_VERSION") or "").strip().lower()
@@ -40,6 +85,65 @@ def get_game_edition():
     if "fc27" in folder_name or "eafc27" in folder_name or folder_name.endswith("_27"):
         return "fc27"
     return "fc26"
+
+
+def get_data_dir(edition=None):
+    """
+    Retorna a pasta física exclusiva de dados da edição ('data/fc26' ou 'data/fc27'),
+    garantindo isolamento total entre EA FC 26 e EA FC 27 no aplicativo unificado.
+    """
+    ed = edition or get_game_edition()
+    ed = "fc27" if str(ed).lower() == "fc27" else "fc26"
+    vault_dir = os.path.join(BASE_DIR, "data", ed)
+    if os.path.exists(vault_dir):
+        return vault_dir
+    # Se já existe o diretório 'data/' (modo unificado), cria automaticamente data/fc26 ou data/fc27
+    if os.path.exists(os.path.join(BASE_DIR, "data")) or ed == "fc27":
+        os.makedirs(vault_dir, exist_ok=True)
+        return vault_dir
+    # Compatibilidade com instalações antigas de 1 jogo apenas (career_vault.db na raiz)
+    if os.path.exists(os.path.join(BASE_DIR, "career_vault.db")):
+        return BASE_DIR
+    os.makedirs(vault_dir, exist_ok=True)
+    return vault_dir
+
+
+def get_db_path(edition=None):
+    return os.path.join(get_data_dir(edition), "career_vault.db")
+
+
+def get_uploads_dir(edition=None):
+    up = os.path.join(get_data_dir(edition), "uploads")
+    os.makedirs(up, exist_ok=True)
+    return up
+
+
+def get_edition_save_preview(edition):
+    """Lê clube, técnico e última atualização do banco da edição sem afetar a edição ativa."""
+    dbp = get_db_path(edition)
+    info = {
+        "edition": edition,
+        "game_label": "EA FC 27" if edition == "fc27" else "EA FC 26",
+        "patch_label": "FCM 27" if edition == "fc27" else "FCM 26",
+        "sync_folder": "Imersao_Modo_Carreira_FC27" if edition == "fc27" else "Imersao_Modo_Carreira",
+        "has_save": False,
+        "club_name": "",
+        "manager_name": "",
+        "db_exists": os.path.exists(dbp),
+    }
+    if os.path.exists(dbp):
+        try:
+            conn = sqlite3.connect(f"file:{dbp}?mode=ro", uri=True, timeout=5.0)
+            conn.row_factory = sqlite3.Row
+            row = conn.execute("SELECT current_team_name, manager_name FROM saves ORDER BY last_updated DESC LIMIT 1").fetchone()
+            if row and row["current_team_name"]:
+                info["has_save"] = True
+                info["club_name"] = row["current_team_name"]
+                info["manager_name"] = row["manager_name"] or ""
+            conn.close()
+        except Exception:
+            pass
+    return info
 
 
 def is_fc27():
@@ -58,7 +162,10 @@ def get_default_port():
     env_port = os.environ.get("PORT") or _read_env_file().get("PORT")
     if env_port and str(env_port).isdigit():
         return int(env_port)
-    return 8027 if is_fc27() else 8000
+    folder_name = os.path.basename(BASE_DIR).lower()
+    if "fc27" in folder_name or "eafc27" in folder_name or folder_name.endswith("_27"):
+        return 8027
+    return 8000
 
 
 def get_sync_folder_name():
@@ -75,30 +182,58 @@ def get_master_lua_filename():
 
 
 def get_custom_live_editor_heads_dir():
-    """Retorna pasta explícita de minifaces (.dds) configurada em .env ou app_settings."""
-    env_val = (os.environ.get("LIVE_EDITOR_HEADS_DIR") or _read_env_file().get("LIVE_EDITOR_HEADS_DIR") or "").strip()
+    """Retorna pasta explícita de minifaces (.dds) da edição ativa (.env específico ou app_settings)."""
+    ed_suffix = "FC27" if is_fc27() else "FC26"
+    env_map = _read_env_file()
+    env_val = (
+        os.environ.get(f"LIVE_EDITOR_HEADS_DIR_{ed_suffix}")
+        or env_map.get(f"LIVE_EDITOR_HEADS_DIR_{ed_suffix}")
+        or ""
+    ).strip()
+    if not env_val:
+        generic = (os.environ.get("LIVE_EDITOR_HEADS_DIR") or env_map.get("LIVE_EDITOR_HEADS_DIR") or "").strip()
+        if generic:
+            gl = generic.lower()
+            if (is_fc27() and "26" not in gl) or (not is_fc27() and "27" not in gl):
+                env_val = generic
     if env_val:
         return env_val
     try:
         import database
         custom = database.get_app_setting("heads_dir")
         if custom and str(custom).strip():
-            return str(custom).strip()
+            cl = str(custom).strip().lower()
+            if (is_fc27() and "26" not in cl) or (not is_fc27() and "27" not in cl):
+                return str(custom).strip()
     except Exception:
         pass
     return ""
 
 
 def get_custom_live_editor_root():
-    """Retorna pasta raiz do Live Editor configurada pelo usuário (.env ou app_settings)."""
-    env_val = (os.environ.get("LIVE_EDITOR_DIR") or _read_env_file().get("LIVE_EDITOR_DIR") or "").strip()
+    """Retorna pasta raiz do Live Editor da edição ativa (.env específico ou app_settings)."""
+    ed_suffix = "FC27" if is_fc27() else "FC26"
+    env_map = _read_env_file()
+    env_val = (
+        os.environ.get(f"LIVE_EDITOR_DIR_{ed_suffix}")
+        or env_map.get(f"LIVE_EDITOR_DIR_{ed_suffix}")
+        or ""
+    ).strip()
+    if not env_val:
+        generic = (os.environ.get("LIVE_EDITOR_DIR") or env_map.get("LIVE_EDITOR_DIR") or "").strip()
+        if generic:
+            gl = generic.lower()
+            if (is_fc27() and "26" not in gl) or (not is_fc27() and "27" not in gl):
+                env_val = generic
     if env_val:
         return env_val
     try:
         import database
         custom = database.get_app_setting("live_editor_dir")
         if custom and str(custom).strip():
-            return str(custom).strip()
+            cl = str(custom).strip().lower()
+            if (is_fc27() and "26" not in cl) or (not is_fc27() and "27" not in cl):
+                return str(custom).strip()
     except Exception:
         pass
     return ""
@@ -210,15 +345,17 @@ def get_sync_file_candidates(filename, include_legacy_loose=True):
             os.path.join(uprof, "OneDrive", "Desktop", filename),
             os.path.join(uprof, "Desktop", "App_Modo_carreira", filename),
             os.path.join(uprof, "Desktop", "Dados_Carreira_FC", filename),
+            os.path.join(BASE_DIR, filename),
         ])
-    paths.append(os.path.join(BASE_DIR, filename))
+    else:
+        paths.append(os.path.join(get_data_dir(), filename))
     return paths
 
 
 def get_fcm_db_patterns():
     if is_fc27():
-        return ["*FCM*27*.db", "*fcm*27*.db"]
-    return ["*FCM*26*.db", "*FCM*.db"]
+        return ["*FCM 27*.db", "*FCM27*.db", "*fcm 27*.db", "*fcm27*.db"]
+    return ["*FCM 26*.db", "*FCM26*.db", "*fcm 26*.db", "*fcm26*.db", "*FCM*.db"]
 
 
 def get_fcm_names_filename():
@@ -270,6 +407,14 @@ def get_environment_summary():
         "app_folder": get_app_folder_name(),
         "master_lua_filename": get_master_lua_filename(),
         "base_dir": BASE_DIR,
+        "data_dir": get_data_dir(),
+        "db_path": get_db_path(),
+        "uploads_dir": get_uploads_dir(),
+        "unified_mode": True,
+        "editions": {
+            "fc26": get_edition_save_preview("fc26"),
+            "fc27": get_edition_save_preview("fc27"),
+        },
         "live_editor_heads_dir": get_default_live_editor_heads_dir(),
         "live_editor_autorun_dir": get_default_autorun_dir(),
         "live_editor_lua_dirs": [d for d in get_live_editor_lua_dirs() if os.path.exists(d)],

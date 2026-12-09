@@ -835,6 +835,79 @@ def get_tv_rights_status(save_id="carreira_ativa"):
     def _round10k(val):
         return max(50000.0, round(float(val) / 10000.0) * 10000.0)
 
+    # ==========================================================================
+    # ECOSSISTEMA DE REDES DE TV EXCLUSIVO DO EA FC 27 (FCM 27)
+    # - Série D: FFU / Rede Record (exclusiva da Série D)
+    # - Série C: CazéTV e GETV (valores da Série C)
+    # - Série B: CazéTV e GETV (valores da Série B)
+    # - Série A: Rede Globo (exclusiva da Série A) e CazéTV (valores da Série A)
+    # ==========================================================================
+    import game_config
+    if game_config.is_fc27():
+        if div == "D":
+            ffu_record_offer = {
+                "broadcaster_id": "ffu_record_fc27",
+                "broadcaster_name": "FFU • Rede Record (Série D)",
+                "broadcaster_channel": "TV Aberta & Transmissão Oficial FFU",
+                "badge": "EXCLUSIVA SÉRIE D • FCM 27",
+                "base_quota": _round10k(fixed_part * 0.90),
+                "fan_appeal_bonus": _round10k(fan_part * 0.90),
+                "prev_season_bonus": _round10k(perf_part * 0.85),
+                "total_quota": _round10k(total_ref * 0.90),
+                "description": "Transmissão oficial da Rede Record / FFU exclusiva para clubes da Série D no EA FC 27, com cota integral à vista."
+            }
+            return {"signed": False, "contract": None, "offers": [ffu_record_offer]}
+
+        caze_mult_27 = 1.00 if div == "A" else (0.98 if div == "B" else 0.88)
+        caze_offer_27 = {
+            "broadcaster_id": "cazetv_fc27",
+            "broadcaster_name": f"CazéTV (YouTube • Série {div})",
+            "broadcaster_channel": "Streaming Digital & Engajamento Nacional",
+            "badge": "ALCANCE DIGITAL" if div == "C" else ("VITRINE ACESSO SÉRIE B" if div == "B" else "SUPER EXPOSIÇÃO SÉRIE A"),
+            "base_quota": _round10k(fixed_part * caze_mult_27 * 0.95),
+            "fan_appeal_bonus": _round10k(fan_part * caze_mult_27 * 1.12),
+            "prev_season_bonus": _round10k(perf_part * caze_mult_27),
+            "total_quota": _round10k(total_ref * caze_mult_27),
+            "description": (
+                f"Cobertura nacional multiplataforma da CazéTV para a Série {div} (EA FC 27), com bônus de audiência digital e cota creditada à vista."
+            )
+        }
+
+        if div in ("B", "C"):
+            getv_mult_27 = 0.94 if div == "B" else 0.82
+            getv_offer_27 = {
+                "broadcaster_id": "getv_fc27",
+                "broadcaster_name": f"GETV • Canal Esportivo (Série {div})",
+                "broadcaster_channel": "TV por Assinatura & Streaming Esportivo",
+                "badge": f"EXCLUSIVA SÉRIE {div} • FCM 27",
+                "base_quota": _round10k(fixed_part * getv_mult_27),
+                "fan_appeal_bonus": _round10k(fan_part * getv_mult_27 * 0.92),
+                "prev_season_bonus": _round10k(perf_part * getv_mult_27),
+                "total_quota": _round10k(total_ref * getv_mult_27),
+                "description": (
+                    f"Pacote oficial da GETV voltado exclusivamente às Séries B e C no EA FC 27, garantindo estabilidade de caixa na Série {div}."
+                )
+            }
+            return {"signed": False, "contract": None, "offers": [caze_offer_27, getv_offer_27]}
+
+        # Série A (div == "A"): Rede Globo exclusiva da Série A + CazéTV
+        globo_offer_27 = {
+            "broadcaster_id": "globo_fc27",
+            "broadcaster_name": "Rede Globo (TV Aberta + SporTV + Premiere)",
+            "broadcaster_channel": "TV Aberta, Fechada & Pay-Per-View Nacional",
+            "badge": "EXCLUSIVA SÉRIE A • MAIOR COTA",
+            "base_quota": _round10k(fixed_part * 1.06),
+            "fan_appeal_bonus": _round10k(fan_part * 1.05),
+            "prev_season_bonus": _round10k(perf_part * 1.05),
+            "total_quota": _round10k(total_ref * 1.06),
+            "description": "Contrato exclusivo da Rede Globo para a elite da Série A no EA FC 27, com a maior cota fixa garantida à vista."
+        }
+        return {"signed": False, "contract": None, "offers": [globo_offer_27, caze_offer_27]}
+
+    # ==========================================================================
+    # ECOSSISTEMA PADRÃO DO EA FC 26 (FCM 26) — MANTIDO 100% INTACTO
+    # ==========================================================================
+
     xsport_offer = {
         "broadcaster_id": "xsport_tv",
         "broadcaster_name": "XSport (Transmissão Regional / Básica)",

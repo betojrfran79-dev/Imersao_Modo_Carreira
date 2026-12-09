@@ -22,7 +22,7 @@
   <link rel="shortcut icon" type="image/x-icon" href="/siga_logo.ico">
 
   <!-- Main CSS -->
-  <link rel="stylesheet" href="style.css?v=7.4">
+  <link rel="stylesheet" href="style.css?v=7.5">
 
   <!-- html2canvas CDN (Exportação de cards e capas de jornais em imagem PNG) -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" crossorigin="anonymous"
@@ -40,14 +40,10 @@
   <!-- Top Navigation & Club Bar -->
   <header class="top-nav">
     <div class="nav-brand">
-      <div class="brand-badge" onclick="openEditionHubModal()" style="cursor: pointer;" title="Clique para abrir o Seletor EA FC 26 / EA FC 27">EA FC</div>
+      <div class="brand-badge" onclick="openEditionHubModal()" style="cursor: pointer;" title="Clique para abrir o Seletor Completo EA FC 26 / EA FC 27">EA FC</div>
       <div class="brand-title">
         <span class="brand-main" data-i18n="nav.brandMain">IMERSÃO MODO CARREIRA</span>
         <span class="brand-sub" data-i18n="nav.brandSub">EA SPORTS FC • STATS & IMMERSION ENGINE</span>
-      </div>
-      <div class="edition-switcher-pill" id="editionSwitcherPill" title="Alternar entre EA FC 26 (FCM 26) e EA FC 27 (FCM 27) — bancos 100% isolados">
-        <button type="button" class="ed-switch-btn" data-edition="fc26" onclick="switchGameEdition('fc26')">FC 26</button>
-        <button type="button" class="ed-switch-btn" data-edition="fc27" onclick="switchGameEdition('fc27')">FC 27</button>
       </div>
     </div>
 
@@ -66,6 +62,12 @@
 
     <!-- Live Status & Quick Actions -->
     <div class="nav-actions">
+      <!-- Seletor Rápido de Edição (FC 26 / FC 27) ao lado do Escudo e Idiomas -->
+      <div class="edition-switcher-pill" id="editionSwitcherPill" title="Alternar entre EA FC 26 (FCM 26) e EA FC 27 (FCM 27) — bancos 100% isolados">
+        <button type="button" class="ed-switch-btn" data-edition="fc26" onclick="switchGameEdition('fc26')">FC 26</button>
+        <button type="button" class="ed-switch-btn" data-edition="fc27" onclick="switchGameEdition('fc27')">FC 27</button>
+      </div>
+
       <!-- Language Selector Pill -->
       <div class="lang-selector" id="topLangSelector">
         <button class="lang-btn active" data-lang="pt" title="Português (Brasil)">
@@ -218,6 +220,15 @@
             Siga os passos simples abaixo para sincronizar o seu save do Modo Carreira e ativar todas as funções de IA,
             Scout, Finanças e Estatísticas. Tudo foi pensado para funcionar em poucos cliques!
           </p>
+
+          <!-- Seletor de Jogo no Guia de Setup (para configurar a pasta e o Lua corretos) -->
+          <div style="display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; margin: 0.75rem 0 1rem 0;">
+            <span style="font-size: 0.82rem; font-weight: 700; color: var(--text-muted);">Jogo / Patch sendo configurado:</span>
+            <div class="edition-switcher-pill" id="setupEditionPill" style="margin-left: 0; padding: 3px;">
+              <button type="button" class="ed-switch-btn" data-edition="fc26" onclick="switchGameEdition('fc26')" style="padding: 6px 14px; font-size: 0.78rem;">EA FC 26 (FCM 26)</button>
+              <button type="button" class="ed-switch-btn" data-edition="fc27" onclick="switchGameEdition('fc27')" style="padding: 6px 14px; font-size: 0.78rem;">EA FC 27 (FCM 27)</button>
+            </div>
+          </div>
 
           <!-- Live System Diagnostic Bar -->
           <div class="setup-diagnostic-bar">
@@ -5286,7 +5297,7 @@
   <!-- Categorias de Base & Transição Module -->
   <script src="youth_academy.js?v=2.1"></script>
   <!-- Main JavaScript Application -->
-  <script src="app.js?v=8.4"></script>
+  <script src="app.js?v=8.5"></script>
 
   <!-- HUB UNIFICADO: SELETOR DE EDIÇÃO EA FC 26 (FCM 26) vs EA FC 27 (FCM 27) -->
   <div id="editionHubModal" class="edition-hub-overlay" style="display: none;">

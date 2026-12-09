@@ -125,20 +125,15 @@ async function loadAppEnvironment() {
     }
     document.title = `Imersão Modo Carreira - ${env.game_label}`;
 
-    // Atualizar pill de alternância rápida no topo
-    const swBtns = document.querySelectorAll("#editionSwitcherPill .ed-switch-btn");
+    // Atualizar pills de alternância rápida (topo + Guia de Setup)
+    const swBtns = document.querySelectorAll("#editionSwitcherPill .ed-switch-btn, #setupEditionPill .ed-switch-btn");
     swBtns.forEach(btn => {
       const ed = btn.getAttribute("data-edition");
       btn.classList.toggle("active", ed === env.edition);
     });
 
-    // Popular o Hub Unificado com preview dos saves isolados (FC 26 e FC 27)
+    // Popular o Hub Unificado (acessível ao clicar no selo FCM 26 / FCM 27) sem abrir popup na frente do Setup!
     populateEditionHubModal(env);
-
-    // Exibir seletor de edição 1x por sessão ao abrir o app unificado
-    if (env.unified_mode && !sessionStorage.getItem("editionChosenThisSession")) {
-      openEditionHubModal();
-    }
   } catch (e) {}
 }
 

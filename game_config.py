@@ -91,20 +91,27 @@ def get_data_dir(edition=None):
     """
     Retorna a pasta física exclusiva de dados da edição ('data/fc26' ou 'data/fc27'),
     garantindo isolamento total entre EA FC 26 e EA FC 27 no aplicativo unificado.
+    Se detectar uma instalação v1 (career_vault.db na raiz sem data/fc26), migra por cópia
+    automaticamente para data/fc26 preservando o arquivo original intacto como backup.
     """
+    import shutil
     ed = edition or get_game_edition()
     ed = "fc27" if str(ed).lower() == "fc27" else "fc26"
     vault_dir = os.path.join(BASE_DIR, "data", ed)
-    if os.path.exists(vault_dir):
-        return vault_dir
-    # Se já existe o diretório 'data/' (modo unificado), cria automaticamente data/fc26 ou data/fc27
-    if os.path.exists(os.path.join(BASE_DIR, "data")) or ed == "fc27":
-        os.makedirs(vault_dir, exist_ok=True)
-        return vault_dir
-    # Compatibilidade com instalações antigas de 1 jogo apenas (career_vault.db na raiz)
-    if os.path.exists(os.path.join(BASE_DIR, "career_vault.db")):
-        return BASE_DIR
     os.makedirs(vault_dir, exist_ok=True)
+
+    if ed == "fc26":
+        legacy_db = os.path.join(BASE_DIR, "career_vault.db")
+        vault_db = os.path.join(vault_dir, "career_vault.db")
+        if os.path.exists(legacy_db) and not os.path.exists(vault_db):
+            try:
+                shutil.copy2(legacy_db, vault_db)
+                legacy_up = os.path.join(BASE_DIR, "uploads")
+                vault_up = os.path.join(vault_dir, "uploads")
+                if os.path.exists(legacy_up) and not os.path.exists(vault_up):
+                    shutil.copytree(legacy_up, vault_up, dirs_exist_ok=True)
+            except Exception:
+                pass
     return vault_dir
 
 

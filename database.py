@@ -1385,18 +1385,21 @@ def recalculate_competition_status_and_trophies(save_id="carreira_ativa", season
 
     # 2. Reflexo Imediato: competições que NÃO foram vencidas (trophy_won = 0 ou status != 'CAMPEÃO') NÃO podem ter troféu na Sala de Troféus
     cur.execute("""
-    SELECT season_year, competition_name 
+    SELECT season_year, competition_name, COALESCE(team_name, '') as team_name
     FROM season_competitions 
     WHERE save_id = ? AND (trophy_won = 0 OR status != 'CAMPEÃO')
     """, (save_id,))
     not_won = [dict(r) for r in cur.fetchall()]
     for nw in not_won:
         c_name = nw["competition_name"].strip()
+        nw_team = str(nw.get("team_name") or "").strip()
         if not c_name:
             continue
         cur.execute("""
         DELETE FROM manager_awards 
-        WHERE save_id = ? AND season_year = ? AND award_type = 'TROPHY' AND (
+        WHERE save_id = ? AND season_year = ? AND award_type = 'TROPHY'
+          AND (? = '' OR team_name = '' OR LOWER(team_name) = LOWER(?))
+          AND (
             LOWER(title) = LOWER(?)
             OR LOWER(title) = LOWER('Campeão do ' || ?)
             OR LOWER(title) = LOWER('Campeão da ' || ?)
@@ -1405,7 +1408,7 @@ def recalculate_competition_status_and_trophies(save_id="carreira_ativa", season
             OR LOWER(title) = LOWER('Campeão das ' || ?)
             OR LOWER(title) = LOWER('Campeão ' || ?)
         )
-        """, (save_id, nw["season_year"], c_name, c_name, c_name, c_name, c_name, c_name, c_name))
+        """, (save_id, nw["season_year"], nw_team, nw_team, c_name, c_name, c_name, c_name, c_name, c_name, c_name))
             
     conn.commit()
     conn.close()
@@ -1593,13 +1596,19 @@ def sync_full_career(save_id, full_data, purge_previous=False):
     incoming_manager_name = full_data.get("manager_name", "").strip()
     team_id = int(full_data.get("team_id", 0))
 
-    # Se purge_previous for verdadeiro ou se o clube mudou (troca de carreira ativa), limpa dados residuais
-    if purge_previous or (prev_team_id and team_id and prev_team_id != team_id):
+    raw_season = full_data.get("season_year", "")
+    start_date = full_data.get("start_date", "21/06/2026")
+    season_year = format_brazilian_season(raw_season, start_date)
+
+    # NUNCA apagar o histórico da carreira quando o técnico troca de clube (demissão ou transferência)!
+    # A limpeza completa ocorre SOMENTE quando purge_previous=True for solicitado explicitamente.
+    if purge_previous:
         tables = [
             "manager_clubs", "manager_awards", "seasons",
             "season_competitions", "standings", "matches", "match_scorers",
             "player_season_stats", "player_awards", "retired_players",
-            "transfers", "finances", "calendar_fixtures", "knockout_stages"
+            "transfers", "finances", "calendar_fixtures", "knockout_stages",
+            "season_wage_caps", "manager_board_history"
         ]
         for t in tables:
             try:
@@ -1607,11 +1616,17 @@ def sync_full_career(save_id, full_data, purge_previous=False):
             except Exception:
                 pass
         conn.commit()
+    elif prev_team_id and team_id and prev_team_id != team_id:
+        # Troca de clube dentro da MESMA carreira: preserva 100% do histórico (clubes, jogos, títulos, estatísticas)
+        # e redefine apenas o teto salarial da temporada atual e próximos jogos pendentes para o novo clube.
+        try:
+            cur.execute("DELETE FROM season_wage_caps WHERE save_id = ? AND season_year = ?", (save_id, str(season_year)))
+            cur.execute("DELETE FROM calendar_fixtures WHERE save_id = ? AND is_completed = 0", (save_id,))
+            conn.commit()
+        except Exception:
+            pass
     team_name = full_data.get("team_name", "Clube")
     weekly_wage = float(full_data.get("weekly_wage", 0.0))
-    raw_season = full_data.get("season_year", "")
-    start_date = full_data.get("start_date", "21/06/2026")
-    season_year = format_brazilian_season(raw_season, start_date)
 
     incoming_salary = float(full_data.get("total_salary_earned", 0.0))
     total_salary = max(prev_total_salary, incoming_salary, weekly_wage * 4.0)
@@ -1638,9 +1653,11 @@ def sync_full_career(save_id, full_data, purge_previous=False):
     VALUES (?, ?, ?, ?, 1)
     ON CONFLICT(save_id, season_year, team_id) DO UPDATE SET is_active = 1
     """, (save_id, season_year, team_id, team_name))
-    cur.execute("UPDATE seasons SET is_active = 0 WHERE save_id = ? AND season_year != ?", (save_id, season_year))
+    cur.execute("UPDATE seasons SET is_active = 0 WHERE save_id = ? AND (season_year != ? OR team_id != ?)", (save_id, season_year, team_id))
 
-    # Atualizar ou Inserir clube atual na trajetória do técnico (SEM DUPLICAÇÕES)
+    # Atualizar ou Inserir clube atual na trajetória do técnico (preservando todos os clubes anteriores)
+    _cur_dt_raw = str(full_data.get("current_date") or full_data.get("data_atual") or "").strip()
+    club_event_date = _cur_dt_raw if (_cur_dt_raw and len(_cur_dt_raw) >= 8 and "/57" not in _cur_dt_raw) else start_date
     if team_id > 0:
         cur.execute("SELECT id, team_id FROM manager_clubs WHERE save_id = ? ORDER BY id DESC LIMIT 1", (save_id,))
         last_club = cur.fetchone()
@@ -1649,14 +1666,16 @@ def sync_full_career(save_id, full_data, purge_previous=False):
             UPDATE manager_clubs 
             SET weekly_wage = ?, total_earned_at_club = ?, is_current = 1 
             WHERE id = ?
-            """, (weekly_wage, total_salary, last_club["id"]))
+            """, (weekly_wage, max(weekly_wage * 4.0, incoming_salary), last_club["id"]))
         else:
-            if last_club:
-                cur.execute("UPDATE manager_clubs SET is_current = 0, end_date = ? WHERE id = ?", (start_date, last_club["id"]))
+            cur.execute(
+                "UPDATE manager_clubs SET is_current = 0, end_date = COALESCE(NULLIF(end_date, ''), ?) WHERE save_id = ? AND is_current = 1",
+                (club_event_date, save_id)
+            )
             cur.execute("""
             INSERT INTO manager_clubs (save_id, team_id, team_name, start_date, weekly_wage, total_earned_at_club, is_current)
             VALUES (?, ?, ?, ?, ?, ?, 1)
-            """, (save_id, team_id, team_name, start_date, weekly_wage, total_salary))
+            """, (save_id, team_id, team_name, club_event_date, weekly_wage, weekly_wage * 4.0))
 
     # Partidas (Com verificação inteligente anti-duplicação e filtro estrito de competições disputadas pelo clube do usuário)
     matches = full_data.get("matches", [])
@@ -2103,10 +2122,27 @@ def sync_full_career(save_id, full_data, purge_previous=False):
         # Coletar tabelas de 1ª fase do usuário e todos os blocos de 2 clubes (para montar mata-matas de Estaduais/Copas automaticamente)
         user_phase1_comps = {}
         all_two_team_blocks = []
+        serie_c_p1_tids = set()
+        try:
+            cur.execute("""
+                SELECT DISTINCT team_id FROM standings
+                WHERE save_id = ? AND season_year = ?
+                  AND competition_name IN ('Brasileirão Série C', 'Série C')
+                  AND COALESCE(stage_order, 1) = 1
+            """, (save_id, season_year))
+            serie_c_p1_tids.update(int(r[0]) for r in cur.fetchall() if r[0])
+        except Exception:
+            pass
         for _c in tabelas_classificacao:
             _tab = _c.get("tabela") or _c.get("teams") or []
             if len(_tab) == 2:
                 all_two_team_blocks.append((int(_c.get("comp_obj_id", 0)), str(_c.get("nome_completo") or _c.get("competicao") or _c.get("comp_name") or "").strip(), _tab))
+            elif len(_tab) == 20:
+                _cid = int(_c.get("comp_obj_id", 0))
+                _rc = str(_c.get("nome_completo") or _c.get("competicao") or _c.get("comp_name") or "").lower()
+                _tnames = {str(r.get("team_name") or r.get("time") or "").strip().lower() for r in _tab}
+                if _cid == 1506 or "série c" in _rc or "serie c" in _rc or sum(1 for t in serie_c_ref if t in _tnames) >= 5:
+                    serie_c_p1_tids.update(int(r.get("team_id", 0)) for r in _tab if int(r.get("team_id", 0)) > 0)
 
         for c in tabelas_classificacao:
             tabela = c.get("tabela") or c.get("teams") or []
@@ -2217,6 +2253,16 @@ def sync_full_career(save_id, full_data, purge_previous=False):
             elif cid == 1506 or (total_teams == 20 and sum(1 for t in serie_c_ref if t in teams_names_lower) >= 5):
                 cname = "Brasileirão Série C"
                 stage_order = 1
+            elif total_teams == 4 and (
+                "série c" in raw_low or "serie c" in raw_low or "quadrangular" in raw_low
+                or (serie_c_p1_tids and sum(1 for r in tabela if int(r.get("team_id", 0)) in serie_c_p1_tids) >= 3)
+                or (
+                    sum(1 for t in serie_c_ref if t in teams_names_lower) >= 2
+                    and not any(k in raw_low for k in ["libertadores", "sul-americana", "sulamericana", "paulist", "carioc", "gauch", "mineir", "pernambuc", "baian", "cearense", "paranaense", "catarinense", "goian"])
+                )
+            ):
+                cname = "Brasileirão Série C - 2ª Fase (Quadrangular)"
+                stage_order = 2
             elif (1650 <= cid <= 1690) and total_teams in (6, 8):
                 cname = "Brasileirão Série D"
                 stage_order = 1
@@ -2755,12 +2801,10 @@ def get_manager_career_stats(save_id):
     aproveitamento = round((points_earned / max_possible_points) * 100, 1) if total_games > 0 else 0.0
 
     cur.execute("""
-    SELECT team_id, team_name, MIN(start_date) as start_date, MAX(end_date) as end_date, 
-           MAX(weekly_wage) as weekly_wage, MAX(total_earned_at_club) as total_earned_at_club, 
-           MAX(is_current) as is_current 
-    FROM manager_clubs 
-    WHERE save_id = ? 
-    GROUP BY team_id
+    SELECT team_id, team_name, start_date, end_date,
+           weekly_wage, total_earned_at_club, is_current
+    FROM manager_clubs
+    WHERE save_id = ?
     ORDER BY id ASC
     """, (save_id,))
     clubs = [dict(r) for r in cur.fetchall()]
@@ -3696,6 +3740,42 @@ def get_current_standings(save_id, season_year=None):
     cur.execute("SELECT current_team_id, current_team_name FROM saves WHERE id = ?", (save_id,))
     save_info = cur.fetchone()
     user_team_id = save_info["current_team_id"] if save_info else 0
+
+    # Auto-correção de dados antigos: se a 2ª Fase da Série C (4 clubes) foi gravada como
+    # "Campeonato Estadual / Fase de Grupos", reclassifica automaticamente para Série C - 2ª Fase.
+    try:
+        cur.execute("""
+            SELECT team_id FROM standings
+            WHERE save_id = ? AND season_year = ? AND competition_name = 'Campeonato Estadual / Fase de Grupos'
+        """, (save_id, season_year))
+        est_tids = [int(r[0]) for r in cur.fetchall() if r[0]]
+        if len(est_tids) == 4:
+            cur.execute("""
+                SELECT team_id FROM standings
+                WHERE save_id = ? AND season_year = ?
+                  AND competition_name IN ('Brasileirão Série C', 'Série C')
+            """, (save_id, season_year))
+            sc_tids = {int(r[0]) for r in cur.fetchall() if r[0]}
+            if sc_tids and sum(1 for tid in est_tids if tid in sc_tids) >= 3:
+                cur.execute("""
+                    SELECT COUNT(*) FROM standings
+                    WHERE save_id = ? AND season_year = ? AND competition_name = 'Brasileirão Série C - 2ª Fase (Quadrangular)'
+                """, (save_id, season_year))
+                has_quad = (cur.fetchone()[0] or 0) > 0
+                if has_quad:
+                    cur.execute("""
+                        DELETE FROM standings
+                        WHERE save_id = ? AND season_year = ? AND competition_name = 'Campeonato Estadual / Fase de Grupos'
+                    """, (save_id, season_year))
+                else:
+                    cur.execute("""
+                        UPDATE standings
+                        SET competition_name = 'Brasileirão Série C - 2ª Fase (Quadrangular)', stage_order = 2
+                        WHERE save_id = ? AND season_year = ? AND competition_name = 'Campeonato Estadual / Fase de Grupos'
+                    """, (save_id, season_year))
+                conn.commit()
+    except Exception:
+        pass
 
     cur.execute("""
     SELECT 

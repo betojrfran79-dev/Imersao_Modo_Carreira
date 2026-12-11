@@ -9894,12 +9894,26 @@ function renderBoardMeetingView(report) {
   const benchEl = document.getElementById("bmWageBenchmarks");
   if (benchEl) {
     const topNameNote = rev.top_wage_player ? ` (${escapeHtml(rev.top_wage_player)})` : "";
+    const breaches = Array.isArray(rev.wage_cap_breaches) ? rev.wage_cap_breaches : [];
+    const capJustified = Boolean(rev.wage_cap_justified);
+    const capColor = breaches.length > 0 ? (capJustified ? "#fbbf24" : "#f87171") : "#34d399";
+    let breachChip = "";
+    if (breaches.length > 0) {
+      if (capJustified) {
+        const penVal = Number(rev.wage_cap_penalty || 0);
+        const penLabel = penVal <= 0.01 ? "compensado pelas metas" : `-${penVal.toFixed(1)} nota (atenuado)`;
+        breachChip = `<span class="wage-bench-chip" style="border-color: rgba(251,191,36,0.45); background: rgba(251,191,36,0.12); color: #fde68a;">Balanço Teto: <strong>${breaches.length} acima (${penLabel})</strong></span>`;
+      } else {
+        breachChip = `<span class="wage-bench-chip" style="border-color: rgba(248,113,113,0.45); background: rgba(248,113,113,0.12); color: #fca5a5;">Alerta Teto: <strong>${breaches.length} acima do teto (-${Number(rev.wage_cap_penalty || 0).toFixed(1)} nota)</strong></span>`;
+      }
+    }
     benchEl.innerHTML = `
       <span class="wage-bench-chip">Liga: <strong>${rev.league_position || 1}º Lugar (${rev.league_points || 0} pts em ${rev.league_played || 0}J)</strong></span>
       <span class="wage-bench-chip">Maior Salário: <strong>${formatCurrency(rev.max_club_wage || 0)}/sem</strong>${topNameNote}</span>
       <span class="wage-bench-chip">Média do Elenco: <strong>${formatCurrency(rev.avg_club_wage || 0)}/sem</strong></span>
       <span class="wage-bench-chip">Folha Semanal Total: <strong>${formatCurrency(rev.total_weekly_wage || 0)}/sem</strong></span>
-      <span class="wage-bench-chip">Teto Guia p/ Janela: <strong style="color: #34d399;">${formatCurrency(rev.approved_wage_cap || rev.max_club_wage || 0)}/sem</strong></span>
+      <span class="wage-bench-chip">Teto Fixo p/ Janela: <strong style="color: ${capColor};">${formatCurrency(rev.approved_wage_cap || rev.max_club_wage || 0)}/sem</strong></span>
+      ${breachChip}
       <span class="wage-bench-chip">Elenco Auditado: <strong>${report.total_players_analyzed || 0} atletas</strong></span>
     `;
   }

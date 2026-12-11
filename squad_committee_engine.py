@@ -164,6 +164,7 @@ def get_squad_audit_report(save_id="carreira_ativa", season_year=None):
 
     # 4. Análise Salarial Relativa EXCLUSIVA do Elenco do Clube
     club_wages = []
+    club_wage_entries = []
     top_wage_player = ""
     max_wage = 0.0
     for p in players_stats:
@@ -174,10 +175,12 @@ def get_squad_audit_report(save_id="carreira_ativa", season_year=None):
         ex_wage = float(ex.get("wage") or 0) if (not ex_club or ex_club == user_team_id) else 0.0
         w = max(float(p.get("weekly_wage") or 0), ex_wage)
         if w > 0:
+            p_name = p.get("player_name") or "Atleta"
             club_wages.append(w)
+            club_wage_entries.append((p_name, w))
             if w > max_wage:
                 max_wage = w
-                top_wage_player = p.get("player_name") or ""
+                top_wage_player = p_name
 
     if not club_wages:
         max_wage = 15000.0
@@ -281,28 +284,69 @@ def get_squad_audit_report(save_id="carreira_ativa", season_year=None):
         except Exception:
             cur_month = 0
 
-    # Janelas Oficiais de Reunião de Planejamento & Avaliação da Diretoria (seguindo o calendário real do app):
-    # - 1ª Temporada: Janeiro (mês 1) — Planejamento Inicial
-    # - Anos seguintes: Dezembro (mês 12) — Fim de Temporada / Planejamento do Próximo Ano
-    #   (e Janeiro na virada de ano enquanto o Brasileirão do novo ano ainda está em pré-temporada / 0 jogos)
-    # - Meio de Temporada (todos os anos): Julho e Agosto (meses 7 e 8) — Avaliação de Desempenho & 2ª Parcela do Patrocínio
-    if is_first_season and cur_month == 1:
-        meeting_period = f"Reunião de Planejamento — Início da Carreira (Janeiro/{season_year})"
-        meeting_trigger_active = True
-    elif cur_month == 12:
-        meeting_period = f"Reunião de Planejamento & Fim de Temporada (Dezembro/{season_year})"
-        meeting_trigger_active = True
-    elif cur_month == 1 and cur_played == 0:
-        meeting_period = f"Reunião de Planejamento & Pré-Temporada (Janeiro/{season_year})"
-        meeting_trigger_active = True
-    elif cur_month in (7, 8):
-        mes_txt = "Agosto" if cur_month == 8 else "Julho"
-        meeting_period = f"Reunião de Meio de Temporada ({mes_txt}/{season_year} • Avaliação & 2ª Parcela)"
-        meeting_trigger_active = True
+    # Detectar calendário Europeu (Ago–Mai/Jun) vs Brasileiro/Sul-Americano (Jan–Dez)
+    _league_l = active_league_name.lower()
+    _comps_l = " ".join(
+        str(c.get("competition_name") or "").lower()
+        for c in (all_season_comps if "all_season_comps" in locals() else [])
+    )
+    _is_br_sa = any(k in _league_l or k in _comps_l for k in [
+        "brasileir", "série a", "série b", "série c", "série d",
+        "copa do brasil", "libertadores", "sul-americana",
+        "paulist", "carioc", "gauch", "mineir", "pernambuc", "baian", "cearense", "paranaense", "catarinense"
+    ])
+    _is_euro_explicit = any(k in _league_l or k in _comps_l for k in [
+        "premier league", "championship", "league one", "league two", "fa cup", "efl",
+        "la liga", "laliga", "segunda división", "copa del rey",
+        "bundesliga", "dfb-pokal", "ligue 1", "ligue 2", "coupe de france",
+        "serie a enilive", "serie a tim", "serie bkt", "coppa italia",
+        "eredivisie", "liga portugal", "primeira liga", "scottish", "pro league",
+        "super lig", "süper lig", "champions league", "europa league", "conference league"
+    ])
+    is_european_calendar = _is_euro_explicit and not _is_br_sa
+
+    # Janelas Oficiais de Reunião de Planejamento & Avaliação da Diretoria:
+    # - Brasil/América do Sul: Jan (início/pré-temporada), Jul/Ago (meio), Dez (fim de temporada)
+    # - Europa: Jul/Ago (início/pré-temporada), Dez/Jan (meio de temporada), Mai/Jun (fim de temporada)
+    if is_european_calendar:
+        if is_first_season and cur_month in (7, 8):
+            mes_txt = "Agosto" if cur_month == 8 else "Julho"
+            meeting_period = f"Reunião de Planejamento — Início da Carreira ({mes_txt}/{season_year})"
+            meeting_trigger_active = True
+        elif cur_month in (5, 6):
+            mes_txt = "Junho" if cur_month == 6 else "Maio"
+            meeting_period = f"Reunião de Planejamento & Fim de Temporada ({mes_txt}/{season_year})"
+            meeting_trigger_active = True
+        elif cur_month in (7, 8) and cur_played == 0:
+            mes_txt = "Agosto" if cur_month == 8 else "Julho"
+            meeting_period = f"Reunião de Planejamento & Pré-Temporada ({mes_txt}/{season_year})"
+            meeting_trigger_active = True
+        elif cur_month in (12, 1):
+            mes_txt = "Dezembro" if cur_month == 12 else "Janeiro"
+            meeting_period = f"Reunião de Meio de Temporada ({mes_txt}/{season_year} • Avaliação & Janela de Inverno)"
+            meeting_trigger_active = True
+        else:
+            prox_janela = "Dezembro/Janeiro (Meio de Temporada)" if cur_month in (7, 8, 9, 10, 11) else "Maio/Junho (Fim de Temporada)"
+            meeting_period = f"Acompanhamento Contínuo ({current_date_str or season_year} • Próxima: {prox_janela})"
+            meeting_trigger_active = False
     else:
-        prox_janela = "Julho/Agosto (Meio de Temporada)" if cur_month < 7 else "Dezembro (Fim de Temporada)"
-        meeting_period = f"Acompanhamento Contínuo ({current_date_str or season_year} • Próxima: {prox_janela})"
-        meeting_trigger_active = False
+        if is_first_season and cur_month == 1:
+            meeting_period = f"Reunião de Planejamento — Início da Carreira (Janeiro/{season_year})"
+            meeting_trigger_active = True
+        elif cur_month == 12:
+            meeting_period = f"Reunião de Planejamento & Fim de Temporada (Dezembro/{season_year})"
+            meeting_trigger_active = True
+        elif cur_month == 1 and cur_played == 0:
+            meeting_period = f"Reunião de Planejamento & Pré-Temporada (Janeiro/{season_year})"
+            meeting_trigger_active = True
+        elif cur_month in (7, 8):
+            mes_txt = "Agosto" if cur_month == 8 else "Julho"
+            meeting_period = f"Reunião de Meio de Temporada ({mes_txt}/{season_year} • Avaliação & 2ª Parcela)"
+            meeting_trigger_active = True
+        else:
+            prox_janela = "Julho/Agosto (Meio de Temporada)" if cur_month < 7 else "Dezembro (Fim de Temporada)"
+            meeting_period = f"Acompanhamento Contínuo ({current_date_str or season_year} • Próxima: {prox_janela})"
+            meeting_trigger_active = False
 
     # 1.1 Consultar histórico CUMULATIVO completo de glórias e títulos (Memória Contínua — NUNCA zera a cada ano)
     prev_year = str(int(season_year) - 1) if season_year and str(season_year).isdigit() else "2029"
@@ -393,14 +437,24 @@ def get_squad_audit_report(save_id="carreira_ativa", season_year=None):
         for t in prev_year_titles
     )
     is_defending_champion = was_champion_league_prev or won_national_league_curr
-    is_end_of_season = (
-        cur_month == 12
-        or (cur_played >= expected_league_games and (cur_month >= 10 or expected_league_games >= 38))
-        or won_national_league_curr
-    )
-    is_preseason_new_year = (not is_first_season and cur_month == 1 and cur_played == 0)
-    is_mid_season = (cur_month in (7, 8))
-    is_career_start = (is_first_season and cur_month == 1)
+    if is_european_calendar:
+        is_mid_season = (cur_month in (12, 1))
+        is_end_of_season = (
+            cur_month in (5, 6)
+            or (not is_mid_season and cur_played >= expected_league_games and (cur_month in (4, 5, 6) or expected_league_games >= 38))
+            or (not is_mid_season and won_national_league_curr and cur_played >= expected_league_games * 0.75)
+        )
+        is_preseason_new_year = (not is_first_season and cur_month in (7, 8) and cur_played == 0)
+        is_career_start = (is_first_season and cur_month in (7, 8))
+    else:
+        is_mid_season = (cur_month in (7, 8))
+        is_end_of_season = (
+            cur_month == 12
+            or (not is_mid_season and cur_played >= expected_league_games and (cur_month >= 10 or expected_league_games >= 38))
+            or (not is_mid_season and won_national_league_curr and cur_played >= expected_league_games * 0.75)
+        )
+        is_preseason_new_year = (not is_first_season and cur_month == 1 and cur_played == 0)
+        is_career_start = (is_first_season and cur_month == 1)
 
     # 5.1 Memória Persistente da Nota da Diretoria entre Temporadas (NUNCA zera na virada do ano!)
     prev_closing_score = None
@@ -414,6 +468,19 @@ def get_squad_audit_report(save_id="carreira_ativa", season_year=None):
             league_name TEXT DEFAULT '',
             final_position INTEGER DEFAULT 0,
             titles_count INTEGER DEFAULT 0,
+            updated_at TEXT DEFAULT '',
+            PRIMARY KEY (save_id, season_year)
+        )
+        """)
+        cur.execute("""
+        CREATE TABLE IF NOT EXISTS season_wage_caps (
+            save_id TEXT NOT NULL,
+            season_year TEXT NOT NULL,
+            fixed_wage_cap REAL NOT NULL,
+            initial_max_wage REAL DEFAULT 0,
+            initial_avg_wage REAL DEFAULT 0,
+            initial_budget REAL DEFAULT 0,
+            created_at TEXT DEFAULT '',
             updated_at TEXT DEFAULT '',
             PRIMARY KEY (save_id, season_year)
         )
@@ -566,6 +633,90 @@ def get_squad_audit_report(save_id="carreira_ativa", season_year=None):
         else:
             manager_score = round(min(10.0, max(3.0, season_score)), 1)
 
+    # 5B. Teto Salarial Oficial Fixo da Temporada (persistido por save_id + season_year)
+    # Não recalcula o teto para cima quando o técnico contrata alguém acima do limite!
+    fixed_wage_cap = 0.0
+    try:
+        cur.execute(
+            "SELECT fixed_wage_cap FROM season_wage_caps WHERE save_id = ? AND season_year = ?",
+            (save_id, str(season_year))
+        )
+        cap_row = cur.fetchone()
+        if cap_row and float(cap_row["fixed_wage_cap"] or 0) > 0:
+            fixed_wage_cap = float(cap_row["fixed_wage_cap"])
+    except Exception:
+        pass
+
+    if fixed_wage_cap <= 0:
+        sorted_wages = sorted(club_wages) if club_wages else [avg_wage]
+        n_w = len(sorted_wages)
+        p85_idx = min(n_w - 1, max(0, int((n_w - 1) * 0.85)))
+        p85_wage = sorted_wages[p85_idx]
+        avg_anchor = avg_wage * 2.15
+        p85_anchor = p85_wage * 1.30
+        base_cap = max(avg_anchor, min(p85_anchor, avg_wage * 2.50))
+        budget_cushion = min(avg_wage * 0.45, (transfer_budget * 0.08) / 52.0) if transfer_budget > 0 else 0.0
+        raw_cap = base_cap + budget_cushion
+        # Garante que não crie um teto absurdamente baixo abaixo da folha orgânica normal,
+        # mas sem deixar 1 único salário fora da curva inflacionar o teto.
+        if max_wage <= avg_wage * 2.45:
+            raw_cap = max(raw_cap, max_wage * 1.05)
+        fixed_wage_cap = max(2500.0, round(raw_cap / 100.0) * 100.0)
+        try:
+            now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            cur.execute("""
+            INSERT INTO season_wage_caps
+                (save_id, season_year, fixed_wage_cap, initial_max_wage, initial_avg_wage, initial_budget, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(save_id, season_year) DO NOTHING
+            """, (
+                save_id, str(season_year), float(fixed_wage_cap),
+                float(max_wage), float(avg_wage), float(transfer_budget),
+                now_str, now_str
+            ))
+            conn.commit()
+        except Exception:
+            pass
+
+    # Auditoria rigorosa: detectar atletas acima do teto fixo da temporada (tolerância de 2% para arredondamento)
+    breach_players = []
+    for p_name, w in club_wage_entries:
+        if w > fixed_wage_cap * 1.02:
+            over_amt = w - fixed_wage_cap
+            over_pct = ((w / fixed_wage_cap) - 1.0) * 100.0
+            breach_players.append({
+                "name": p_name,
+                "wage": round(w, 2),
+                "over_amount": round(over_amt, 2),
+                "over_pct": round(over_pct, 1),
+            })
+    breach_players.sort(key=lambda x: x["wage"], reverse=True)
+
+    wage_cap_penalty = 0.0
+    raw_wage_cap_penalty = 0.0
+    wage_cap_compensation = 0.0
+    wage_cap_justified = False
+    max_over_ratio = 0.0
+    if breach_players:
+        max_over_ratio = max((b["wage"] / fixed_wage_cap) - 1.0 for b in breach_players)
+        raw_wage_cap_penalty = round(min(1.2, 0.25 + 0.15 * (len(breach_players) - 1) + max_over_ratio * 0.45), 2)
+        if is_end_of_season and objectives_met:
+            # No fechamento da temporada, se cumpriu todos os objetivos, há compensação proporcional:
+            # estouro leve (até +25%) com metas/títulos compensa 85%–100% ("valeu a pena");
+            # estouro moderado (25%–60%) compensa 65%–80%; estouro pesado (>60%) compensa 40%–55%.
+            wage_cap_justified = True
+            if max_over_ratio <= 0.25 and len(breach_players) <= 2:
+                comp_ratio = 1.0 if (exceeded_objectives or len(curr_year_titles) >= 1) else 0.85
+            elif max_over_ratio <= 0.60:
+                comp_ratio = 0.80 if (exceeded_objectives or len(curr_year_titles) >= 1) else 0.65
+            else:
+                comp_ratio = 0.55 if (exceeded_objectives or len(curr_year_titles) >= 1) else 0.40
+            wage_cap_penalty = round(raw_wage_cap_penalty * (1.0 - comp_ratio), 2)
+            wage_cap_compensation = round(raw_wage_cap_penalty - wage_cap_penalty, 2)
+        else:
+            wage_cap_penalty = raw_wage_cap_penalty
+        manager_score = round(max(3.0, manager_score - wage_cap_penalty), 1)
+
     # Persistir nota da temporada atual na memória contínua (em fim de temporada ou quando há progresso real)
     try:
         if cur_played > 0 or is_end_of_season:
@@ -617,8 +768,22 @@ def get_squad_audit_report(save_id="carreira_ativa", season_year=None):
     target_zone_label = "ZONA DE ACESSO" if is_lower_division else "ZONA LIBERTADORES"
     carry_note = f" (lastro da temporada anterior: {prev_closing_score:.1f})" if prev_closing_score is not None else ""
 
+    # Teto aprovado da temporada permanece TRAVADO no fixed_wage_cap (jamais sobe por contratação cara)
+    approved_cap = fixed_wage_cap
     if is_end_of_season and objectives_met:
-        approved_cap = round(max_wage * 1.25 / 100.0) * 100.0
+        if breach_players and (max_over_ratio <= 0.35 or exceeded_objectives):
+            next_season_cap_proj = max(
+                round(fixed_wage_cap * 1.15 / 100.0) * 100.0,
+                min(round(max_wage * 1.05 / 100.0) * 100.0, round(fixed_wage_cap * 1.35 / 100.0) * 100.0),
+            )
+        else:
+            next_season_cap_proj = round(fixed_wage_cap * 1.15 / 100.0) * 100.0
+    elif is_end_of_season and not objectives_met and breach_players:
+        next_season_cap_proj = round(fixed_wage_cap * 0.90 / 100.0) * 100.0
+    else:
+        next_season_cap_proj = fixed_wage_cap
+
+    if is_end_of_season and objectives_met:
         board_badge = "badge-elite"
         t_count = len(curr_year_titles)
         board_status = (
@@ -633,12 +798,10 @@ def get_squad_audit_report(save_id="carreira_ativa", season_year=None):
             + f". A nota {manager_score:.1f} será carregada como prestígio inicial para {next_year}."
         )
         budget_adjustment = (
-            f"Diretriz Orçamentária {next_year}: por mérito esportivo e objetivos cumpridos, "
-            f"o Conselho aprova teto salarial individual de até ${approved_cap:,.0f}/sem (+25% sobre ${max_wage:,.0f}/sem) "
-            f"para blindar pilares e reforçar o elenco."
+            f"Diretriz Orçamentária {next_year}: teto vigente de {season_year} foi ${approved_cap:,.0f}/sem. "
+            f"Com objetivos cumpridos, a projeção de teto para {next_year} pode subir para até ${next_season_cap_proj:,.0f}/sem (+15%)."
         )
     elif cur_pos == 1 or (cur_played == 0 and prev_closing_score is not None and prev_closing_score >= 9.0):
-        approved_cap = round(max_wage * 1.20 / 100.0) * 100.0
         board_badge = "badge-elite" if is_real_dynasty else "badge-success"
         if is_real_dynasty:
             board_status = "CONSAGRAÇÃO HISTÓRICA (DINASTIA DE ELITE)"
@@ -653,12 +816,10 @@ def get_squad_audit_report(save_id="carreira_ativa", season_year=None):
             + " O Conselho mantém rigor: a nota máxima (10,0) só será selada no encerramento da temporada com os objetivos do ano cumpridos."
         )
         budget_adjustment = (
-            f"Diretriz Orçamentária {season_year}: liderança reconhecida pelo Conselho, "
-            f"com teto salarial aprovado de até ${approved_cap:,.0f}/sem (+20% sobre ${max_wage:,.0f}/sem) "
-            f"condicionado à manutenção da campanha até o fechamento da temporada."
+            f"Diretriz Orçamentária {season_year}: apesar da boa campanha, o teto salarial oficial permanece travado em "
+            f"${approved_cap:,.0f}/sem até o fechamento da temporada."
         )
     elif cur_played == 0:
-        approved_cap = round(max_wage * 1.05 / 100.0) * 100.0
         board_badge = "badge-good"
         board_status = f"EM AVALIAÇÃO INICIAL — {active_league_name.upper()}"
         board_verdict = (
@@ -667,11 +828,10 @@ def get_squad_audit_report(save_id="carreira_ativa", season_year=None):
             + f"A diretoria aguarda a sequência de jogos {em_liga} para elevar a avaliação."
         )
         budget_adjustment = (
-            f"Diretriz Orçamentária {season_year}: gestão prudente com teto inicial de até ${approved_cap:,.0f}/sem "
-            f"até a consolidação dos resultados em campo."
+            f"Diretriz Orçamentária {season_year}: teto salarial oficial fixado em ${approved_cap:,.0f}/sem "
+            f"para a temporada, calculado sobre a folha base e a capacidade financeira do clube."
         )
     elif cur_pos <= 4:
-        approved_cap = round(max_wage * 1.15 / 100.0) * 100.0
         board_status = f"DENTRO DA META ({target_zone_label})"
         board_badge = "badge-success"
         board_verdict = (
@@ -680,11 +840,10 @@ def get_squad_audit_report(save_id="carreira_ativa", season_year=None):
             + "O Conselho aprova o trabalho, mas exige constância até o fim do campeonato para atingir a nota máxima."
         )
         budget_adjustment = (
-            f"Diretriz Orçamentária: flexibilização de até +15% sobre o maior salário atual "
-            f"(de ${max_wage:,.0f} para até ${approved_cap:,.0f}/sem) visando sustentar a briga pelo topo."
+            f"Diretriz Orçamentária {season_year}: teto salarial oficial mantido em ${approved_cap:,.0f}/sem. "
+            f"Novas contratações devem respeitar estritamente esse limite."
         )
     elif cur_pos <= 10:
-        approved_cap = max_wage
         board_status = "CAMPANHA REGULAR — COBRANÇA POR EVOLUÇÃO"
         board_badge = "badge-good"
         board_verdict = (
@@ -692,11 +851,11 @@ def get_squad_audit_report(save_id="carreira_ativa", season_year=None):
             f"({cur_pts} pts em {cur_played} jogos){carry_note}. A diretoria cobra reação para encostar no bloco principal."
         )
         budget_adjustment = (
-            f"Diretriz Orçamentária: manutenção do teto salarial atual (${max_wage:,.0f}/sem). "
+            f"Diretriz Orçamentária: teto salarial oficial mantido em ${approved_cap:,.0f}/sem. "
             f"Novas contratações devem ser financiadas por vendas ou trocas na janela."
         )
     else:
-        approved_cap = round(avg_wage * 1.1 / 100.0) * 100.0
+        approved_cap = min(fixed_wage_cap, round(avg_wage * 1.35 / 100.0) * 100.0)
         board_status = "PRESSÃO DA DIRETORIA — SOB OBSERVAÇÃO"
         board_badge = "badge-warning"
         board_verdict = (
@@ -704,9 +863,56 @@ def get_squad_audit_report(save_id="carreira_ativa", season_year=None):
             f"O Conselho exige recuperação imediata e austeridade na folha."
         )
         budget_adjustment = (
-            f"Diretriz de Austeridade: congelamento de salários acima de ${approved_cap:,.0f}/sem "
+            f"Diretriz de Austeridade: congelamento rigoroso de salários acima de ${approved_cap:,.0f}/sem "
             f"e prioridade na venda de atletas com alto custo e baixo rendimento."
         )
+
+    if breach_players:
+        breach_names_only = _join_pt_list([b["name"] for b in breach_players[:4]])
+        breach_details = _join_pt_list([
+            f"{b['name']} (${b['wage']:,.0f}/sem, +{b['over_pct']:.0f}%)"
+            for b in breach_players[:3]
+        ])
+        if len(breach_players) > 3:
+            breach_details += f" e mais {len(breach_players) - 3} atleta(s)"
+        if board_badge == "badge-elite" and not wage_cap_justified:
+            board_badge = "badge-success"
+        if not wage_cap_justified and (len(breach_players) >= 2 or max((b["over_pct"] for b in breach_players), default=0) >= 40):
+            board_badge = "badge-warning"
+
+        if is_end_of_season and wage_cap_justified:
+            pen_msg = (
+                "sem desconto final na nota por compensação esportiva"
+                if wage_cap_penalty <= 0.01
+                else f"com desconto atenuado de -{wage_cap_penalty:.1f} (compensado +{wage_cap_compensation:.1f} pelos objetivos)"
+            )
+            board_verdict += (
+                f" BALANÇO DO TETO SALARIAL: {breach_names_only} excedeu(ram) o teto de ${fixed_wage_cap:,.0f}/sem, "
+                f"mas os objetivos alcançados justificaram o investimento ({pen_msg})."
+            )
+            budget_adjustment = (
+                f"REVISÃO DE TETO PARA {next_year}: embora {breach_details} tenha(m) superado o teto de ${fixed_wage_cap:,.0f}/sem em {season_year}, "
+                f"as metas cumpridas comprovaram o retorno esportivo. Para {next_year}, o Conselho projeta reajuste do teto para até ${next_season_cap_proj:,.0f}/sem."
+            )
+        elif is_end_of_season and not objectives_met:
+            board_verdict += (
+                f" ESTOURO SEM RETORNO ESPORTIVO: {breach_names_only} ultrapassou(ram) o teto de ${fixed_wage_cap:,.0f}/sem "
+                f"sem entrega dos objetivos (penalidade mantida: -{wage_cap_penalty:.1f} na nota)."
+            )
+            budget_adjustment = (
+                f"CONGELAMENTO DE TETO ({next_year}): o investimento acima do teto em {breach_details} não trouxe os objetivos esperados. "
+                f"Para {next_year}, o Conselho aplica aperto orçamentário com teto projetado em ${next_season_cap_proj:,.0f}/sem."
+            )
+        else:
+            board_verdict += (
+                f" ALERTA DE TETO SALARIAL: {breach_names_only} ultrapassa(m) o teto oficial de ${fixed_wage_cap:,.0f}/sem "
+                f"(penalidade de -{wage_cap_penalty:.1f} na nota; será reavaliado pelo retorno esportivo no fechamento da temporada)."
+            )
+            budget_adjustment = (
+                f"INFRAÇÃO AO TETO SALARIAL ({season_year}): o teto oficial NÃO será reajustado e segue travado em "
+                f"${fixed_wage_cap:,.0f}/sem. Mesmo havendo ${transfer_budget:,.0f} em caixa de transferências, "
+                f"contratações acima do teto ({breach_details}) desequilibram a estrutura salarial do clube."
+            )
 
     # Discursos 100% dinâmicos do Presidente (respeitando divisão real, fim/meio de ano e memória contínua!)
     if is_end_of_season:
@@ -787,12 +993,48 @@ def get_squad_audit_report(save_id="carreira_ativa", season_year=None):
         if is_end_of_season
         else f" Caixa atual para transferências: ${transfer_budget:,.0f}."
     )
-    cfo_speech = (
-        f"\"Do ponto de vista financeiro, nossa folha salarial está plenamente controlada: a folha semanal do elenco "
-        f"soma ${total_weekly_wage:,.0f}/semana, com média de ${avg_wage:,.0f}/semana e maior salário individual de "
-        f"${max_wage:,.0f}/semana{top_player_note}.{fin_goal_note} "
-        f"Para a janela, o teto interno sugerido para novos acordos fica em até ${approved_cap:,.0f}/semana.\""
-    )
+    if breach_players:
+        breach_details_cfo = _join_pt_list([
+            f"{b['name']} (${b['wage']:,.0f}/sem, +{b['over_pct']:.0f}% acima do teto)"
+            for b in breach_players[:3]
+        ])
+        if len(breach_players) > 3:
+            breach_details_cfo += f" e mais {len(breach_players) - 3} atleta(s)"
+        if is_end_of_season and wage_cap_justified:
+            comp_note = (
+                f"a penalidade foi integralmente compensada (+{wage_cap_compensation:.1f}) pela conquista das metas"
+                if wage_cap_penalty <= 0.01
+                else f"houve compensação parcial (+{wage_cap_compensation:.1f}) pelo cumprimento dos objetivos, restando ajuste de -{wage_cap_penalty:.1f}"
+            )
+            cfo_speech = (
+                f"\"BALANÇO FINANCEIRO DE FIM DE TEMPORADA ({season_year}): o teto fixo da temporada era de "
+                f"${fixed_wage_cap:,.0f}/semana e houve {len(breach_players)} quebra(s) registrada(s): {breach_details_cfo}. "
+                f"Porém, considerando que os objetivos esportivos foram alcançados, o Conselho entende que o investimento valeu a pena — "
+                f"{comp_note}. Para {next_year}, o novo teto salarial projetado passa para ${next_season_cap_proj:,.0f}/semana.\""
+            )
+        elif is_end_of_season and not objectives_met:
+            cfo_speech = (
+                f"\"BALANÇO FINANCEIRO CRÍTICO ({season_year}): o teto fixo era de ${fixed_wage_cap:,.0f}/semana e foi rompido por "
+                f"{breach_details_cfo}, sem que os objetivos da temporada fossem atingidos. "
+                f"O custo-benefício foi negativo (penalidade integral de -{wage_cap_penalty:.1f} mantida na nota). "
+                f"Para {next_year}, impomos contenção e teto inicial reduzido para ${next_season_cap_proj:,.0f}/semana.\""
+            )
+        else:
+            cfo_speech = (
+                f"\"ALERTA FINANCEIRO — ESTOURO DO TETO SALARIAL: o teto oficial definido para {season_year} é de "
+                f"${fixed_wage_cap:,.0f}/semana, mas a folha atual (total ${total_weekly_wage:,.0f}/sem, média ${avg_wage:,.0f}/sem) "
+                f"apresenta {len(breach_players)} quebra(s) de teto: {breach_details_cfo}. "
+                f"Ter ${transfer_budget:,.0f} disponível no caixa de transferências NÃO autoriza o rompimento da estrutura salarial "
+                f"— isso inflaciona renovações no vestiário e custou -{wage_cap_penalty:.1f} na avaliação atual. "
+                f"O teto permanece travado em ${approved_cap:,.0f}/semana; a proporcionalidade do custo-benefício só será reavaliada no fim da temporada se as metas forem cumpridas.\""
+            )
+    else:
+        cfo_speech = (
+            f"\"Do ponto de vista financeiro, nossa folha salarial está dentro do teto estabelecido: a folha semanal do elenco "
+            f"soma ${total_weekly_wage:,.0f}/semana, com média de ${avg_wage:,.0f}/semana e maior salário individual de "
+            f"${max_wage:,.0f}/semana{top_player_note}.{fin_goal_note} "
+            f"O teto oficial fixado para novas contratações na temporada segue travado em ${approved_cap:,.0f}/semana.\""
+        )
 
     director_speech = (
         f"\"Na avaliação técnica, nosso grupo respondeu com disciplina tática exemplar. "
@@ -1015,6 +1257,12 @@ def get_squad_audit_report(save_id="carreira_ativa", season_year=None):
             "avg_club_wage": avg_wage,
             "total_weekly_wage": total_weekly_wage,
             "approved_wage_cap": approved_cap,
+            "fixed_wage_cap": fixed_wage_cap,
+            "next_season_wage_cap": next_season_cap_proj,
+            "wage_cap_breaches": breach_players,
+            "wage_cap_penalty": wage_cap_penalty,
+            "wage_cap_compensation": wage_cap_compensation,
+            "wage_cap_justified": wage_cap_justified,
             "top_wage_player": top_wage_player,
             "transfer_budget": transfer_budget
         },

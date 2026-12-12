@@ -4988,27 +4988,26 @@ def sync_season_awards(save_id):
                 _upsert_award(s, top_g[0], top_g[1], top_g[2], 'Chuteira de Ouro', 'Artilheiro da Temporada', 'Temporada Regular', stat_str)
 
             # 2. Melhor Jogador da Temporada (Bola de Ouro / Craque)
+            # Exige consistência mínima: pelo menos 10 jogos disputados na temporada!
             cur.execute("""
                 SELECT player_id, player_name, team_name, avg_rating, appearances, goals, assists
                 FROM player_season_stats
-                WHERE save_id = ? AND season_year = ? AND appearances >= 5 AND avg_rating >= 6.8
+                WHERE save_id = ? AND season_year = ? AND appearances >= 10 AND avg_rating >= 6.5
                 ORDER BY avg_rating DESC, appearances DESC
                 LIMIT 1
             """, (save_id, s))
             best_p = cur.fetchone()
-            if not best_p:
-                cur.execute("""
-                    SELECT player_id, player_name, team_name, avg_rating, appearances, goals, assists
-                    FROM player_season_stats
-                    WHERE save_id = ? AND season_year = ? AND appearances >= 2 AND avg_rating > 6.0
-                    ORDER BY avg_rating DESC, appearances DESC
-                    LIMIT 1
-                """, (save_id, s))
-                best_p = cur.fetchone()
 
             if best_p:
                 stat_str = f"Nota {best_p[3]} ({best_p[4]}J, {best_p[5]}G, {best_p[6]}A)"
                 _upsert_award(s, best_p[0], best_p[1], best_p[2], 'Bola de Ouro', 'Melhor da Temporada', 'Desempenho Geral', stat_str)
+            else:
+                # Se ainda não há atleta com >= 10 jogos na temporada, remove prêmio automático prematuro
+                cur.execute("""
+                    DELETE FROM player_awards
+                    WHERE save_id = ? AND season_year = ? AND award_type = 'Bola de Ouro'
+                      AND award_title = 'Melhor da Temporada' AND competition_name = 'Desempenho Geral'
+                """, (save_id, s))
 
             # 3. Líder em Assistências (Garçom do Ano)
             cur.execute("""

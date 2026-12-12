@@ -2257,7 +2257,7 @@ async function loadFinancesData(seasonYear = null) {
 }
 
 // -------------------------------------------------------------
-// Helper: Gerador de Cartinha estilo EA FC Ultimate Team (Silver & Gold)
+// Helper: Gerador de Cartinha Animada estilo EA FC (Silver & Gold — adaptável ao tema FC 26 / FC 27)
 function generateFutCardHtml(player, type = 'silver', recordBadge = '', topTag = 'RECORDISTA HISTÓRICO') {
   if (!player) return '';
   const fut = player.fut_card || {
@@ -2273,33 +2273,56 @@ function generateFutCardHtml(player, type = 'silver', recordBadge = '', topTag =
 
   const isGold = type === 'gold';
   const cardClass = isGold ? 'fut-card-gold' : 'fut-card-silver';
+  const cleanTopTag = String(topTag || 'RECORDISTA HISTÓRICO').replace(/^[\s👑⭐★]+/, '').trim();
   const tagIcon = isGold ? '👑' : '⭐';
+  const displayName = String(player.player_name || '').trim();
+  const ratingVal = player.overall_rating || fut.ovr;
+  const posVal = fut.pos || formatPosition(player.position);
 
   return `
-    <div class="fut-card ${cardClass}" onclick="openPlayerModal(${player.player_id})" title="Ver ficha de ${escapeHtml(player.player_name)}">
-      <div class="fut-card-top-tag">
-        <span>${tagIcon}</span> <span>${escapeHtml(topTag)}</span>
+    <div class="fut-card ${cardClass}" onclick="openPlayerModal(${player.player_id})" title="Ver ficha de ${escapeHtml(displayName)}">
+      <div class="fut-card-outer-glow" aria-hidden="true"></div>
+      <div class="fut-card-sparkles" aria-hidden="true">
+        <span class="fut-spark s1"></span>
+        <span class="fut-spark s2"></span>
+        <span class="fut-spark s3"></span>
+        <span class="fut-spark s4"></span>
+        <span class="fut-spark s5"></span>
+        <span class="fut-spark s6"></span>
+        <span class="fut-spark s7"></span>
+        <span class="fut-spark s8"></span>
       </div>
-      <div class="fut-card-header">
-        <div class="fut-card-rating">
-          <span class="fut-rating-val">${player.overall_rating || fut.ovr}</span>
-          <span class="fut-pos-val">${escapeHtml(fut.pos || formatPosition(player.position))}</span>
+      <div class="fut-card-inner">
+        <div class="fut-card-bg-rays" aria-hidden="true"></div>
+        <div class="fut-card-sheen" aria-hidden="true"></div>
+        <div class="fut-card-top-tag">
+          <span class="fut-tag-star">${tagIcon}</span>
+          <span class="fut-tag-text">${escapeHtml(cleanTopTag)}</span>
         </div>
-        <div class="fut-card-face-wrap">
-          <img class="fut-card-face" src="${player.face_url || '/assets/heads/notfound.png'}" onerror="this.src='/assets/heads/notfound.png'" alt="${escapeHtml(player.player_name)}">
+        <div class="fut-card-hero">
+          <div class="fut-card-rating">
+            <span class="fut-rating-val">${ratingVal}</span>
+            <span class="fut-pos-val">${escapeHtml(posVal)}</span>
+          </div>
+          <div class="fut-card-face-ring">
+            <div class="fut-card-face-wrap">
+              <img class="fut-card-face" src="${player.face_url || '/assets/heads/notfound.png'}" onerror="this.src='/assets/heads/notfound.png'" alt="${escapeHtml(displayName)}">
+            </div>
+          </div>
         </div>
+        <div class="fut-card-name">${escapeHtml(displayName)}</div>
+        <div class="fut-card-stats-panel">
+          <div class="fut-card-stats-grid">
+            <div class="fut-stat"><span class="fut-stat-val">${fut.stat1_val}</span><span class="fut-stat-lbl">${fut.stat1_lbl}</span></div>
+            <div class="fut-stat"><span class="fut-stat-val">${fut.stat2_val}</span><span class="fut-stat-lbl">${fut.stat2_lbl}</span></div>
+            <div class="fut-stat"><span class="fut-stat-val">${fut.stat3_val}</span><span class="fut-stat-lbl">${fut.stat3_lbl}</span></div>
+            <div class="fut-stat"><span class="fut-stat-val">${fut.stat4_val}</span><span class="fut-stat-lbl">${fut.stat4_lbl}</span></div>
+            <div class="fut-stat"><span class="fut-stat-val">${fut.stat5_val}</span><span class="fut-stat-lbl">${fut.stat5_lbl}</span></div>
+            <div class="fut-stat"><span class="fut-stat-val">${fut.stat6_val}</span><span class="fut-stat-lbl">${fut.stat6_lbl}</span></div>
+          </div>
+        </div>
+        ${recordBadge ? `<div class="fut-card-record-badge">${escapeHtml(recordBadge)}</div>` : ''}
       </div>
-      <div class="fut-card-name">${escapeHtml(player.player_name)}</div>
-      <div class="fut-card-divider"></div>
-      <div class="fut-card-stats-grid">
-        <div class="fut-stat"><span class="fut-stat-val">${fut.stat1_val}</span><span class="fut-stat-lbl">${fut.stat1_lbl}</span></div>
-        <div class="fut-stat"><span class="fut-stat-val">${fut.stat2_val}</span><span class="fut-stat-lbl">${fut.stat2_lbl}</span></div>
-        <div class="fut-stat"><span class="fut-stat-val">${fut.stat3_val}</span><span class="fut-stat-lbl">${fut.stat3_lbl}</span></div>
-        <div class="fut-stat"><span class="fut-stat-val">${fut.stat4_val}</span><span class="fut-stat-lbl">${fut.stat4_lbl}</span></div>
-        <div class="fut-stat"><span class="fut-stat-val">${fut.stat5_val}</span><span class="fut-stat-lbl">${fut.stat5_lbl}</span></div>
-        <div class="fut-stat"><span class="fut-stat-val">${fut.stat6_val}</span><span class="fut-stat-lbl">${fut.stat6_lbl}</span></div>
-      </div>
-      ${recordBadge ? `<div class="fut-card-record-badge">${escapeHtml(recordBadge)}</div>` : ''}
     </div>
   `;
 }
@@ -10287,45 +10310,10 @@ function renderSponsorshipDashboard(data) {
     }
   }
 
-  // 5. Renderizar Premiações Oficiais de Competições Conquistadas (Retidas para 2031)
+  // 5. Bloco de Premiações removido da soma: contabiliza apenas Patrocínios + Cota de TV
   const prizesBox = document.getElementById("finClaimablePrizesBox");
   if (prizesBox) {
-    const prizes = data.claimable_prizes || [];
-    const rollSummary = data.prizes_rollover_summary || { total_accumulated: 0, target_season: 2031 };
-
-    let html = `
-      <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.25); border-radius: 8px; padding: 0.7rem 0.9rem; margin-bottom: 0.75rem;">
-        <div>
-          <span style="font-size: 0.74rem; color: #fbbf24; font-weight: 800; text-transform: uppercase;">Total Acumulado para Orçamento de ${rollSummary.target_season}:</span>
-          <div style="font-size: 1.15rem; color: #34d399; font-weight: 800;">+${formatCurrency(rollSummary.total_accumulated)}</div>
-        </div>
-        <span class="badge-tag gold" style="font-size: 0.72rem; font-weight: 700;">🔒 Acúmulo Interno</span>
-      </div>
-    `;
-
-    if (prizes.length === 0) {
-      html += `<span class="empty-hint" style="display: block; text-align: center; padding: 1rem;">Nenhuma premiação de ${data.context.active_season} calculada até o momento.</span>`;
-    } else {
-      html += `<div style="display: flex; flex-direction: column; gap: 0.55rem;">` + prizes.map(p => `
-        <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; background: rgba(255,255,255,0.04); padding: 0.65rem 0.85rem; border-radius: 8px; border: 1px solid rgba(245,158,11,0.25);">
-          <div>
-            <div style="font-weight: 700; font-size: 0.84rem; color: #f8fafc;">🏆 ${escapeHtml(p.title)}</div>
-            <div style="font-size: 0.75rem; color: #fbbf24; font-weight: 800;">Premiação Oficial: +${formatCurrency(p.amount)}</div>
-          </div>
-          <span class="badge-tag gold" style="font-size: 0.7rem; font-weight: 700;" title="Somada internamente pela Diretoria para compor o orçamento inicial de ${rollSummary.target_season}">
-            🔒 ACUMULADO P/ ${rollSummary.target_season}
-          </span>
-        </div>
-      `).join("") + `</div>`;
-    }
-
-    html += `
-      <div style="font-size: 0.72rem; color: #94a3b8; margin-top: 0.65rem; line-height: 1.45; background: rgba(255,255,255,0.02); padding: 0.5rem 0.7rem; border-radius: 6px;">
-        ℹ️ <b>Governança de Premiações:</b> Conforme o regulamento da carreira, as premiações de ${data.context.active_season} são somadas internamente e incorporadas ao orçamento inicial oficial da temporada ${rollSummary.target_season}. Premiações de 2029 já foram absorvidas no início deste ano pelo jogo.
-      </div>
-    `;
-
-    prizesBox.innerHTML = html;
+    prizesBox.innerHTML = "";
   }
 
   // 6. Renderizar Tabela de Memória Histórica Contínua (2026..2030 sem zerar dados passados)
@@ -10497,8 +10485,8 @@ function startPlanningMeetingDialogue(data, mode) {
       <br><br>
       📌 <b>Pauta da Reunião de Planejamento (${ctx.in_game_date}):</b>
       <ul>
-        <li><b>Patrocínios &amp; TV:</b> Janela aberta para assinar contratos vagos e revisar/reajustar contratos ativos na virada de temporada.</li>
-        <li><b>Premiações Esportivas Acumuladas:</b> <b>+${formatCurrency(prizesNext)}</b> mapeados para compor o caixa da próxima temporada (${nextYear}).</li>
+        <li><b>Patrocínios &amp; TV (Janeiro):</b> Janela aberta após a virada de orçamento do jogo para assinar contratos vagos, Cota de TV e liberar a 1ª parcela.</li>
+        <li><b>Premiações Esportivas:</b> Calculadas e creditadas diretamente pelo próprio EA FC na virada de temporada (não entram nesta soma).</li>
         <li><b>Próxima Avaliação Semestral:</b> Em <b>Julho/Agosto</b> avaliaremos o andamento da campanha para liberar a 2ª parcela dos patrocínios.</li>
       </ul>
       Como deseja prosseguir na reunião de planejamento?`);
@@ -10814,27 +10802,11 @@ function switchSponsorshipModalSlot(slotKey) {
             </div>
           `).join("")}
         </div>
-        <div class="glass-card" style="background: rgba(15,23,42,0.7);">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
-            <h4 style="margin:0; color:#34d399;">🏆 Premiações de Campeonatos (CBF / CONMEBOL)</h4>
-            <span class="badge-tag gold" style="font-size: 0.7rem;">Retido p/ ${rollSummary.target_season}</span>
-          </div>
-          <div style="background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.25); border-radius: 8px; padding: 0.65rem 0.85rem; margin-bottom: 0.75rem; display: flex; justify-content: space-between; align-items: center;">
-            <span style="font-size: 0.76rem; color: #fbbf24; font-weight: 700;">Total Acumulado Internamente:</span>
-            <strong style="color: #34d399; font-size: 1.05rem;">+${formatCurrency(rollSummary.total_accumulated)}</strong>
-          </div>
-          ${prizes.length === 0 ? `<span class="empty-hint">Nenhuma premiação calculada para ${cachedSponsorshipDashboard.context.active_season}.</span>` : prizes.map(p => `
-            <div style="display:flex; justify-content:space-between; align-items:center; background:rgba(255,255,255,0.04); padding:0.75rem; border-radius:8px; margin-bottom:0.6rem; border: 1px solid rgba(245,158,11,0.25);">
-              <div>
-                <div style="font-weight:700; font-size:0.86rem; color:#f8fafc;">${escapeHtml(p.title)}</div>
-                <div style="color:#fbbf24; font-weight:800; font-size:0.82rem;">+${formatCurrency(p.amount)}</div>
-              </div>
-              <span class="badge-tag gold" style="font-size:0.68rem; font-weight: 700;" title="Somada internamente para compor o orçamento inicial da temporada seguinte">🔒 ACUMULADO P/ ${rollSummary.target_season}</span>
-            </div>
-          `).join("")}
-          <div style="font-size: 0.72rem; color: #94a3b8; margin-top: 0.5rem; line-height: 1.4;">
-            As premiações conquistadas em ${cachedSponsorshipDashboard.context.active_season} não sofrem injeção avulsa; elas são somadas e farão parte do orçamento inicial da temporada ${rollSummary.target_season}.
-          </div>
+        <div class="glass-card" style="background: rgba(15,23,42,0.7); display: flex; flex-direction: column; justify-content: center;">
+          <h4 style="margin:0 0 0.5rem 0; color:#38bdf8;">ℹ️ Sobre Premiações de Campeonatos</h4>
+          <p style="font-size: 0.82rem; color: #94a3b8; line-height: 1.5; margin: 0;">
+            O Live Editor não fornece o detalhamento completo das premiações pagas por cada competição. Como o próprio EA FC já calcula e injeta essas premiações no orçamento da temporada seguinte, esta aba contabiliza <b>apenas Patrocínios + Cota de TV</b>.
+          </p>
         </div>
       </div>
     `;

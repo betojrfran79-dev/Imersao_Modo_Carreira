@@ -138,9 +138,11 @@ def get_career_media_context(save_id="carreira_ativa"):
         except Exception:
             pass
 
-        # 3.5 Tabela de classificação real vinculada à competição do PRÓXIMO ADVERSÁRIO (nunca travada em campeonato já encerrado!)
+        # 3.5 Tabela de classificação real vinculada à competição e FASE ATIVA do PRÓXIMO ADVERSÁRIO
+        # (nunca mistura 1ª fase com quadrangular/playoff da mesma competição!)
         cur.execute("""
-            SELECT team_id, team_name, points, played, wins, draws, losses, goals_for, goals_against, goal_diff, competition_name, position
+            SELECT team_id, team_name, points, played, wins, draws, losses, goals_for, goals_against, goal_diff,
+                   competition_name, position, COALESCE(stage_order, 1) as stage_order
             FROM standings
             WHERE save_id = ? AND (season_year = ? OR season_year = ?)
             ORDER BY points DESC, wins DESC, goal_diff DESC, goals_for DESC, position ASC
@@ -148,18 +150,62 @@ def get_career_media_context(save_id="carreira_ativa"):
         all_season_standings = [dict(r) for r in cur.fetchall()]
         if not all_season_standings:
             cur.execute("""
-                SELECT team_id, team_name, points, played, wins, draws, losses, goals_for, goals_against, goal_diff, competition_name, position
+                SELECT team_id, team_name, points, played, wins, draws, losses, goals_for, goals_against, goal_diff,
+                       competition_name, position, COALESCE(stage_order, 1) as stage_order
                 FROM standings WHERE save_id = ? ORDER BY season_year DESC, points DESC, wins DESC, goal_diff DESC
             """, (save_id,))
             all_season_standings = [dict(r) for r in cur.fetchall()]
 
+        def _stage_rank_score(cname_str, rows_grp):
+            cl = str(cname_str or "").lower()
+            max_stg = max((int(r.get("stage_order") or 1) for r in rows_grp), default=1)
+            kw_bonus = 0
+            if any(k in cl for k in ("final", "decis", "hexagonal", "octogonal")):
+                kw_bonus = 4
+            elif any(k in cl for k in ("quadrangular", "playoff", "3ª fase", "terceira fase", "semifinal", "championship")):
+                kw_bonus = 3
+            elif any(k in cl for k in ("2ª fase", "segunda fase", "taça rio", "taca rio", "grupo final", "repescagem")):
+                kw_bonus = 2
+            elif any(k in cl for k in ("1ª fase", "primeira fase", "taça guanabara", "taca guanabara")):
+                kw_bonus = 0
+            has_user = 1 if any(
+                (team_id and int(r.get("team_id") or 0) == int(team_id))
+                or str(r.get("team_name") or "").lower() == str(team_name or "").lower()
+                for r in rows_grp
+            ) else 0
+            # Fases finais sempre têm menos clubes (ex: 4 no quadrangular vs 20 na 1ª fase)
+            return (has_user, max_stg, kw_bonus, -len(rows_grp))
+
         def _filter_standings_for_comp(comp_target):
             if not comp_target:
                 return []
-            matched = [
-                dict(r) for r in all_season_standings
-                if database._comps_match_root(r.get("competition_name"), comp_target)
-            ]
+            target_low = str(comp_target or "").strip().lower()
+            by_comp_name = {}
+            for r in all_season_standings:
+                cn = str(r.get("competition_name") or "").strip()
+                if database._comps_match_root(cn, comp_target):
+                    by_comp_name.setdefault(cn, []).append(dict(r))
+
+            if not by_comp_name:
+                return []
+
+            if len(by_comp_name) == 1:
+                selected_cn = next(iter(by_comp_name.keys()))
+            else:
+                # 1) Se comp_target já especificar explicitamente uma fase, prioriza match exato
+                exact_match = next((cn for cn in by_comp_name if cn.lower() == target_low), None)
+                stage_kws = ("quadrangular", "playoff", "hexagonal", "2ª fase", "segunda fase", "3ª fase", "terceira fase", "taça rio", "taca rio", "taça guanabara", "taca guanabara")
+                target_kws = [k for k in stage_kws if k in target_low]
+                if exact_match and target_kws:
+                    selected_cn = exact_match
+                elif target_kws:
+                    kw_match = next((cn for cn in by_comp_name if any(k in cn.lower() for k in target_kws)), None)
+                    selected_cn = kw_match or max(by_comp_name.keys(), key=lambda cn: _stage_rank_score(cn, by_comp_name[cn]))
+                else:
+                    # 2) Caso geral: escolhe APENAS a tabela da fase mais avançada em que o clube está!
+                    selected_cn = max(by_comp_name.keys(), key=lambda cn: _stage_rank_score(cn, by_comp_name[cn]))
+
+            matched = by_comp_name[selected_cn]
             matched.sort(key=lambda r: (
                 -int(r.get("points") or 0),
                 -int(r.get("wins") or 0),
@@ -177,6 +223,25 @@ def get_career_media_context(save_id="carreira_ativa"):
                     r_s["position"] = i_s + 1
             return matched
 
+        def _extract_stage_label(comp_name_val, fallback_lbl=""):
+            cl = str(comp_name_val or "").lower()
+            fb = str(fallback_lbl or "").strip()
+            if "quadrangular" in cl:
+                return "2ª Fase • Quadrangular do Acesso"
+            if "playoff" in cl:
+                return "Playoffs"
+            if "hexagonal" in cl:
+                return "Hexagonal Final"
+            if "2ª fase" in cl or "segunda fase" in cl:
+                return "2ª Fase"
+            if "3ª fase" in cl or "terceira fase" in cl:
+                return "3ª Fase"
+            if "taça rio" in cl or "taca rio" in cl:
+                return "Taça Rio"
+            if "taça guanabara" in cl or "taca guanabara" in cl:
+                return "Taça Guanabara"
+            return fb
+
         next_fix_ref = upcoming_fixtures[0] if upcoming_fixtures else None
         sidebar_widget_mode = "standings"
         sidebar_comp_name = ""
@@ -193,8 +258,12 @@ def get_career_media_context(save_id="carreira_ativa"):
             else:
                 sidebar_widget_mode = "standings"
                 sidebar_standings = _filter_standings_for_comp(next_comp_nm)
+                if sidebar_standings:
+                    selected_cn = str(sidebar_standings[0].get("competition_name") or next_comp_nm).strip()
+                    sidebar_comp_name = selected_cn
+                    sidebar_stage_label = _extract_stage_label(selected_cn, sidebar_stage_label)
 
-        # Tabela de contexto geral (para stand_desc e prompt): prioriza a competição do próximo duelo de liga,
+        # Tabela de contexto geral (para stand_desc e prompt): prioriza a competição/fase do próximo duelo de liga,
         # ou o primeiro próximo jogo de liga no calendário, ou a última competição de tabela em andamento.
         standings = list(sidebar_standings)
         if not standings:
@@ -211,8 +280,10 @@ def get_career_media_context(save_id="carreira_ativa"):
                 all_season_standings[0].get("competition_name"),
             )
             standings = _filter_standings_for_comp(pref_comp)
-            if not sidebar_comp_name:
-                sidebar_comp_name = pref_comp or ""
+            if not sidebar_comp_name and standings:
+                selected_cn = str(standings[0].get("competition_name") or pref_comp or "").strip()
+                sidebar_comp_name = selected_cn
+                sidebar_stage_label = _extract_stage_label(selected_cn, sidebar_stage_label)
                 sidebar_standings = list(standings)
         
         # 4. Lista de atletas vendidos/emprestados (que NÃO fazem mais parte do elenco)
@@ -414,8 +485,11 @@ def get_career_media_context(save_id="carreira_ativa"):
             e = user_stand.get("draws", 0)
             d = user_stand.get("losses", 0)
             comp_label = user_stand.get("competition_name") or f"Temporada {active_season}"
+            stage_note = _extract_stage_label(comp_label, sidebar_stage_label)
+            if stage_note and stage_note.lower() not in comp_label.lower():
+                comp_label = f"{comp_label} ({stage_note})"
             pos_label = "Líder" if pos == 1 else f"{pos}º Lugar"
-            stand_desc = f"{pos_label} em {comp_label} com {pts} pts em {j} jogos ({v}V, {e}E, {d}D)"
+            stand_desc = f"{pos_label} em {comp_label} ({len(standings)} clubes) com {pts} pts em {j} jogos ({v}V, {e}E, {d}D)"
         else:
             stand_desc = f"Em campanha na temporada {active_season}"
 

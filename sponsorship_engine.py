@@ -339,13 +339,17 @@ def evaluate_club_historical_context(save_id="carreira_ativa"):
         except Exception:
             has_new_year_pending = True
 
-    # Janelas Oficiais de Reunião de Planejamento & Patrocínios (seguindo rigorosamente o calendário do app):
-    # - 1ª Temporada do Modo Carreira: Janeiro (mês 1) — Reunião de Planejamento Inicial
-    # - Meio de Temporada (todos os anos): Julho e Agosto (meses 7 e 8) — Avaliação de Desempenho & 2ª Parcela do Patrocínio
-    # - Fim de Temporada / Virada de Ano: Dezembro (mês 12) — e Janeiro se o planejamento do novo ano (TV/Recall/Patrocínios) ainda estiver pendente
-    if is_first_season and month_num == 1:
+    # Janelas Oficiais de Reunião de Patrocínios & Orçamento:
+    # - Janeiro (todos os anos): Início da Temporada — Contratos, Cota de TV, Recall & 1ª Parcela
+    #   (garante que o dinheiro entre APÓS a virada anual do EA FC, evitando que o jogo apague o valor!)
+    # - Julho e Agosto (todos os anos): Reunião de Meio de Temporada — Reavaliação do Ano & 2ª Parcela
+    # - Dezembro: Fechamento esportivo apenas (liberação financeira fica bloqueada até Janeiro!)
+    if month_num == 1:
         window_state = "INICIO_TEMPORADA"
-        window_label = f"Reunião de Planejamento — Início da Carreira (Janeiro/{active_season})"
+        if is_first_season:
+            window_label = f"Reunião de Planejamento & 1ª Parcela — Início da Carreira (Janeiro/{active_season})"
+        else:
+            window_label = f"Reunião de Início de Temporada — TV, Recall & 1ª Parcela (Janeiro/{active_season})"
         window_open = True
     elif month_num in (7, 8):
         mes_nome = "Agosto" if month_num == 8 else "Julho"
@@ -353,16 +357,12 @@ def evaluate_club_historical_context(save_id="carreira_ativa"):
         window_label = f"Reunião de Meio de Temporada & 2ª Parcela ({mes_nome}/{active_season} • Aberto Jul-Ago)"
         window_open = True
     elif month_num == 12:
-        window_state = "FIM_TEMPORADA"
-        window_label = f"Reunião de Planejamento & Fim de Temporada (Dezembro/{active_season})"
-        window_open = True
-    elif month_num == 1 and has_new_year_pending:
-        window_state = "FIM_TEMPORADA"
-        window_label = f"Reunião de Planejamento & Virada de Temporada (Janeiro/{active_season} • Pendências de {active_season})"
-        window_open = True
+        window_state = "FORA_DE_EPOCA"
+        window_label = f"Fechamento Esportivo ({cur_date} • Patrocínios & 1ª Parcela abrem em Janeiro para não perder o orçamento na virada)"
+        window_open = False
     else:
         window_state = "FORA_DE_EPOCA"
-        prox_janela = "Julho/Agosto (2ª Parcela)" if month_num < 7 else "Dezembro (Planejamento)"
+        prox_janela = "Julho/Agosto (2ª Parcela)" if month_num < 7 else "Janeiro (1ª Parcela & Planejamento)"
         window_label = f"Competições em Andamento ({cur_date} • Próxima: {prox_janela})"
         window_open = False
 
@@ -1487,17 +1487,17 @@ def trigger_midseason_or_recall(save_id, sponsorship_id, action_type="MIDSEASON"
         ev_title = f"2ª Parcela Semestral (Metas em Dia): {deal['brand_name']}"
         ev_desc = f"Diretoria e {deal['brand_name']} aprovaram o encaminhamento das metas esportivas ({deal['goal_description']})."
     else:
-        # Recall / Planejamento Anual (Dezembro no fim da temporada, ou Janeiro na 1ª temporada)
+        # Recall / Planejamento Anual (SEMPRE em Janeiro, após a virada de orçamento do EA FC!)
         if str(deal.get("last_recall_season")) == str(s_year):
             conn.close()
             return {"status": "error", "message": f"O Recall e reajuste anual de {s_year} já foi aplicado para {deal['brand_name']}!"}
 
-        is_planning_window = ctx.get("window_state") in ("FIM_TEMPORADA", "INICIO_TEMPORADA")
+        is_planning_window = ctx.get("window_state") in ("INICIO_TEMPORADA", "FIM_TEMPORADA")
         if not is_planning_window:
             conn.close()
             return {
                 "status": "error",
-                "message": f"Recall anual bloqueado! A data atual do save é {ctx['in_game_date']}. O planejamento anual e reajuste de patrocínios ocorre na janela de planejamento (Dezembro / Virada de Temporada)."
+                "message": f"Recall anual bloqueado! A data atual do save é {ctx['in_game_date']}. A renovação e 1ª parcela dos patrocínios abrem em Janeiro (após a virada do orçamento no jogo)."
             }
 
         boost_pct = 0.45 if ctx["is_defending_serie_a_champ"] else (0.30 if len(ctx["prev_season_titles"]) > 0 else 0.20)
@@ -1987,7 +1987,11 @@ def get_full_sponsorship_dashboard(save_id="carreira_ativa", allow_negotiation=F
                 "amount": amt
             })
 
-    total_prizes_accumulated_2031 = sum(float(p["amount"]) for p in prizes)
+    # Premiações esportivas são calculadas e creditadas diretamente pelo próprio EA FC
+    # na virada de temporada (o Live Editor não fornece todas as premiações pagas),
+    # portanto a aba Patrocínios contabiliza SOMENTE Patrocínios + Cota de TV.
+    prizes = []
+    total_prizes_accumulated_2031 = 0.0
 
     # Fala contextual da Diretoria baseada no calendário e no histórico contínuo
     prev_titles_str = ", ".join(ctx["prev_season_titles"]) if ctx["prev_season_titles"] else f"a campanha de {ctx['prev_season']} ({ctx['prev_season_league_pos']})"
@@ -2005,21 +2009,20 @@ def get_full_sponsorship_dashboard(save_id="carreira_ativa", allow_negotiation=F
         )
     elif ctx["window_state"] == "FIM_TEMPORADA":
         board_greeting = (
-            f"\"Professor, chegamos à Reunião de Planejamento & Fim de Temporada (Dezembro • {ctx['in_game_date']})! "
-            f"Com o encerramento do ano esportivo de {ctx['active_season']}, a janela de planejamento está ABERTA para balanço geral, "
-            f"reajustes/renovações de patrocínio e definição do orçamento para a temporada {int(ctx['active_season']) + 1} "
-            f"(premiações acumuladas: $ {total_prizes_accumulated_2031:,.0f}).\""
+            f"\"Professor, chegamos ao fechamento esportivo de {ctx['active_season']} ({ctx['in_game_date']})! "
+            f"A janela comercial de patrocínios, Cota de TV e 1ª parcela abre em Janeiro/{int(ctx['active_season']) + 1} "
+            f"(após a virada do orçamento no jogo, para não perder os valores).\""
         )
     else:
         prox_texto = (
             f"O próximo compromisso oficial é a Reunião de Meio de Temporada em Julho/Agosto (liberação da 2ª parcela de $ {total_midseason_pending:,.0f})."
             if ctx.get("month_num", 1) < 7
-            else f"O próximo compromisso oficial é a Reunião de Planejamento de Fim de Temporada em Dezembro/{ctx['active_season']}."
+            else f"O próximo compromisso oficial é a Reunião de Início de Temporada em Janeiro/{int(ctx['active_season']) + 1} (Patrocínios, Cota de TV e 1ª parcela)."
         )
         board_greeting = (
             f"\"O Conselho Deliberativo informa que estamos em período de competições na data atual ({ctx['in_game_date']}). "
             f"{prox_texto} "
-            f"As premiações esportivas conquistadas em {ctx['active_season']} estão sendo somadas internamente (Total: $ {total_prizes_accumulated_2031:,.0f}) para compor o orçamento da temporada {int(ctx['active_season']) + 1}.\""
+            f"Esta aba contabiliza exclusivamente receitas de Patrocínios e Cota de TV (as premiações esportivas já são calculadas diretamente pelo EA FC).\""
         )
 
     # Resumo Financeiro Explícito dos Contratos Assinados (Imediato Agora vs 2ª Parcela Metade do Ano)

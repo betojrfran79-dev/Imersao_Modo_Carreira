@@ -8717,157 +8717,314 @@ button.danger:hover {
 .fut-card {
   position: relative;
   width: 100%;
-  max-width: 220px;
+  max-width: 236px;
   margin: 0 auto;
-  border-radius: 16px;
-  padding: 12px 14px;
+  padding: 5px;
   box-sizing: border-box;
   font-family: 'Outfit', sans-serif;
   user-select: none;
-  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.3s ease;
-  overflow: hidden;
   cursor: pointer;
+  clip-path: polygon(16px 0, calc(100% - 16px) 0, 100% 16px, 100% calc(100% - 16px), calc(100% - 16px) 100%, 16px 100%, 0 calc(100% - 16px), 0 16px);
+  transition: transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.3s ease;
+  /* Variáveis padrão: EA FC 26 (azul-marinho profundo) */
+  --hof-bg-top: #0b2144;
+  --hof-bg-mid: #163d78;
+  --hof-bg-bot: #07152e;
+  --hof-ray: rgba(147, 197, 253, 0.22);
+  --hof-panel-bg: rgba(7, 20, 46, 0.68);
+  --hof-panel-line: rgba(191, 219, 254, 0.24);
+  --hof-spark-color: #e0f2fe;
+}
+
+/* EA FC 27: Fundo esverdeado harmonizando com a paleta do FCM 27 */
+body.theme-fc27 .fut-card {
+  --hof-bg-top: #05231a;
+  --hof-bg-mid: #0c4431;
+  --hof-bg-bot: #041510;
+  --hof-ray: rgba(52, 211, 153, 0.24);
+  --hof-panel-bg: rgba(4, 24, 18, 0.72);
+  --hof-panel-line: rgba(110, 231, 183, 0.25);
+  --hof-spark-color: #d1fae5;
 }
 
 .fut-card:hover {
   transform: translateY(-6px) scale(1.03);
 }
 
-/* Cartinha Prateada (Silver Card para os Líderes de Cada Quesito) */
+/* Moldura Metálica Prateada (Líderes / Destaques da Temporada) */
 .fut-card-silver {
-  background: linear-gradient(135deg, #f8fafc 0%, #e2e8f0 30%, #cbd5e1 60%, #94a3b8 100%);
-  border: 2px solid #e2e8f0;
-  color: #0f172a;
-  box-shadow: 0 10px 25px rgba(100, 116, 139, 0.35), inset 0 1px 2px rgba(255, 255, 255, 0.9);
+  background: linear-gradient(145deg, #f8fafc 0%, #94a3b8 22%, #e2e8f0 48%, #64748b 76%, #f1f5f9 100%);
+  filter: drop-shadow(0 12px 24px rgba(15, 23, 42, 0.55));
+  --hof-accent: #f8fafc;
+  --hof-frame-hi: #ffffff;
+  --hof-frame-mid: #cbd5e1;
+  --hof-frame-dark: #475569;
+  --hof-pill-bg: linear-gradient(180deg, #f8fafc 0%, #dbe4ee 55%, #b8c5d6 100%);
+  --hof-pill-text: #0f172a;
+  --hof-ring-grad: conic-gradient(from 0deg, #f8fafc, #64748b, #ffffff, #94a3b8, #e2e8f0, #475569, #f8fafc);
 }
 
-.fut-card-silver .fut-card-top-tag {
-  color: #334155;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.15);
+.fut-card-silver:hover {
+  filter: drop-shadow(0 16px 30px rgba(148, 163, 184, 0.55)) drop-shadow(0 0 14px rgba(226, 232, 240, 0.45));
 }
 
-.fut-card-silver .fut-card-header,
-.fut-card-silver .fut-stat-lbl,
-.fut-card-silver .fut-stat-val,
-.fut-card-silver .fut-card-name,
-.fut-card-silver .fut-card-record-badge {
-  color: #0f172a !important;
-}
-
-.fut-card-silver .fut-card-record-badge {
-  background: rgba(15, 23, 42, 0.1);
-  border: 1px solid rgba(15, 23, 42, 0.15);
-}
-
-/* Cartinha Dourada Ícone (Gold Card para Ídolos Aposentados no Clube) */
+/* Moldura Metálica Dourada (Ídolos Aposentados no Clube) */
 .fut-card-gold {
-  background: linear-gradient(135deg, #fef08a 0%, #facc15 25%, #eab308 55%, #ca8a04 85%, #854d0e 100%);
-  border: 2px solid #fef08a;
-  color: #422006;
-  box-shadow: 0 12px 32px rgba(234, 179, 8, 0.45), inset 0 1px 3px rgba(255, 255, 255, 0.9);
+  background: linear-gradient(145deg, #fef9c3 0%, #eab308 22%, #fde047 48%, #a16207 76%, #fef08a 100%);
+  filter: drop-shadow(0 12px 26px rgba(161, 98, 7, 0.5));
+  --hof-accent: #fef08a;
+  --hof-frame-hi: #fefce8;
+  --hof-frame-mid: #facc15;
+  --hof-frame-dark: #854d0e;
+  --hof-pill-bg: linear-gradient(180deg, #fef9c3 0%, #facc15 55%, #ca8a04 100%);
+  --hof-pill-text: #422006;
+  --hof-ring-grad: conic-gradient(from 0deg, #fef9c3, #a16207, #ffffff, #eab308, #fde047, #713f12, #fef9c3);
 }
 
-.fut-card-gold .fut-card-top-tag {
-  color: #713f12;
-  border-bottom: 1px solid rgba(66, 32, 6, 0.2);
+.fut-card-gold:hover {
+  filter: drop-shadow(0 16px 32px rgba(234, 179, 8, 0.6)) drop-shadow(0 0 16px rgba(254, 240, 138, 0.5));
 }
 
-.fut-card-gold .fut-card-header,
-.fut-card-gold .fut-stat-lbl,
-.fut-card-gold .fut-stat-val,
-.fut-card-gold .fut-card-name,
-.fut-card-gold .fut-card-record-badge {
-  color: #422006 !important;
+.fut-card-outer-glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(125deg, transparent 20%, rgba(255, 255, 255, 0.7) 50%, transparent 80%);
+  background-size: 220% 220%;
+  transition: opacity 0.25s ease;
+  z-index: 1;
 }
 
-.fut-card-gold .fut-card-record-badge {
-  background: rgba(66, 32, 6, 0.12);
-  border: 1px solid rgba(66, 32, 6, 0.2);
+.fut-card:hover .fut-card-outer-glow {
+  opacity: 1;
+  animation: futBorderSweep 2.1s linear infinite;
 }
+
+/* Interior da Carta (fundo azul-marinho no FC 26 / esverdeado no FC 27) */
+.fut-card-inner {
+  position: relative;
+  z-index: 2;
+  background: linear-gradient(180deg, var(--hof-bg-top) 0%, var(--hof-bg-mid) 44%, var(--hof-bg-bot) 100%);
+  padding: 10px 10px 11px 10px;
+  clip-path: polygon(13px 0, calc(100% - 13px) 0, 100% 13px, 100% calc(100% - 13px), calc(100% - 13px) 100%, 13px 100%, 0 calc(100% - 13px), 0 13px);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28), inset 0 18px 34px rgba(255, 255, 255, 0.06);
+}
+
+/* Feixes diagonais sutis no fundo */
+.fut-card-bg-rays {
+  position: absolute;
+  inset: -20%;
+  pointer-events: none;
+  background:
+    linear-gradient(120deg, transparent 22%, var(--hof-ray) 36%, transparent 48%),
+    linear-gradient(60deg, transparent 58%, var(--hof-ray) 70%, transparent 82%);
+  opacity: 0.72;
+  transition: opacity 0.3s ease, transform 0.6s ease;
+  z-index: 0;
+}
+
+.fut-card:hover .fut-card-bg-rays {
+  opacity: 1;
+  transform: scale(1.06) rotate(2deg);
+}
+
+/* Varredura luminosa diagonal (sheen) ativada no hover */
+.fut-card-sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(112deg, transparent 28%, rgba(255, 255, 255, 0.08) 42%, rgba(255, 255, 255, 0.42) 50%, rgba(255, 255, 255, 0.08) 58%, transparent 72%);
+  transform: translateX(-130%);
+  z-index: 6;
+}
+
+.fut-card:hover .fut-card-sheen {
+  animation: futSheenSweep 1.65s ease-in-out infinite;
+}
+
+/* Faíscas / partículas metálicas nas laterais (aparecem no hover como no vídeo) */
+.fut-card-sparkles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 7;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+
+.fut-card:hover .fut-card-sparkles {
+  opacity: 1;
+}
+
+.fut-spark {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--hof-spark-color);
+  box-shadow: 0 0 8px 2px var(--hof-spark-color), 0 0 14px 3px rgba(255, 255, 255, 0.65);
+  opacity: 0;
+}
+
+.fut-card:hover .fut-spark {
+  animation: futSparkleTwinkle 1.6s ease-in-out infinite;
+}
+
+.fut-spark.s1 { top: 14%; left: 5px; animation-delay: 0.0s !important; }
+.fut-spark.s2 { top: 32%; left: 3px; width: 4px; height: 4px; animation-delay: 0.45s !important; }
+.fut-spark.s3 { top: 60%; left: 6px; animation-delay: 0.9s !important; }
+.fut-spark.s4 { top: 82%; left: 4px; width: 4px; height: 4px; animation-delay: 1.25s !important; }
+.fut-spark.s5 { top: 18%; right: 5px; animation-delay: 0.25s !important; }
+.fut-spark.s6 { top: 44%; right: 3px; width: 6px; height: 6px; animation-delay: 0.7s !important; }
+.fut-spark.s7 { top: 68%; right: 5px; width: 4px; height: 4px; animation-delay: 1.05s !important; }
+.fut-spark.s8 { top: 88%; right: 6px; animation-delay: 0.55s !important; }
 
 /* Elementos Estruturais da Carta */
 .fut-card-top-tag {
-  font-size: 0.65rem;
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  background: var(--hof-pill-bg);
+  color: var(--hof-pill-text);
+  font-size: 0.64rem;
   font-weight: 900;
   text-transform: uppercase;
-  letter-spacing: 0.8px;
+  letter-spacing: 0.75px;
   text-align: center;
-  padding: 2px 0 4px 0;
-  margin-bottom: 6px;
+  padding: 5px 8px;
+  margin-bottom: 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35), inset 0 1px 1px rgba(255, 255, 255, 0.9);
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.fut-card-header {
+.fut-tag-star {
+  font-size: 0.78rem;
+  line-height: 1;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.25));
+}
+
+.fut-card-hero {
+  position: relative;
+  z-index: 3;
+  width: 100%;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
+  min-height: 112px;
   margin-bottom: 6px;
 }
 
 .fut-card-rating {
+  position: absolute;
+  left: 6px;
+  top: 26px;
+  z-index: 5;
   display: flex;
   flex-direction: column;
   align-items: center;
-  line-height: 1;
+  line-height: 0.95;
+  color: #ffffff;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95), 0 0 10px rgba(0, 0, 0, 0.65);
 }
 
 .fut-rating-val {
-  font-size: 1.85rem;
+  font-size: 2.05rem;
   font-weight: 900;
   letter-spacing: -1px;
 }
 
 .fut-pos-val {
-  font-size: 0.8rem;
-  font-weight: 800;
+  font-size: 0.76rem;
+  font-weight: 900;
   text-transform: uppercase;
   margin-top: 2px;
+  letter-spacing: 0.5px;
 }
 
-.fut-card-face-wrap {
-  width: 66px;
-  height: 66px;
+.fut-card-face-ring {
+  width: 112px;
+  height: 112px;
   border-radius: 50%;
-  overflow: hidden;
-  background: rgba(0, 0, 0, 0.08);
-  border: 2px solid rgba(255, 255, 255, 0.6);
+  padding: 5px;
+  background: var(--hof-ring-grad);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5), inset 0 0 4px rgba(255, 255, 255, 0.75);
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.15);
+  transition: box-shadow 0.3s ease;
+}
+
+.fut-card:hover .fut-card-face-ring {
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.55), 0 0 16px rgba(255, 255, 255, 0.48);
+  animation: futRingGlow 2.4s linear infinite;
+}
+
+.fut-card-face-wrap {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 35%, #e2e8f0 0%, #94a3b8 100%);
+  border: 2px solid rgba(15, 23, 42, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .fut-card-face {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: center top;
 }
 
 .fut-card-name {
-  font-size: 0.92rem;
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  font-size: 1.18rem;
   font-weight: 900;
   text-align: center;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.8px;
+  color: #ffffff;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.7);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
+  padding: 0 4px;
 }
 
-.fut-card-divider {
-  height: 1px;
-  background: rgba(0, 0, 0, 0.15);
-  margin-bottom: 6px;
+.fut-card-stats-panel {
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  background: var(--hof-panel-bg);
+  border: 1px solid var(--hof-panel-line);
+  border-radius: 8px;
+  padding: 7px 6px;
+  box-sizing: border-box;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 .fut-card-stats-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 4px 6px;
+  gap: 5px 2px;
   text-align: center;
 }
 
@@ -8876,28 +9033,67 @@ button.danger:hover {
   align-items: baseline;
   justify-content: center;
   gap: 3px;
+  padding: 1px 2px;
+  border-right: 1px solid var(--hof-panel-line);
+}
+
+.fut-stat:nth-child(3n) {
+  border-right: none;
 }
 
 .fut-stat-val {
-  font-size: 0.82rem;
+  font-size: 0.88rem;
   font-weight: 900;
+  color: #ffffff;
 }
 
 .fut-stat-lbl {
-  font-size: 0.64rem;
+  font-size: 0.61rem;
   font-weight: 700;
-  opacity: 0.85;
+  color: rgba(226, 232, 240, 0.86);
+  letter-spacing: 0.25px;
 }
 
 .fut-card-record-badge {
+  position: relative;
+  z-index: 3;
+  width: 100%;
   margin-top: 8px;
-  padding: 5px 8px;
-  border-radius: 6px;
-  font-size: 0.72rem;
-  font-weight: 800;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--hof-pill-bg);
+  color: var(--hof-pill-text);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35), inset 0 1px 1px rgba(255, 255, 255, 0.9);
+  font-size: 0.68rem;
+  font-weight: 900;
   text-align: center;
   text-transform: uppercase;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.35px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@keyframes futSheenSweep {
+  0% { transform: translateX(-135%); }
+  75% { transform: translateX(135%); }
+  100% { transform: translateX(135%); }
+}
+
+@keyframes futBorderSweep {
+  0% { background-position: 0% 0%; }
+  100% { background-position: 220% 220%; }
+}
+
+@keyframes futSparkleTwinkle {
+  0%, 100% { opacity: 0; transform: scale(0.45); }
+  50% { opacity: 1; transform: scale(1.25); }
+}
+
+@keyframes futRingGlow {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.22); }
 }
 
 /* Grid de Ídolos Aposentados */

@@ -8643,6 +8643,42 @@ let currentMinifacesFilter = 'missing';
 let currentMinifacesSearch = '';
 let minifacesListenersInitialized = false;
 let minifaceCacheBuster = '';
+let excludedMinifaceIds = new Set();
+
+function getIncludedMissingMinifaceIds() {
+  if (!minifacesData || !Array.isArray(minifacesData.players)) return [];
+  return minifacesData.players
+    .filter(p => !p.has_miniface && !excludedMinifaceIds.has(Number(p.player_id)))
+    .map(p => Number(p.player_id))
+    .filter(id => id > 0);
+}
+
+function updateMinifaceBatchButtonLabel() {
+  const btn = document.getElementById("btnGenerateAllLua");
+  if (!btn || !minifacesData) return;
+  const totalMissing = (minifacesData.players || []).filter(p => !p.has_miniface).length;
+  const includedCount = getIncludedMissingMinifaceIds().length;
+  const labelSpan = btn.querySelector("span");
+  if (labelSpan) {
+    if (totalMissing > 0 && includedCount < totalMissing) {
+      labelSpan.textContent = `Gerar Script Lua (${includedCount}/${totalMissing} atletas)`;
+    } else {
+      labelSpan.textContent = `Gerar Script Lua (${includedCount} atletas)`;
+    }
+  }
+}
+
+window.toggleMinifaceExclude = function (playerId, isExcluded) {
+  const pid = Number(playerId);
+  if (!pid) return;
+  if (isExcluded) {
+    excludedMinifaceIds.add(pid);
+  } else {
+    excludedMinifaceIds.delete(pid);
+  }
+  updateMinifaceBatchButtonLabel();
+  renderMinifacesCards();
+};
 
 async function loadMinifacesStudio() {
   initMinifacesListeners();
@@ -8741,10 +8777,17 @@ function initMinifacesListeners() {
     btnRefresh.addEventListener("click", refreshMinifaces);
   }
 
-  // Botão Gerar Script Lua 1-Clique (para todos os pendentes)
+  // Botão Gerar Script Lua 1-Clique (para todos os pendentes não excluídos)
   const btnGenerateAll = document.getElementById("btnGenerateAllLua");
   if (btnGenerateAll) {
-    btnGenerateAll.addEventListener("click", () => generateMinifacesLua());
+    btnGenerateAll.addEventListener("click", () => {
+      const includedIds = getIncludedMissingMinifaceIds();
+      if (includedIds.length === 0) {
+        showToast("Nenhum atleta selecionado para gerar o script (todos foram excluídos ou já possuem miniface).", "warning");
+        return;
+      }
+      generateMinifacesLua(includedIds);
+    });
   }
 
   // Botão Salvar Pasta
@@ -8819,17 +8862,27 @@ function renderMinifacesCards() {
 
   let html = "";
   filtered.forEach(p => {
+    const pidNum = Number(p.player_id);
+    const isExcluded = !p.has_miniface && excludedMinifaceIds.has(pidNum);
     const cardClass = p.has_miniface ? "has-face" : "missing-face";
     const statusPill = p.has_miniface 
       ? `<span class="mf-status-pill ready"><i data-lucide="check" style="width:12px;height:12px;"></i> No Jogo & App</span>`
-      : `<span class="mf-status-pill missing"><i data-lucide="alert-circle" style="width:12px;height:12px;"></i> Sem Miniface</span>`;
+      : (isExcluded
+        ? `<span class="mf-status-pill" style="background: rgba(148,163,184,0.18); color: #cbd5e1; border: 1px solid rgba(148,163,184,0.35);"><i data-lucide="eye-off" style="width:12px;height:12px;"></i> Excluído do Lote</span>`
+        : `<span class="mf-status-pill missing"><i data-lucide="alert-circle" style="width:12px;height:12px;"></i> Sem Miniface</span>`);
 
-    const noFaceTag = !p.has_miniface ? `<div class="mf-no-face-tag">SEM FOTO</div>` : "";
+    const noFaceTag = !p.has_miniface && !isExcluded ? `<div class="mf-no-face-tag">SEM FOTO</div>` : "";
     const buster = minifaceCacheBuster ? (p.face_url && p.face_url.includes('?') ? '&' : '?') + 't=' + minifaceCacheBuster : '';
     const imgUrl = (p.face_url || '/assets/heads/notfound.png') + buster;
+    const excludeCheckboxHtml = !p.has_miniface ? `
+      <label style="display:flex; align-items:center; gap:6px; font-size:0.74rem; color:${isExcluded ? '#fca5a5' : '#cbd5e1'}; cursor:pointer; margin-top:6px; user-select:none;">
+        <input type="checkbox" ${isExcluded ? 'checked' : ''} onchange="window.toggleMinifaceExclude(${pidNum}, this.checked)" style="accent-color:#f59e0b; width:14px; height:14px; cursor:pointer;">
+        <span>Excluir do script em lote (já tem imagem no app)</span>
+      </label>
+    ` : "";
 
     html += `
-      <div class="mf-player-card ${cardClass}">
+      <div class="mf-player-card ${cardClass}" style="${isExcluded ? 'opacity: 0.58; border-color: rgba(148,163,184,0.35);' : ''}">
         <div class="mf-card-top">
           <div class="mf-avatar-wrap">
             <img src="${imgUrl}" class="mf-avatar-img" onerror="this.src='/assets/heads/notfound.png'" alt="${p.name}">
@@ -8843,6 +8896,7 @@ function renderMinifacesCards() {
               <span class="mf-source-chip">${p.source}</span>
             </div>
             <div class="mf-id-badge">ID: #${p.player_id}</div>
+            ${excludeCheckboxHtml}
           </div>
         </div>
 
@@ -8857,6 +8911,7 @@ function renderMinifacesCards() {
   });
 
   container.innerHTML = html;
+  updateMinifaceBatchButtonLabel();
   initLucideIcons();
 }
 

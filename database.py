@@ -2315,7 +2315,9 @@ def sync_full_career(save_id, full_data, purge_previous=False):
                 cname = normalize_competition_name(lg_name) if (lg_name and lg_name.lower() not in ("competição", "competicao", "liga")) else "Campeonato Nacional"
                 stage_order = 1
             elif 4 <= total_teams <= 12:
-                cname = "Campeonato Estadual / Fase de Grupos"
+                _tids = {int(r.get("team_id", 0)) for r in tabela if int(r.get("team_id", 0)) > 0}
+                inferred = _infer_comp_name_from_matches(cur, save_id, season_year, _tids, team_id)
+                cname = inferred if inferred else "Campeonato Estadual / Fase de Grupos"
                 stage_order = 1
 
             if not cname:
@@ -3703,6 +3705,73 @@ def auto_sync_libertadores_group_standings(save_id="carreira_ativa", season_year
     conn.close()
     return True
 
+def _infer_comp_name_from_matches(cur, save_id, season_year, table_tids, user_team_id=0):
+    """
+    Cruza os clubes de uma tabela de classificacao com as partidas reais (matches e calendar_fixtures)
+    da mesma temporada para identificar automaticamente competicoes sem nome no Live Editor
+    (ex: Copa do Nordeste, Copa Verde, Copas Regionais, etc.).
+    """
+    if not table_tids or len(table_tids) < 3:
+        return ""
+    skip_names = {"competição", "competicao", "campeonato estadual / fase de grupos", "campeonato principal", ""}
+    counts = {}
+    try:
+        cur.execute("""
+            SELECT competition_name, home_team_id, away_team_id
+            FROM matches
+            WHERE save_id = ? AND season_year = ?
+        """, (save_id, str(season_year)))
+        for r in cur.fetchall():
+            cn = str(r["competition_name"] or "").strip()
+            if cn.lower() in skip_names or cn.startswith("Liga #"):
+                continue
+            h_id = int(r["home_team_id"] or 0)
+            a_id = int(r["away_team_id"] or 0)
+            if h_id in table_tids and a_id in table_tids:
+                norm_cn = normalize_competition_name(cn) or cn
+                counts[norm_cn] = counts.get(norm_cn, 0) + 2
+    except Exception:
+        pass
+
+    if user_team_id and int(user_team_id) in table_tids:
+        try:
+            cur.execute("""
+                SELECT competition_name, opponent_id
+                FROM calendar_fixtures
+                WHERE save_id = ? AND season_year = ?
+            """, (save_id, str(season_year)))
+            for r in cur.fetchall():
+                cn = str(r["competition_name"] or "").strip()
+                if cn.lower() in skip_names or cn.startswith("Liga #"):
+                    continue
+                opp_id = int(r["opponent_id"] or 0)
+                if opp_id in table_tids:
+                    norm_cn = normalize_competition_name(cn) or cn
+                    counts[norm_cn] = counts.get(norm_cn, 0) + 1
+        except Exception:
+            pass
+
+    if not counts:
+        return ""
+    # Preferir competicoes que ainda nao possuem tabela propria em standings (evita roubar nome do Estadual/Liga)
+    existing_comps = set()
+    try:
+        cur.execute("""
+            SELECT DISTINCT competition_name FROM standings
+            WHERE save_id = ? AND season_year = ? AND competition_name != 'Campeonato Estadual / Fase de Grupos'
+        """, (save_id, str(season_year)))
+        existing_comps = {str(r[0]).lower() for r in cur.fetchall() if r[0]}
+    except Exception:
+        pass
+
+    ranked = sorted(
+        counts.items(),
+        key=lambda kv: (0 if kv[0].lower() in existing_comps else 1, kv[1]),
+        reverse=True,
+    )
+    return ranked[0][0] if ranked else ""
+
+
 def get_current_standings(save_id, season_year=None):
     """
     Retorna as tabelas de classificação e fases eliminatórias (mata-mata) das competições relevantes na temporada ativa.
@@ -3741,28 +3810,38 @@ def get_current_standings(save_id, season_year=None):
     save_info = cur.fetchone()
     user_team_id = save_info["current_team_id"] if save_info else 0
 
-    # Auto-correção de dados antigos: se a 2ª Fase da Série C (4 clubes) foi gravada como
-    # "Campeonato Estadual / Fase de Grupos", reclassifica automaticamente para Série C - 2ª Fase.
+    # Auto-correção de dados antigos: se a 2ª Fase da Série C (4 clubes) ou outra competição
+    # identificada no calendário/jogos (ex: Copa do Nordeste) foi gravada como
+    # "Campeonato Estadual / Fase de Grupos", reclassifica automaticamente para o nome real.
     try:
         cur.execute("""
             SELECT team_id FROM standings
             WHERE save_id = ? AND season_year = ? AND competition_name = 'Campeonato Estadual / Fase de Grupos'
         """, (save_id, season_year))
         est_tids = [int(r[0]) for r in cur.fetchall() if r[0]]
-        if len(est_tids) == 4:
-            cur.execute("""
-                SELECT team_id FROM standings
-                WHERE save_id = ? AND season_year = ?
-                  AND competition_name IN ('Brasileirão Série C', 'Série C')
-            """, (save_id, season_year))
-            sc_tids = {int(r[0]) for r in cur.fetchall() if r[0]}
-            if sc_tids and sum(1 for tid in est_tids if tid in sc_tids) >= 3:
+        if est_tids:
+            resolved_name = ""
+            resolved_stage = 1
+            if len(est_tids) == 4:
+                cur.execute("""
+                    SELECT team_id FROM standings
+                    WHERE save_id = ? AND season_year = ?
+                      AND competition_name IN ('Brasileirão Série C', 'Série C')
+                """, (save_id, season_year))
+                sc_tids = {int(r[0]) for r in cur.fetchall() if r[0]}
+                if sc_tids and sum(1 for tid in est_tids if tid in sc_tids) >= 3:
+                    resolved_name = "Brasileirão Série C - 2ª Fase (Quadrangular)"
+                    resolved_stage = 2
+            if not resolved_name:
+                resolved_name = _infer_comp_name_from_matches(cur, save_id, season_year, set(est_tids), user_team_id)
+                resolved_stage = 1
+            if resolved_name:
                 cur.execute("""
                     SELECT COUNT(*) FROM standings
-                    WHERE save_id = ? AND season_year = ? AND competition_name = 'Brasileirão Série C - 2ª Fase (Quadrangular)'
-                """, (save_id, season_year))
-                has_quad = (cur.fetchone()[0] or 0) > 0
-                if has_quad:
+                    WHERE save_id = ? AND season_year = ? AND competition_name = ?
+                """, (save_id, season_year, resolved_name))
+                already_has = (cur.fetchone()[0] or 0) > 0
+                if already_has:
                     cur.execute("""
                         DELETE FROM standings
                         WHERE save_id = ? AND season_year = ? AND competition_name = 'Campeonato Estadual / Fase de Grupos'
@@ -3770,9 +3849,9 @@ def get_current_standings(save_id, season_year=None):
                 else:
                     cur.execute("""
                         UPDATE standings
-                        SET competition_name = 'Brasileirão Série C - 2ª Fase (Quadrangular)', stage_order = 2
+                        SET competition_name = ?, stage_order = ?
                         WHERE save_id = ? AND season_year = ? AND competition_name = 'Campeonato Estadual / Fase de Grupos'
-                    """, (save_id, season_year))
+                    """, (resolved_name, resolved_stage, save_id, season_year))
                 conn.commit()
     except Exception:
         pass

@@ -181,6 +181,24 @@ def get_competition_rules(comp_name, total_teams=0, has_knockout=False):
             "zones": [],
         }
 
+    # 8B. COPAS REGIONAIS (COPA DO NORDESTE / COPA VERDE / COPA SUL-SUDESTE)
+    if any(k in n for k in ("copa do nordeste", "copa verde", "sul-sudeste")):
+        q_max = 4 if tc >= 7 else 2
+        return {
+            "category": "regional_cup",
+            "format_type": "groups_knockout",
+            "hide_table": False,
+            "hero_desc": (
+                f"{comp_name} • Fase de Grupos seguida de Mata-Mata eliminatório. "
+                f"Os {q_max} primeiros colocados do grupo avançam às fases decisivas."
+            ),
+            "table_title": f"{comp_name} • Fase de Grupos ({tc or 5} Clubes)",
+            "zones": [
+                {"min": 1, "max": q_max, "class": "zone-g4", "pill": "g4", "label": f"1º–{q_max}º • Classificados ao Mata-Mata"},
+                {"min": q_max + 1, "max": max(q_max + 1, tc), "class": "zone-z4", "pill": "z4", "label": "Eliminados na Fase de Grupos"},
+            ],
+        }
+
     # 9. CAMPEONATO PERNAMBUCANO
     if "pernambuc" in n:
         if tc >= 8:

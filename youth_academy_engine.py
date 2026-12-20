@@ -760,17 +760,13 @@ def format_youth_player(raw, current_save_date=None):
     }
 
 def _load_live_player_extras(save_id="carreira_ativa"):
-    """Carrega idade, potencial, OVR e atributos ao vivo do banco SQLite para enriquecer o elenco."""
+    """Carrega idade, potencial, OVR e TODOS os atributos ao vivo do banco SQLite para enriquecer o elenco."""
     extras = {}
     try:
         conn = database.get_db()
         cur = conn.cursor()
         cur.execute("""
-            SELECT player_id, name, position, overall_rating, potential, age, market_value, weekly_wage,
-                   sprintspeed, acceleration, finishing, shotpower, longshots, headingaccuracy,
-                   shortpassing, longpassing, vision, crossing, dribbling, ballcontrol,
-                   agility, strength, stamina, jumping, standingtackle, slidingtackle,
-                   interceptions, defensiveawareness
+            SELECT *
             FROM scout_live_players
             WHERE save_id = ?
         """, (save_id,))
@@ -792,6 +788,48 @@ def _load_live_player_extras(save_id="carreira_ativa"):
     except Exception as e:
         print(f"[YOUTH] Aviso ao ler extras de atletas no SQLite: {e}")
     return extras
+
+
+_LIVE_ATTR_KEYS = (
+    "sprintspeed", "acceleration", "finishing", "shotpower", "longshots", "headingaccuracy",
+    "shortpassing", "longpassing", "vision", "crossing", "dribbling", "ballcontrol",
+    "agility", "balance", "strength", "stamina", "jumping", "aggression",
+    "standingtackle", "slidingtackle", "interceptions", "defensiveawareness",
+    "gkdiving", "gkhandling", "gkkicking", "gkpositioning", "gkreflexes",
+)
+
+
+def _merge_live_extras(p_copy, ex):
+    """Mescla OVR, potencial, idade e atributos reais ao vivo (scout_live_players + player_live_attributes)."""
+    if not ex:
+        return p_copy
+    if not p_copy.get("overall_rating") and p_copy.get("overall"):
+        p_copy["overall_rating"] = p_copy["overall"]
+    if ex.get("overall_rating") and (not p_copy.get("overall_rating") or int(ex["overall_rating"]) > 0):
+        # Prioriza overall_rating do JSON se presente; senão usa o do scout_live_players
+        if not p_copy.get("overall_rating"):
+            p_copy["overall_rating"] = ex["overall_rating"]
+    if ex.get("potential") and not p_copy.get("potential"):
+        p_copy["potential"] = ex["potential"]
+    if not p_copy.get("age") and ex.get("age"):
+        p_copy["age"] = ex["age"]
+    if not p_copy.get("market_value") and ex.get("market_value"):
+        p_copy["market_value"] = ex["market_value"]
+    if not p_copy.get("weekly_wage") and ex.get("weekly_wage"):
+        p_copy["weekly_wage"] = ex["weekly_wage"]
+
+    attrs = dict(p_copy.get("attributes") or {})
+    for k in _LIVE_ATTR_KEYS:
+        if (k not in attrs or not attrs.get(k)) and ex.get(k):
+            attrs[k] = ex[k]
+    live_sub = ex.get("live_attrs")
+    if isinstance(live_sub, dict):
+        for k, v in live_sub.items():
+            if (k not in attrs or not attrs.get(k)) and v:
+                attrs[k] = v
+    if attrs:
+        p_copy["attributes"] = attrs
+    return p_copy
 
 def get_first_team_squad(save_id="carreira_ativa"):
     """
@@ -834,12 +872,9 @@ def get_first_team_squad(save_id="carreira_ativa"):
                             pass
                     seen.add(pid)
                     p_copy = dict(p)
-                    # Enriquecer idade / atributos ao vivo do SQLite quando ausentes no JSON
+                    # Enriquecer idade / OVR / atributos ao vivo do SQLite (scout_live_players + player_live_attributes)
                     ex = live_extras.get(pid, {})
-                    if not p_copy.get("age") and ex.get("age"):
-                        p_copy["age"] = ex["age"]
-                    if not p_copy.get("attributes") and ex.get("live_attrs"):
-                        p_copy["attributes"] = ex["live_attrs"]
+                    _merge_live_extras(p_copy, ex)
                     active_players.append(p_copy)
 
                 if active_players:
@@ -880,10 +915,7 @@ def get_first_team_squad(save_id="carreira_ativa"):
                 seen.add(pid)
                 rd = dict(r)
                 ex = live_extras.get(pid, {})
-                if ex.get("age"):
-                    rd["age"] = ex["age"]
-                if ex.get("live_attrs"):
-                    rd["attributes"] = ex["live_attrs"]
+                _merge_live_extras(rd, ex)
                 active_players.append(rd)
         conn.close()
         return active_players
@@ -1086,7 +1118,7 @@ def get_position_rivals(pos, first_team_players):
             seen.add(pid)
             prof = fcm_resolver.get_full_player_profile(pid)
             p_name = p.get("player_name") or p.get("name") or prof.get("common_name") or f"Atleta #{pid}"
-            p_ovr = int(p.get("overall_rating") or prof.get("ovr") or 60)
+            p_ovr = int(p.get("overall_rating") or p.get("overall") or prof.get("ovr") or 60)
             p_pot = int(p.get("potential") or prof.get("pot") or p_ovr)
             p_age = p.get("age") or prof.get("age")
             p_pos_pt = translate_pos(raw_p_pos)
@@ -1120,11 +1152,13 @@ def get_position_rivals(pos, first_team_players):
                 "position_raw": raw_p_pos,
                 "position_br": p_pos_pt,
                 "ovr": p_ovr,
+                "overall": p_ovr,
                 "potential": p_pot,
                 "age": p_age,
                 "weekly_wage": p.get("weekly_wage", 0),
                 "market_value": p.get("market_value", 0),
                 "card_attrs": card,
+                "card": card,
                 "categories": prof.get("categories", []),
                 "radar_values": radar_vals
             }

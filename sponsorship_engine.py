@@ -339,31 +339,21 @@ def evaluate_club_historical_context(save_id="carreira_ativa"):
         except Exception:
             has_new_year_pending = True
 
-    # Janelas Oficiais de Reunião de Patrocínios & Orçamento:
-    # - Janeiro (todos os anos): Início da Temporada — Contratos, Cota de TV, Recall & 1ª Parcela
-    #   (garante que o dinheiro entre APÓS a virada anual do EA FC, evitando que o jogo apague o valor!)
-    # - Julho e Agosto (todos os anos): Reunião de Meio de Temporada — Reavaliação do Ano & 2ª Parcela
-    # - Dezembro: Fechamento esportivo apenas (liberação financeira fica bloqueada até Janeiro!)
+    # Janelas Oficiais de Patrocínios (PARCELA ÚNICA ANUAL 100% À VISTA):
+    # - Janeiro (todos os anos): Início da Temporada — Novas Propostas (baseadas no desempenho do ano anterior),
+    #   Renovações, Cota de TV e Pagamento em Parcela ÚNICA (100% à vista no orçamento do clube).
+    # - Demais meses: Contratos vigentes em andamento; próximas negociações abrem em Janeiro.
     if month_num == 1:
         window_state = "INICIO_TEMPORADA"
         if is_first_season:
-            window_label = f"Reunião de Planejamento & 1ª Parcela — Início da Carreira (Janeiro/{active_season})"
+            window_label = f"Planejamento & Patrocínios — Início da Carreira (Janeiro/{active_season} • Parcela Única 100%)"
         else:
-            window_label = f"Reunião de Início de Temporada — TV, Recall & 1ª Parcela (Janeiro/{active_season})"
+            window_label = f"Abertura de Temporada — Novos Patrocínios & Cota de TV (Janeiro/{active_season} • Parcela Única 100%)"
         window_open = True
-    elif month_num in (7, 8):
-        mes_nome = "Agosto" if month_num == 8 else "Julho"
-        window_state = "MEIO_TEMPORADA"
-        window_label = f"Reunião de Meio de Temporada & 2ª Parcela ({mes_nome}/{active_season} • Aberto Jul-Ago)"
-        window_open = True
-    elif month_num == 12:
-        window_state = "FORA_DE_EPOCA"
-        window_label = f"Fechamento Esportivo ({cur_date} • Patrocínios & 1ª Parcela abrem em Janeiro para não perder o orçamento na virada)"
-        window_open = False
     else:
         window_state = "FORA_DE_EPOCA"
-        prox_janela = "Julho/Agosto (2ª Parcela)" if month_num < 7 else "Janeiro (1ª Parcela & Planejamento)"
-        window_label = f"Competições em Andamento ({cur_date} • Próxima: {prox_janela})"
+        next_yr_lbl = int(active_season) + 1 if str(active_season).isdigit() else active_season
+        window_label = f"Temporada em Andamento ({cur_date} • Patrocínios pagos em Parcela Única 100% em Janeiro/{next_yr_lbl})"
         window_open = False
 
     # Construir linha do tempo contínua de todas as temporadas (Memória Histórica)
@@ -720,11 +710,11 @@ def generate_slot_proposals(save_id="carreira_ativa", slot_type="MASTER"):
     proposals = []
     profiles = [
         {
-            "profile_tag": "CAIXA IMEDIATO (60% À VISTA • +28% VALORIZAÇÃO)",
+            "profile_tag": "PARCELA ÚNICA ANUAL (100% À VISTA • +28% VALORIZAÇÃO)",
             "buyout_pct_boost": 0.28 + champ_boost,
             "upfront_factor": 1.05,
             "bonus_factor": 0.80,
-            "upfront_pct": 0.60,
+            "upfront_pct": 1.0,
             "duration_months": 12 if slot_type != "MASTER" else 24,
             "duration_years": 1 if slot_type != "MASTER" else 2,
             "goal_desc": "Garantir Vaga no G-6 do Brasileirão Série A e avançar às Quartas de Copa" if ctx["division"] == "A" else "Brigar no G-4 pelo Acesso de Divisão",
@@ -732,11 +722,11 @@ def generate_slot_proposals(save_id="carreira_ativa", slot_type="MASTER"):
             "covers_buyout_pct": 0.50
         },
         {
-            "profile_tag": "PARCERIA DE ELITE (55% À VISTA + 100% DA MULTA PAGA • +38% VALORIZAÇÃO)",
+            "profile_tag": "PARCERIA DE ELITE (100% À VISTA + MULTA PAGA • +38% VALORIZAÇÃO)",
             "buyout_pct_boost": 0.38 + champ_boost,
             "upfront_factor": 1.0,
             "bonus_factor": 1.05,
-            "upfront_pct": 0.55,
+            "upfront_pct": 1.0,
             "duration_months": 12 if slot_type == "SHORTS" else 24,
             "duration_years": 1 if slot_type == "SHORTS" else 2,
             "goal_desc": "Classificação Direta no G-4 da Libertadores e Final de Copa Nacional" if ctx["division"] == "A" else "Conquistar o Acesso Direto com Vice-Liderança",
@@ -744,11 +734,11 @@ def generate_slot_proposals(save_id="carreira_ativa", slot_type="MASTER"):
             "covers_buyout_pct": 1.0
         },
         {
-            "profile_tag": "SUPER BÔNUS DE CAMPEÃO (ALTO TETO • +50% VALORIZAÇÃO)",
+            "profile_tag": "SUPER BÔNUS DE CAMPEÃO (100% À VISTA • +50% VALORIZAÇÃO)",
             "buyout_pct_boost": 0.50 + champ_boost,
             "upfront_factor": 0.90,
             "bonus_factor": 1.35,
-            "upfront_pct": 0.50,
+            "upfront_pct": 1.0,
             "duration_months": 24,
             "duration_years": 2,
             "goal_desc": "Obrigação de Título Oficial na Temporada (Série A, Copa do Brasil ou Libertadores)" if ctx["division"] == "A" else "Ser Campeão com Título da Divisão",
@@ -760,16 +750,14 @@ def generate_slot_proposals(save_id="carreira_ativa", slot_type="MASTER"):
     for idx, b in enumerate(selected):
         prof = profiles[idx % len(profiles)]
         if is_buyout_scenario and cur_deal_annual > 0:
-            # Em cenário de quebra de contrato (Mesa de Rescisão), a marca concorrente DEVE
-            # cobrir o contrato atual com um salto expressivo de +28% a +50% (não apenas uma diferença irrisória de 1M)
             target_annual = max((slot_upfront_ref + slot_bonus_ref), cur_deal_annual * (1.0 + prof["buyout_pct_boost"]))
-            upfront_val = round((target_annual * prof["upfront_pct"]) / 10000.0) * 10000.0
-            bonus_val = round((target_annual * (1.0 - prof["upfront_pct"])) / 10000.0) * 10000.0
-            total_annual = upfront_val + bonus_val
+            total_annual = round(target_annual / 10000.0) * 10000.0
         else:
-            upfront_val = round((slot_upfront_ref * prof["upfront_factor"]) / 5000.0) * 5000.0
-            bonus_val = round((slot_bonus_ref * prof["bonus_factor"]) / 5000.0) * 5000.0
-            total_annual = upfront_val + bonus_val
+            raw_upfront = round((slot_upfront_ref * prof["upfront_factor"]) / 5000.0) * 5000.0
+            raw_bonus = round((slot_bonus_ref * prof["bonus_factor"]) / 5000.0) * 5000.0
+            total_annual = raw_upfront + raw_bonus
+        upfront_val = total_annual
+        bonus_val = 0.0
 
         diff_amt = max(0.0, total_annual - cur_deal_annual) if is_buyout_scenario else 0.0
         diff_pct = int(round((diff_amt / cur_deal_annual) * 100.0)) if (is_buyout_scenario and cur_deal_annual > 0) else 0
@@ -787,8 +775,8 @@ def generate_slot_proposals(save_id="carreira_ativa", slot_type="MASTER"):
             "duration_years": prof["duration_years"],
             "annual_value": total_annual,
             "upfront_amount": upfront_val,
-            "midseason_bonus_amount": bonus_val,
-            "upfront_pct": int(round((upfront_val / total_annual) * 100)) if total_annual > 0 else 55,
+            "midseason_bonus_amount": 0.0,
+            "upfront_pct": 100,
             "goal_description": prof["goal_desc"],
             "goal_strict_buyout": prof["goal_strict"],
             "existing_contract": current_slot_deal,
@@ -1226,7 +1214,7 @@ def deploy_accumulated_season_budget_script(save_id="carreira_ativa"):
     total_immediate = 0.0
     for d in active_deals:
         if d.get("status") == "ACTIVE":
-            amt = float(d.get("upfront_amount") or 0.0)
+            amt = float(d.get("annual_value") or d.get("upfront_amount") or 0.0)
             total_immediate += amt
             parts_desc.append(f"{d['brand_name']} (${amt:,.0f})")
 
@@ -1378,9 +1366,9 @@ def sign_sponsorship_contract(save_id, payload):
         }
 
     termination_fee = float(prop.get("termination_fee") or 0.0)
-    upfront_gross = float(prop["upfront_amount"])
-    bonus_amount = float(prop["midseason_bonus_amount"])
     annual_val = float(prop["annual_value"])
+    upfront_gross = annual_val
+    bonus_amount = 0.0
     dur_years = int(prop["duration_years"])
     dur_months = int(prop["duration_months"])
     goal_text = prop["goal_description"]
@@ -1411,16 +1399,16 @@ def sign_sponsorship_contract(save_id, payload):
             start_season, end_season, duration_months, annual_value, upfront_pct,
             upfront_amount, midseason_bonus_amount, upfront_paid, midseason_paid,
             goal_description, status, last_recall_season, buyout_absorbed
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, 'ACTIVE', ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, 'ACTIVE', ?, ?)
     """, (
         save_id, slot_type, prop["brand_id"], prop["brand_name"], prop["brand_segment"],
         prop["logo_url"], prop["slogan"], s_year, end_season, dur_months,
-        annual_val, float(prop["upfront_pct"]) / 100.0, upfront_gross, bonus_amount,
+        annual_val, 1.0, upfront_gross, 0.0,
         goal_text, s_year, buyout_absorbed
     ))
 
     ref_key = f"SPONS_SIGN_{s_year}_{slot_type}_{prop['brand_id'].upper()}_{int(datetime.datetime.now().timestamp())}"
-    ev_title = f"Assinatura {SLOT_SHARES[slot_type]['name']}: {prop['brand_name']} (1ª Parcela À Vista)"
+    ev_title = f"Assinatura {SLOT_SHARES[slot_type]['name']}: {prop['brand_name']} (Parcela Única 100%)"
     ev_desc = f"Contrato {s_year}-{end_season} firmado com {prop['brand_name']}. {buyout_note}".strip()
 
     cur.execute("""
@@ -1469,58 +1457,46 @@ def trigger_midseason_or_recall(save_id, sponsorship_id, action_type="MIDSEASON"
 
     deal = dict(row)
     if action_type == "MIDSEASON":
-        if int(deal.get("midseason_paid") or 0) == 1:
-            conn.close()
-            return {"status": "error", "message": "A 2ª parcela semestral deste contrato já foi liberada nesta temporada!"}
-
-        # Trava Estrita de Calendário: A 2ª parcela só pode ser liberada na janela de Meio de Temporada (Julho e Agosto)
-        if ctx.get("month_num", 1) not in (7, 8):
-            conn.close()
-            return {
-                "status": "error",
-                "message": f"Liberação bloqueada pela governança! A data atual do save é {ctx['in_game_date']} (Mês {ctx['month_num']:02d}). A 2ª parcela semestral só pode ser liberada na Reunião de Meio de Temporada (Julho e Agosto), mediante avaliação do desempenho da equipe."
-            }
-
-        amount = float(deal["midseason_bonus_amount"])
-        cur.execute("UPDATE club_sponsorships SET midseason_paid = 1 WHERE id = ?", (deal["id"],))
-        ref_key = f"SPONS_MID_{s_year}_{deal['slot_type']}_{deal['brand_id']}"
-        ev_title = f"2ª Parcela Semestral (Metas em Dia): {deal['brand_name']}"
-        ev_desc = f"Diretoria e {deal['brand_name']} aprovaram o encaminhamento das metas esportivas ({deal['goal_description']})."
+        conn.close()
+        return {
+            "status": "error",
+            "message": "Os patrocínios agora são pagos em Parcela Única (100% à vista) no início do ano em Janeiro. Novas propostas abrem na virada da temporada."
+        }
     else:
-        # Recall / Planejamento Anual (SEMPRE em Janeiro, após a virada de orçamento do EA FC!)
+        # Recall / Renovação Anual em Janeiro (Parcela Única 100%!)
         if str(deal.get("last_recall_season")) == str(s_year):
             conn.close()
-            return {"status": "error", "message": f"O Recall e reajuste anual de {s_year} já foi aplicado para {deal['brand_name']}!"}
+            return {"status": "error", "message": f"A renovação anual de {s_year} já foi aplicada para {deal['brand_name']}!"}
 
         is_planning_window = ctx.get("window_state") in ("INICIO_TEMPORADA", "FIM_TEMPORADA")
         if not is_planning_window:
             conn.close()
             return {
                 "status": "error",
-                "message": f"Recall anual bloqueado! A data atual do save é {ctx['in_game_date']}. A renovação e 1ª parcela dos patrocínios abrem em Janeiro (após a virada do orçamento no jogo)."
+                "message": f"Renovação anual bloqueada! A data atual do save é {ctx['in_game_date']}. As negociações e pagamento em parcela única abrem em Janeiro."
             }
 
         boost_pct = 0.45 if ctx["is_defending_serie_a_champ"] else (0.30 if len(ctx["prev_season_titles"]) > 0 else 0.20)
         new_annual = round((float(deal["annual_value"]) * (1.0 + boost_pct)) / 10000.0) * 10000.0
-        new_upfront = round((new_annual * 0.58) / 5000.0) * 5000.0
-        new_bonus = new_annual - new_upfront
-        amount = new_upfront
+        new_upfront = new_annual
+        new_bonus = 0.0
+        amount = new_annual
 
         cur.execute("""
             UPDATE club_sponsorships SET
                 annual_value = ?,
                 upfront_amount = ?,
-                midseason_bonus_amount = ?,
+                midseason_bonus_amount = 0.0,
                 upfront_paid = 1,
-                midseason_paid = 0,
+                midseason_paid = 1,
                 last_recall_season = ?,
                 recall_pct_applied = ?
             WHERE id = ?
-        """, (new_annual, new_upfront, new_bonus, s_year, boost_pct * 100.0, deal["id"]))
+        """, (new_annual, new_upfront, s_year, boost_pct * 100.0, deal["id"]))
 
         ref_key = f"SPONS_RECALL_{s_year}_{deal['slot_type']}_{deal['brand_id']}"
-        ev_title = f"Recall Anual (+{int(boost_pct*100)}% Valorização) & 1ª Parcela {s_year}: {deal['brand_name']}"
-        ev_desc = f"Após as conquistas de {ctx['prev_season']}, a {deal['brand_name']} reajustou o contrato para $ {new_annual:,.0f}/ano para blindar o clube do assédio concorrente."
+        ev_title = f"Renovação Anual (+{int(boost_pct*100)}% Valorização) {s_year}: {deal['brand_name']} (Parcela Única 100%)"
+        ev_desc = f"Após o desempenho em {ctx['prev_season']}, a {deal['brand_name']} reajustou o contrato para $ {new_annual:,.0f}/ano em parcela única."
 
     script_file, _, lua_code = deploy_lua_budget_script(save_id, amount, ev_title, ref_key)
     cur.execute("""
@@ -1934,12 +1910,6 @@ def get_full_sponsorship_dashboard(save_id="carreira_ativa", allow_negotiation=F
             slot_proposals = generate_slot_proposals(save_id, slot_key)
             is_locked = False
 
-        can_claim_mid = bool(
-            active_slot 
-            and int(active_slot.get("midseason_paid") or 0) == 0 
-            and ctx.get("month_num", 1) in (7, 8)
-        )
-
         slots_data[slot_key] = {
             "slot_type": slot_key,
             "slot_name": SLOT_SHARES[slot_key]["name"],
@@ -1947,9 +1917,9 @@ def get_full_sponsorship_dashboard(save_id="carreira_ativa", allow_negotiation=F
             "is_contract_locked": is_locked,
             "can_open_year_end_rescission": can_year_end_rescission,
             "can_recall_january": can_recall,
-            "can_claim_midseason": can_claim_mid,
-            "midseason_target_date": f"01/07/{ctx['active_season']}",
-            "midseason_blocked": bool(active_slot and int(active_slot.get("midseason_paid") or 0) == 0 and ctx.get("month_num", 1) < 7),
+            "can_claim_midseason": False,
+            "midseason_target_date": f"01/01/{int(ctx['active_season']) + 1 if str(ctx['active_season']).isdigit() else ctx['active_season']}",
+            "midseason_blocked": False,
             "proposals": slot_proposals
         }
 
@@ -1973,19 +1943,8 @@ def get_full_sponsorship_dashboard(save_id="carreira_ativa", allow_negotiation=F
     ceiling = float(ctx["tier_config"]["extra_ceiling"]) * (1.35 if ctx["is_defending_serie_a_champ"] else 1.0)
     remaining_ceiling = max(0.0, ceiling - extra_used)
 
-    # Verbas restantes de Meio de Ano (Julho/2030) - 2ª Parcela Semestral dos Patrocínios Ativos
     midseason_slots_pending = []
     total_midseason_pending = 0.0
-    for d in active_deals:
-        if d.get("status") == "ACTIVE" and int(d.get("midseason_paid") or 0) == 0:
-            amt = float(d.get("midseason_bonus_amount") or 0.0)
-            total_midseason_pending += amt
-            midseason_slots_pending.append({
-                "slot_type": d["slot_type"],
-                "slot_name": SLOT_SHARES.get(d["slot_type"], {}).get("name", d["slot_type"]),
-                "brand_name": d["brand_name"],
-                "amount": amt
-            })
 
     # Premiações esportivas são calculadas e creditadas diretamente pelo próprio EA FC
     # na virada de temporada (o Live Editor não fornece todas as premiações pagas),
@@ -1997,41 +1956,24 @@ def get_full_sponsorship_dashboard(save_id="carreira_ativa", allow_negotiation=F
     prev_titles_str = ", ".join(ctx["prev_season_titles"]) if ctx["prev_season_titles"] else f"a campanha de {ctx['prev_season']} ({ctx['prev_season_league_pos']})"
     if ctx["window_state"] == "INICIO_TEMPORADA":
         board_greeting = (
-            f"\"Professor, bem-vindo à Reunião de Planejamento Inicial da Carreira ({ctx['in_game_date']})! "
-            f"O {ctx['team_name']} inicia sua jornada no {ctx['tier_label']} com multiplicador comercial de {ctx['exposure_multiplier']}x. "
-            f"Temos na mesa as propostas oficiais para os 3 espaços do uniforme e a Cota de Transmissão de TV para estruturar o orçamento da 1ª temporada!\""
-        )
-    elif ctx["window_state"] == "MEIO_TEMPORADA":
-        board_greeting = (
-            f"\"Professor, convocamos a Reunião de Meio de Temporada ({ctx['in_game_date']} • Julho/Agosto). "
-            f"Estamos avaliando o andamento das metas esportivas de {ctx['active_season']}: "
-            f"os patrocinadores atuais estão prontos para liberar a 2ª parcela semestral de $ {total_midseason_pending:,.0f} mediante aprovação do desempenho.\""
-        )
-    elif ctx["window_state"] == "FIM_TEMPORADA":
-        board_greeting = (
-            f"\"Professor, chegamos ao fechamento esportivo de {ctx['active_season']} ({ctx['in_game_date']})! "
-            f"A janela comercial de patrocínios, Cota de TV e 1ª parcela abre em Janeiro/{int(ctx['active_season']) + 1} "
-            f"(após a virada do orçamento no jogo, para não perder os valores).\""
+            f"\"Professor, bem-vindo à Reunião de Início de Temporada ({ctx['in_game_date']})! "
+            f"O {ctx['team_name']} está no {ctx['tier_label']} (multiplicador comercial {ctx['exposure_multiplier']}x, baseado no desempenho de {ctx['prev_season']}). "
+            f"Negocie os 3 espaços do uniforme (Máster, Manga e Calção) e a Cota de TV — todo o valor é pago em PARCELA ÚNICA (100% à vista) em um único script F9!\""
         )
     else:
-        prox_texto = (
-            f"O próximo compromisso oficial é a Reunião de Meio de Temporada em Julho/Agosto (liberação da 2ª parcela de $ {total_midseason_pending:,.0f})."
-            if ctx.get("month_num", 1) < 7
-            else f"O próximo compromisso oficial é a Reunião de Início de Temporada em Janeiro/{int(ctx['active_season']) + 1} (Patrocínios, Cota de TV e 1ª parcela)."
-        )
+        next_yr_lbl = int(ctx["active_season"]) + 1 if str(ctx["active_season"]).isdigit() else ctx["active_season"]
         board_greeting = (
-            f"\"O Conselho Deliberativo informa que estamos em período de competições na data atual ({ctx['in_game_date']}). "
-            f"{prox_texto} "
-            f"Esta aba contabiliza exclusivamente receitas de Patrocínios e Cota de TV (as premiações esportivas já são calculadas diretamente pelo EA FC).\""
+            f"\"O Conselho Deliberativo informa que os contratos da temporada {ctx['active_season']} foram liquidados em parcela única (100% à vista). "
+            f"As novas propostas de patrocínio e Cota de TV para {next_yr_lbl} abrirão em Janeiro/{next_yr_lbl}, calibradas pelo desempenho do clube neste ano.\""
         )
 
-    # Resumo Financeiro Explícito dos Contratos Assinados (Imediato Agora vs 2ª Parcela Metade do Ano)
-    sponsors_upfront_total = sum(float(d.get("upfront_amount") or 0.0) for d in active_deals if d.get("status") == "ACTIVE")
-    sponsors_midseason_total = sum(float(d.get("midseason_bonus_amount") or 0.0) for d in active_deals if d.get("status") == "ACTIVE")
-    sponsors_midseason_paid = sum(float(d.get("midseason_bonus_amount") or 0.0) for d in active_deals if d.get("status") == "ACTIVE" and int(d.get("midseason_paid") or 0) == 1)
+    # Resumo Financeiro Explícito dos Contratos Assinados (100% Parcela Única Anual)
+    sponsors_upfront_total = sum(float(d.get("annual_value") or d.get("upfront_amount") or 0.0) for d in active_deals if d.get("status") == "ACTIVE")
+    sponsors_midseason_total = 0.0
+    sponsors_midseason_paid = 0.0
     tv_immediate_total = float(tv_status["contract"].get("total_quota") or 0.0) if (tv_status.get("signed") and tv_status.get("contract")) else 0.0
     total_immediate_now = sponsors_upfront_total + tv_immediate_total
-    total_annual_contracted = total_immediate_now + sponsors_midseason_total
+    total_annual_contracted = total_immediate_now
 
     return {
         "context": ctx,

@@ -56,6 +56,53 @@ def clean_json_response(raw_text):
         raw_text = raw_text[:-3]
     return raw_text.strip()
 
+def _build_competition_attack_defense_facts(standings_rows, team_id, team_name):
+    """
+    Calcula o ranking factual de Melhor Ataque (GP) e Melhor Defesa (GC)
+    EXCLUSIVAMENTE dentro da tabela da competição informada, impedindo a IA
+    de chutar que o clube tem o melhor ataque/defesa quando não é 1º.
+    """
+    played_rows = [r for r in (standings_rows or []) if int(r.get("played") or 0) > 0]
+    if not played_rows:
+        return ""
+    comp_nm = str(played_rows[0].get("competition_name") or "Competição").strip()
+
+    def _is_user(r):
+        if team_id and int(r.get("team_id") or 0) == int(team_id):
+            return True
+        return bool(team_name and str(r.get("team_name") or "").strip().lower() == str(team_name).strip().lower())
+
+    by_atk = sorted(played_rows, key=lambda r: (-int(r.get("goals_for") or 0), int(r.get("played") or 0)))
+    by_def = sorted(played_rows, key=lambda r: (int(r.get("goals_against") or 0), -int(r.get("played") or 0)))
+
+    top_atk = by_atk[0]
+    top_def = by_def[0]
+    u_row = next((r for r in played_rows if _is_user(r)), None)
+
+    atk_pos = next((i + 1 for i, r in enumerate(by_atk) if _is_user(r)), None)
+    def_pos = next((i + 1 for i, r in enumerate(by_def) if _is_user(r)), None)
+
+    if u_row and int(u_row.get("goals_for") or 0) == int(top_atk.get("goals_for") or 0):
+        atk_pos = 1
+    if u_row and int(u_row.get("goals_against") or 0) == int(top_def.get("goals_against") or 0):
+        def_pos = 1
+
+    u_note = ""
+    if u_row:
+        u_gf = int(u_row.get("goals_for") or 0)
+        u_gc = int(u_row.get("goals_against") or 0)
+        atk_warn = "É o 1º (pode chamar de melhor ataque)" if atk_pos == 1 else f"NÃO é o melhor ataque (é o {atk_pos}º, com {u_gf} GP — PROIBIDO chamar de melhor ataque!)"
+        def_warn = "É a 1ª (pode chamar de melhor defesa)" if def_pos == 1 else f"NÃO é a melhor defesa (é a {def_pos}ª, com {u_gc} GC — PROIBIDO chamar de melhor defesa!)"
+        u_note = f" | Posição do {team_name} APENAS em {comp_nm}: {atk_warn}; {def_warn}."
+
+    return (
+        f"[NÚMEROS OFICIAIS EXCLUSIVOS DE {comp_nm.upper()}]: "
+        f"Melhor Ataque = {top_atk.get('team_name')} ({int(top_atk.get('goals_for') or 0)} GP em {int(top_atk.get('played') or 0)}J); "
+        f"Melhor Defesa = {top_def.get('team_name')} ({int(top_def.get('goals_against') or 0)} GC em {int(top_def.get('played') or 0)}J)"
+        f"{u_note}"
+    )
+
+
 def get_career_media_context(save_id="carreira_ativa"):
     """Extrai contexto real profundo da carreira para alimentar as matérias e posts da IA."""
     try:
@@ -1810,7 +1857,11 @@ def build_multimodal_prompt(player_name, team_name, career_type, journalist, med
     active_season = str(c_ctx.get("active_season") or "2026")
     squad_list = c_ctx.get("squad", [])
     standings_list = c_ctx.get("standings", [])
-    standings_str = ", ".join([f"{s.get('team_name')} ({i+1}º, {s.get('points')} pts)" for i, s in enumerate(standings_list)]) if standings_list else f"{team_name} em campanha na temporada {active_season}"
+    standings_str = ", ".join([
+        f"{s.get('team_name')} ({i+1}º, {s.get('points')} pts, {s.get('goals_for', 0)} GP, {s.get('goals_against', 0)} GC)"
+        for i, s in enumerate(standings_list)
+    ]) if standings_list else f"{team_name} em campanha na temporada {active_season}"
+    atk_def_facts_media = _build_competition_attack_defense_facts(standings_list, c_ctx.get("team_id"), team_name)
     # Formatar dados de finanças e mercado para o prompt multimodal
     fin = c_ctx.get("finances", {})
     t_budget_m = (fin.get("transfer_budget", 0.0) or 0.0) / 1e6
@@ -1979,6 +2030,7 @@ def build_multimodal_prompt(player_name, team_name, career_type, journalist, med
     - Competição Oficial Deste Evento / Matéria: {detected_comp}
     - {target_match_block}
     - Classificação Atual: {standings_str}
+    {f'- {atk_def_facts_media}' if atk_def_facts_media else ''}
     - Raio-X dos Atletas do Elenco Atual (Estatísticas Acumuladas na Temporada — NÃO significa que todos jogaram ou marcaram na partida-alvo!): {squad_str}
     - Mercado & Finanças: Orçamento R$ {t_budget_m:.1f}M | Gastos R$ {spend_m:.1f}M | Maiores Compras: {rec_sign} | Maiores Vendas: {rec_sale}
     - Outras Partidas da Temporada (APENAS contexto histórico secundário — JAMAIS troque a partida-alvo solicitada pelo usuário por outra partida desta lista!): {recent_str}
@@ -2354,9 +2406,10 @@ def chat_with_sports_ai(messages, user_input, journalist="André Rizek", save_id
             f"- {f.get('match_date')}: {f.get('home_team_name')} x {f.get('away_team_name')} ({f.get('competition_name')}{st_part}){kind_tag}"
         )
     standings_summary = ", ".join([
-        f"{s.get('position', i+1)}º {s.get('team_name')} ({s.get('points', 0)} pts em {s.get('played', 0)}J - {s.get('competition_name', '')})"
+        f"{s.get('position', i+1)}º {s.get('team_name')} ({s.get('points', 0)} pts em {s.get('played', 0)}J, {s.get('goals_for', 0)} GP, {s.get('goals_against', 0)} GC - {s.get('competition_name', '')})"
         for i, s in enumerate(ctx.get("standings", [])[:6])
     ])
+    atk_def_facts_chat = _build_competition_attack_defense_facts(ctx.get("standings", []), ctx.get("team_id"), team_name)
 
     # Montar contexto factual rico do save
     import game_config
@@ -2379,6 +2432,7 @@ def chat_with_sports_ai(messages, user_input, journalist="André Rizek", save_id
 - Desempenho e Tabela Atual ({active_season}):
   * Situação do Clube: {ctx.get('stand_desc', f'Em campanha na temporada {active_season}')}
   * Classificação Atual: {standings_summary if standings_summary else f'Competição em andamento na temporada {active_season}'}
+  {f'* {atk_def_facts_chat}' if atk_def_facts_chat else ''}
 
 - PARTIDA-ALVO IDENTIFICADA PARA ESTA PAUTA:
 {target_sheet_chat}

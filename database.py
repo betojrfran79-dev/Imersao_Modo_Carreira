@@ -4938,6 +4938,52 @@ def get_hall_of_fame(save_id):
     """, (save_id,))
     top_motms = [dict(r) for r in cur.fetchall()]
 
+    # 6B. Reis do Hat-Trick (3+ gols em uma mesma partida)
+    cur.execute("""
+    SELECT
+        ht.player_id,
+        COALESCE(pss.player_name, ht.player_name) as player_name,
+        COALESCE(pss.team_name, ht.team_name) as team_name,
+        COALESCE(pss.position, 'ATA') as position,
+        COALESCE(pss.overall_rating, 75) as overall_rating,
+        COALESCE(pss.potential, 78) as potential,
+        COALESCE(pss.market_value, 0) as market_value,
+        COALESCE(pss.total_apps, 0) as total_apps,
+        COALESCE(pss.total_goals, 0) as total_goals,
+        ht.total_hattricks,
+        ht.max_goals_match
+    FROM (
+        SELECT player_id, MAX(player_name) as player_name, MAX(team_name) as team_name,
+               COUNT(*) as total_hattricks, MAX(goals_in_match) as max_goals_match
+        FROM (
+            SELECT ms.match_id, ms.player_id, MAX(ms.player_name) as player_name, MAX(ms.team_name) as team_name, COUNT(*) as goals_in_match
+            FROM match_scorers ms
+            JOIN matches m ON m.id = ms.match_id
+            WHERE m.save_id = ? AND m.is_user_match = 1 AND COALESCE(ms.is_owngoal, 0) = 0 AND ms.player_id > 0
+            GROUP BY ms.match_id, ms.player_id
+            HAVING COUNT(*) >= 3
+        ) per_match
+        GROUP BY player_id
+    ) ht
+    LEFT JOIN (
+        SELECT player_id,
+               MAX(player_name) as player_name,
+               MAX(team_name) as team_name,
+               MAX(position) as position,
+               MAX(overall_rating) as overall_rating,
+               MAX(potential) as potential,
+               MAX(market_value) as market_value,
+               SUM(appearances) as total_apps,
+               SUM(goals) as total_goals
+        FROM player_season_stats
+        WHERE save_id = ? AND season_year != '57053'
+        GROUP BY player_id
+    ) pss ON pss.player_id = ht.player_id
+    ORDER BY ht.total_hattricks DESC, ht.max_goals_match DESC, total_goals DESC
+    LIMIT 25
+    """, (save_id, save_id))
+    top_hattricks = [dict(r) for r in cur.fetchall()]
+
     cur.execute("""
     SELECT 
         id, season_year, player_id, player_name, team_name,
@@ -4981,7 +5027,7 @@ def get_hall_of_fame(save_id):
 
     # Anexa face_url e fut_card completo para desenhar as cartinhas prateadas e douradas oficiais
     import fcm_resolver
-    for cat_list in [top_scorers, top_appearances, top_assists, top_contributions, top_goalkeepers, top_motms, retired_legends]:
+    for cat_list in [top_scorers, top_appearances, top_assists, top_contributions, top_goalkeepers, top_motms, top_hattricks, retired_legends]:
         for p in cat_list:
             pid = p.get("player_id", 0)
             p["face_url"] = fcm_resolver.get_head_image_path_or_url(pid)
@@ -5000,6 +5046,7 @@ def get_hall_of_fame(save_id):
         "top_contributions": top_contributions,
         "top_goalkeepers": top_goalkeepers,
         "top_motms": top_motms,
+        "top_hattricks": top_hattricks,
         "season_highlights": season_highlights,
         "player_awards": player_awards,
         "retired_legends": retired_legends
@@ -5829,6 +5876,20 @@ def get_player_career_profile(save_id, player_id):
     """, (save_id, player_id, save_id))
     t_transfer = cur.fetchone()
 
+    cur.execute("""
+        SELECT COUNT(*) FROM (
+            SELECT ms.match_id
+            FROM match_scorers ms
+            JOIN matches m ON m.id = ms.match_id
+            WHERE m.save_id = ? AND m.is_user_match = 1 AND ms.player_id = ? AND COALESCE(ms.is_owngoal, 0) = 0
+            GROUP BY ms.match_id
+            HAVING COUNT(*) >= 3
+        )
+    """, (save_id, player_id))
+    ht_row = cur.fetchone()
+    if isinstance(totals, dict):
+        totals["total_hattricks"] = int(ht_row[0] or 0) if ht_row else 0
+
     conn.close()
 
     # Obter perfil completo com todos os 35 atributos, dados biométricos, contrato e playstyles
@@ -6569,6 +6630,9 @@ def get_match_scout_dossier(save_id="carreira_ativa", opponent_id=None, season_y
     elif u_wins >= 3:
         user_trend = "Fase Excelente / Embalado"
         trend_label = "Em Crescente"
+    elif u_aprov < 50.0 and len(user_recent_form) >= 2:
+        user_trend = "Desempenho Ruim / Momento Perigoso (Abaixo de 50%)"
+        trend_label = "Alerta (<50%)"
     elif u_losses >= 3:
         user_trend = "Fase Descendente / Alerta"
         trend_label = "Em Queda"
@@ -6652,8 +6716,11 @@ def get_match_scout_dossier(save_id="carreira_ativa", opponent_id=None, season_y
     o_aprov = round(((o_wins * 3 + o_draws) / (o_total_recent * 3)) * 100, 1)
 
     if o_losses >= 3 or (o_wins == 0 and o_total_recent >= 3):
-        opp_trend = "Fase Descendente / Alerta de Crise"
+        opp_trend = "Desempenho Ruim / Fase Descendente (Alerta de Crise)"
         opp_trend_badge = "Fase Descendente / Sob Pressão"
+    elif o_aprov < 50.0 and len(opp_recent_form) >= 2:
+        opp_trend = "Desempenho Ruim / Momento Perigoso (Abaixo de 50%)"
+        opp_trend_badge = "Alerta (<50%)"
     elif o_wins >= 3:
         opp_trend = "Fase Ascendente / Embalado"
         opp_trend_badge = "Fase Ascendente / Embalado"
@@ -6714,6 +6781,7 @@ def get_match_scout_dossier(save_id="carreira_ativa", opponent_id=None, season_y
         }
 
     # 4.3. Análise do Mando de Campo e Desempenho Real do Mandante (Aproveitamento em Casa)
+    home_aprov_val = 60.0
     if is_home:
         cur.execute("""
             SELECT home_score, away_score FROM matches
@@ -6724,17 +6792,24 @@ def get_match_scout_dossier(save_id="carreira_ativa", opponent_id=None, season_y
         h_e = sum(1 for r in h_rows if r["home_score"] == r["away_score"])
         h_d = sum(1 for r in h_rows if r["home_score"] < r["away_score"])
         h_tot = h_v + h_e + h_d
-        h_aprov = round(((h_v * 3 + h_e) / (h_tot * 3)) * 100, 1) if h_tot > 0 else 82.1
-        home_record_summary = f"{h_v}V - {h_e}E - {h_d}D ({h_aprov}% de aproveitamento)" if h_tot > 0 else "82.1% de aproveitamento em casa"
-        
+        h_aprov = round(((h_v * 3 + h_e) / (h_tot * 3)) * 100, 1) if h_tot > 0 else 75.0
+        home_aprov_val = h_aprov
+        home_record_summary = f"{h_v}V - {h_e}E - {h_d}D ({h_aprov}% de aproveitamento)" if h_tot > 0 else "75.0% de aproveitamento estimado em casa"
+
         home_city_clause = (
             f"O {opp_name} terá de lidar com o caldeirão do {user_stadium_short} e a pressão constante da torcida mandante."
         )
-        venue_weight_text = (
-            f"Fator Casa ({venue_name}): O {user_team_name} atua como mandante diante da sua torcida com forte retrospecto de "
-            f"{home_record_summary} nesta temporada, onde mantém tradicional intensidade e pressão territorial desde o apito inicial. "
-            f"{home_city_clause}"
-        )
+        if h_tot >= 2 and h_aprov < 50.0:
+            venue_weight_text = (
+                f"Fator Casa ({venue_name}): Atenção — jogando em casa, o {user_team_name} registra apenas {home_record_summary}, "
+                f"desempenho ruim (abaixo de 50%) que exige postura firme para recuperar a força diante da torcida."
+            )
+        else:
+            venue_weight_text = (
+                f"Fator Casa ({venue_name}): O {user_team_name} atua como mandante diante da sua torcida com retrospecto de "
+                f"{home_record_summary} nesta temporada, mantendo intensidade territorial desde o apito inicial. "
+                f"{home_city_clause}"
+            )
     else:
         cur.execute("""
             SELECT home_score, away_score FROM matches
@@ -6747,18 +6822,84 @@ def get_match_scout_dossier(save_id="carreira_ativa", opponent_id=None, season_y
             oh_d = sum(1 for r in oh_rows if r["home_score"] < r["away_score"])
             oh_tot = oh_v + oh_e + oh_d
             oh_aprov = round(((oh_v * 3 + oh_e) / (oh_tot * 3)) * 100, 1) if oh_tot > 0 else 60.0
+            home_aprov_val = oh_aprov
             home_record_summary = f"{oh_v}V - {oh_e}E - {oh_d}D ({oh_aprov}% de aproveitamento)"
         else:
-            opp_eff_home = min(92.0, max(15.0, round(o_aprov * 1.2, 1))) if o_aprov > 0 else 62.0
+            opp_eff_home = min(92.0, max(15.0, round(o_aprov * 1.2, 1))) if o_aprov > 0 else 60.0
+            home_aprov_val = opp_eff_home
             home_record_summary = f"{opp_eff_home}% de aproveitamento projetado em casa"
 
-        venue_weight_text = (
-            f"Fator Visitante ({venue_name}): O jogo será fora de casa, nos domínios do {opp_name}, "
-            f"que registra {home_record_summary} em seu estádio. "
-            f"O adversário vem pressionado por tropeços recentes e sua torcida tende a cobrar agressividade imediata. "
-            f"Se o {user_team_name} mantiver as linhas compactas nos primeiros 20 minutos, a ansiedade das arquibancadas "
-            f"jogará contra o time da casa."
-        )
+        if home_aprov_val < 50.0:
+            venue_weight_text = (
+                f"Fator Visitante ({venue_name}): O jogo será na casa do {opp_name}, mas o mandante apresenta desempenho ruim em seu estádio "
+                f"({home_record_summary}, abaixo de 50%). A pressão das arquibancadas pode jogar contra o time da casa se o {user_team_name} controlar o ritmo."
+            )
+        else:
+            venue_weight_text = (
+                f"Fator Visitante ({venue_name}): O jogo será fora de casa, nos domínios do {opp_name}, "
+                f"que registra {home_record_summary} em seu estádio. "
+                f"Se o {user_team_name} mantiver as linhas compactas nos primeiros 20 minutos, poderá neutralizar o ímpeto inicial do mandante."
+            )
+
+    # 4.3B. Análise de Favoritismo Ponderada (Elenco + Momento + H2H + Fator Casa)
+    u_edge = 0.0
+    edge_reasons = []
+
+    ovr_diff = float(user_avg_ovr or 70) - float(opp_overall_avg or 70)
+    if abs(ovr_diff) >= 1.5:
+        u_edge += max(-2.5, min(2.5, ovr_diff * 0.45))
+        better_sq = user_team_name if ovr_diff > 0 else opp_name
+        edge_reasons.append(f"elenco superior do {better_sq} ({user_avg_ovr} vs {opp_overall_avg} OVR)")
+
+    aprov_diff = float(u_aprov or 50.0) - float(o_aprov or 50.0)
+    if u_aprov < 50.0 and o_aprov >= 50.0:
+        u_edge -= 1.6
+        edge_reasons.append(f"alerta no momento do {user_team_name} ({u_aprov}% — abaixo de 50%, desempenho ruim)")
+    elif o_aprov < 50.0 and u_aprov >= 50.0:
+        u_edge += 1.6
+        edge_reasons.append(f"má fase do {opp_name} ({o_aprov}% — abaixo de 50%, desempenho ruim)")
+    elif abs(aprov_diff) >= 12.0:
+        u_edge += max(-1.8, min(1.8, aprov_diff / 25.0))
+        better_mom = user_team_name if aprov_diff > 0 else opp_name
+        edge_reasons.append(f"melhor aproveitamento recente do {better_mom} ({u_aprov}% vs {o_aprov}%)")
+
+    if h2h_data.get("total_games", 0) > 0:
+        h2h_ap = float(h2h_data.get("aproveitamento_pct", 50.0))
+        if h2h_ap >= 60.0:
+            u_edge += 0.9
+            edge_reasons.append(f"retrospecto direto favorável ao {user_team_name} ({h2h_ap}% no H2H)")
+        elif h2h_ap <= 40.0:
+            u_edge -= 0.9
+            edge_reasons.append(f"retrospecto direto favorável ao {opp_name} ({h2h_ap}% do {user_team_name} no H2H)")
+
+    if is_home:
+        if home_aprov_val >= 60.0:
+            u_edge += 1.1
+            edge_reasons.append(f"força do {user_team_name} em casa ({home_aprov_val}%)")
+        elif home_aprov_val < 50.0:
+            u_edge -= 0.5
+            edge_reasons.append(f"aproveitamento abaixo de 50% do {user_team_name} como mandante ({home_aprov_val}%)")
+    else:
+        if home_aprov_val >= 60.0:
+            u_edge -= 1.1
+            edge_reasons.append(f"fator casa forte do {opp_name} ({home_aprov_val}%)")
+        elif home_aprov_val < 50.0:
+            u_edge += 0.6
+            edge_reasons.append(f"vulnerabilidade do {opp_name} em casa ({home_aprov_val}% — abaixo de 50%)")
+
+    if u_edge >= 1.8:
+        fav_label = f"Favoritismo claro do {user_team_name}"
+    elif u_edge >= 0.65:
+        fav_label = f"Leve favoritismo do {user_team_name}"
+    elif u_edge <= -1.8:
+        fav_label = f"Favoritismo claro do {opp_name}"
+    elif u_edge <= -0.65:
+        fav_label = f"Leve favoritismo do {opp_name}"
+    else:
+        fav_label = "Duelo equilibrado (sem favorito destacado)"
+
+    reasons_str = "; ".join(edge_reasons) if edge_reasons else "equilíbrio técnico entre elenco, momento recente e mando de campo"
+    favoritism_summary = f"🎯 Favoritismo: {fav_label}, considerando {reasons_str}."
 
     # 4.4. Diagnóstico de Defesa Vazada e Pontaria Ofensiva do Rival
     star_p = top_stars[0] if top_stars else None
@@ -6805,7 +6946,8 @@ def get_match_scout_dossier(save_id="carreira_ativa", opponent_id=None, season_y
             f"Duelo decisivo pela {comp_name} ({stage_name}). {mando_txt}, enfrentando o {opp_name} em confronto direto valendo 3 pontos na briga pela classificação e liderança do grupo.\n\n"
             f"📊 Momento das Equipes: O {user_team_name} vive {user_trend.lower()} com {u_aprov}% de aproveitamento recente ({u_gf_recent} gols feitos, {u_ga_recent} sofridos). Já o {opp_name} se encontra em {opp_trend.lower()} ({o_aprov}% de aproveitamento, {o_ga_recent} gols sofridos).\n\n"
             f"📜 Retrospecto: {last_h2h_summary}\n\n"
-            f"🏟️ {venue_weight_text}"
+            f"🏟️ {venue_weight_text}\n\n"
+            f"{favoritism_summary}"
         )
     elif is_cup:
         mando_ida = f"em casa, no {user_stadium_short}" if is_home else f"fora de casa, no {opp_stadium_short}"
@@ -6816,7 +6958,8 @@ def get_match_scout_dossier(save_id="carreira_ativa", opponent_id=None, season_y
                 f"O {user_team_name} atua {mando_ida} buscando abrir uma vantagem sólida para confirmar a taça {mando_volta}.\n\n"
                 f"📊 Momento das Equipes: O {user_team_name} chega em {user_trend.lower()} ({u_aprov}% de aproveitamento recente — {u_gf_recent} gols marcados, {u_ga_recent} sofridos), enquanto o {opp_name} vive {opp_trend.lower()} ({o_aprov}%).\n\n"
                 f"📜 Retrospecto: {last_h2h_summary}\n\n"
-                f"🏟️ {venue_weight_text}"
+                f"🏟️ {venue_weight_text}\n\n"
+                f"{favoritism_summary}"
             )
         elif is_final and is_second_leg:
             stakes_summary = (
@@ -6824,7 +6967,8 @@ def get_match_scout_dossier(save_id="carreira_ativa", opponent_id=None, season_y
                 f"({agg_info}). Tudo será decidido em campo: o {user_team_name} entra focado em confirmar o placar agregado e levantar a taça diante do {opp_name}.\n\n"
                 f"📊 Momento das Equipes: O {user_team_name} chega em {user_trend.lower()} ({u_aprov}% de aproveitamento recente), contra {opp_trend.lower()} do {opp_name} ({o_aprov}%).\n\n"
                 f"📜 Retrospecto: {last_h2h_summary}\n\n"
-                f"🏟️ {venue_weight_text}"
+                f"🏟️ {venue_weight_text}\n\n"
+                f"{favoritism_summary}"
             )
         elif is_final:
             stakes_summary = (
@@ -6832,7 +6976,8 @@ def get_match_scout_dossier(save_id="carreira_ativa", opponent_id=None, season_y
                 f"Em caso de empate no tempo normal, o título será decidido nos pênaltis.\n\n"
                 f"📊 Momento das Equipes: O {user_team_name} vem em {user_trend.lower()} ({u_aprov}% de aproveitamento recente), enquanto o {opp_name} vive {opp_trend.lower()} ({o_aprov}%).\n\n"
                 f"📜 Retrospecto: {last_h2h_summary}\n\n"
-                f"🏟️ {venue_weight_text}"
+                f"🏟️ {venue_weight_text}\n\n"
+                f"{favoritism_summary}"
             )
         elif is_first_leg:
             stakes_summary = (
@@ -6841,7 +6986,8 @@ def get_match_scout_dossier(save_id="carreira_ativa", opponent_id=None, season_y
                 f"O {user_team_name} atua {mando_ida} buscando um resultado sólido para encaminhar a classificação {mando_volta}.\n\n"
                 f"📊 Momento das Equipes: O {user_team_name} vem em {user_trend.lower()} ({u_aprov}% de aproveitamento recente), enquanto o {opp_name} vive {opp_trend.lower()} ({o_aprov}%).\n\n"
                 f"📜 Retrospecto: {last_h2h_summary}\n\n"
-                f"🏟️ {venue_weight_text}"
+                f"🏟️ {venue_weight_text}\n\n"
+                f"{favoritism_summary}"
             )
         elif is_second_leg:
             stakes_summary = (
@@ -6849,7 +6995,8 @@ def get_match_scout_dossier(save_id="carreira_ativa", opponent_id=None, season_y
                 f"({agg_info}). O {user_team_name} entra em campo focado em administrar o confronto e sacramentar a classificação diante do {opp_name}.\n\n"
                 f"📊 Momento das Equipes: O {user_team_name} vem em {user_trend.lower()} ({u_aprov}% de aproveitamento recente), contra {opp_trend.lower()} do {opp_name} ({o_aprov}%).\n\n"
                 f"📜 Retrospecto: {last_h2h_summary}\n\n"
-                f"🏟️ {venue_weight_text}"
+                f"🏟️ {venue_weight_text}\n\n"
+                f"{favoritism_summary}"
             )
         else:
             stakes_summary = (
@@ -6857,7 +7004,8 @@ def get_match_scout_dossier(save_id="carreira_ativa", opponent_id=None, season_y
                 f"Duelo eliminatório direto entre {user_team_name} e {opp_name} (não vale pontos corridos): quem vencer avança, e em caso de empate a vaga vai para os pênaltis.\n\n"
                 f"📊 Momento das Equipes: O {user_team_name} vem em {user_trend.lower()} ({u_aprov}% de aproveitamento recente), enquanto o adversário está em {opp_trend.lower()} ({o_aprov}%).\n\n"
                 f"📜 Retrospecto: {last_h2h_summary}\n\n"
-                f"🏟️ {venue_weight_text}"
+                f"🏟️ {venue_weight_text}\n\n"
+                f"{favoritism_summary}"
             )
     else:
         mando_txt = f"O {user_team_name} joga em casa, no {user_stadium_short}" if is_home else f"O {user_team_name} joga fora de casa no {opp_stadium_short}"
@@ -6866,7 +7014,8 @@ def get_match_scout_dossier(save_id="carreira_ativa", opponent_id=None, season_y
             f"Duelo válido pelo {comp_name} ({stage_name}). {mando_txt}, enfrentando o {opp_name} em busca dos 3 pontos {objetivo_pts}.\n\n"
             f"📊 Momento das Equipes: O {user_team_name} vive {user_trend.lower()} com {u_aprov}% de aproveitamento nos últimos jogos ({u_gf_recent} gols feitos, {u_ga_recent} sofridos). Já o {opp_name} se encontra em {opp_trend.lower()} ({o_aprov}% de aproveitamento, {o_ga_recent} gols sofridos).\n\n"
             f"📜 Retrospecto: {last_h2h_summary}\n\n"
-            f"🏟️ {venue_weight_text}"
+            f"🏟️ {venue_weight_text}\n\n"
+            f"{favoritism_summary}"
         )
 
     # Alerta de ameaça tática
@@ -9521,833 +9670,6 @@ def get_competition_projections(save_id="carreira_ativa", competition_name=None,
                 "slot3_short": f"Mata-Mata G-{top_ko}",
                 "slot3_sub": f"Classificação entre os {top_ko} primeiros",
                 "slot4_label": f"Rebaixamento (Z-{releg})" if releg else "Eliminação",
-                "slot4_short": f"Z-{releg}" if releg else "Eliminação",
-                "slot4_sub": f"Últimos {releg} caem à Série A2" if releg else "Fora do mata-mata",
-                "filter_all_label": f"Todos os {n_teams} Clubes",
-                "filter_title_label": "Briga pelo Título",
-                "filter_slot2_label": f"Zona de Mata-Mata (G-{top_ko})",
-                "filter_slot4_label": f"Luta contra o Z-{releg}" if releg else "Risco de Eliminação",
-                "zone_top": top_semi,
-                "zone_mid": top_ko,
-                "zone_releg_start": (n_teams - releg + 1) if releg else (top_ko + 1),
-                "hist_cuts": {"title": round(rounds * 2.15), "slot2": round(rounds * 1.85), "slot3": round(rounds * 1.45), "slot4": round(rounds * 0.95)},
-                "min_cuts": {"title": max(6, round(rounds * 1.8)), "slot2": max(5, round(rounds * 1.5)), "slot3": max(4, round(rounds * 1.2)), "slot4": max(3, round(rounds * 0.7))},
-                "badges": {
-                    "fav_title": "Favorito ao Título",
-                    "fight_title": "Candidato ao Título",
-                    "strong_slot2": "Forte para Semifinal",
-                    "strong_slot3": "Zona de Mata-Mata",
-                    "crit_z": "Risco Crítico de Queda",
-                    "alert_z": "Alerta no Estadual",
-                    "safe": "Disputa Aberta",
-                },
-            }
-
-        # 5. FASE DE GRUPOS CONTINENTAL (Libertadores / Sul-Americana / Champions)
-        if is_cont_group and n_teams <= 8:
-            rounds = (n_teams - 1) * 2 if n_teams > 1 else 6
-            return {
-                "format_id": "continental_group",
-                "total_rounds": rounds,
-                "releg_count": 1,
-                "has_relegation": False,
-                "rule_summary": f"Fase de Grupos Continental ({n_teams} clubes, {rounds} rodadas) → G-2 avança às Oitavas • 3º vai à Repescagem • 4º Eliminado",
-                "subtitle": "Simulação da fase de grupos continental com chances de liderança, classificação e repescagem.",
-                "slot1_label": "Liderança do Grupo (1º)",
-                "slot1_short": "1º do Grupo",
-                "slot1_sub": "Pote 1 nas Oitavas",
-                "slot2_label": "Oitavas de Final (G-2)",
-                "slot2_short": "Oitavas (G-2)",
-                "slot2_sub": "Classificação direta às Oitavas",
-                "slot3_label": "Repescagem / Playoff (3º)",
-                "slot3_short": "Repescagem (3º)",
-                "slot3_sub": "Vaga nos Playoffs continentais",
-                "slot4_label": "Eliminação (4º Lugar)",
-                "slot4_short": "Eliminação",
-                "slot4_sub": "Lanterna eliminado da competição",
-                "filter_all_label": f"Todos os {n_teams} Clubes",
-                "filter_title_label": "Briga pela Liderança",
-                "filter_slot2_label": "Zona de Oitavas (G-2)",
-                "filter_slot4_label": "Risco de Eliminação",
-                "zone_top": 2,
-                "zone_mid": 3,
-                "zone_releg_start": n_teams,
-                "hist_cuts": {"title": 13, "slot2": 10, "slot3": 7, "slot4": 5},
-                "min_cuts": {"title": 11, "slot2": 8, "slot3": 5, "slot4": 3},
-                "badges": {
-                    "fav_title": "Favorito à Liderança",
-                    "fight_title": "Briga pelo 1º Lugar",
-                    "strong_slot2": "Encaminhado às Oitavas",
-                    "strong_slot3": "Zona de Repescagem",
-                    "crit_z": "Risco Crítico de Eliminação",
-                    "alert_z": "Alerta no Grupo",
-                    "safe": "Disputa Aberta no Grupo",
-                },
-            }
-
-        # 6. SEGUNDAS DIVISÕES EUROPEIAS (Championship, La Liga 2, 2. Bundesliga, Ligue 2, Serie B Itália)
-        if is_euro_tier2:
-            rounds = (n_teams - 1) * 2 if n_teams > 1 else 46
-            releg = 3 if n_teams >= 18 else 2
-            return {
-                "format_id": "euro_tier2",
-                "total_rounds": rounds,
-                "releg_count": releg,
-                "has_relegation": True,
-                "rule_summary": f"Segunda Divisão ({n_teams} clubes, {rounds} rodadas) → G-2 Acesso Direto • 3º–6º Playoffs de Acesso • Z-{releg} Rebaixamento",
-                "subtitle": "Simulação das rodadas restantes com acesso direto (G-2), playoffs (3º–6º) e risco de rebaixamento.",
-                "slot1_label": "Título da Divisão",
-                "slot1_short": "Título",
-                "slot1_sub": "Campeão dos pontos corridos",
-                "slot2_label": "Acesso à 1ª Divisão",
-                "slot2_short": "Acesso (G-2+PO)",
-                "slot2_sub": "G-2 direto + vencedor dos Playoffs",
-                "slot3_label": "Playoffs de Acesso (3º–6º)",
-                "slot3_short": "Playoffs (3º–6º)",
-                "slot3_sub": "Disputa da 3ª vaga de acesso",
-                "slot4_label": f"Rebaixamento (Z-{releg})",
-                "slot4_short": f"Z-{releg}",
-                "slot4_sub": f"Últimos {releg} rebaixados",
-                "filter_all_label": f"Todos os {n_teams} Clubes",
-                "filter_title_label": "Briga pelo Título",
-                "filter_slot2_label": "Disputa pelo Acesso",
-                "filter_slot4_label": f"Luta contra o Z-{releg}",
-                "zone_top": 2,
-                "zone_mid": 6,
-                "zone_releg_start": max(1, n_teams - releg + 1),
-                "hist_cuts": {"title": round(rounds * 2.0), "slot2": round(rounds * 1.82), "slot3": round(rounds * 1.56), "slot4": round(rounds * 1.08)},
-                "min_cuts": {"title": round(rounds * 1.8), "slot2": round(rounds * 1.65), "slot3": round(rounds * 1.4), "slot4": round(rounds * 0.95)},
-                "badges": {
-                    "fav_title": "Favorito ao Título",
-                    "fight_title": "Briga pelo Título",
-                    "strong_slot2": "Forte pelo Acesso",
-                    "strong_slot3": "Zona de Playoffs",
-                    "crit_z": "Risco Crítico de Queda",
-                    "alert_z": "Alerta de Rebaixamento",
-                    "safe": "Meio de Tabela Seguro",
-                },
-            }
-
-        # 7. LIGAS EUROPEIAS DE ELITE (Premier League, La Liga, Serie A Itália, Bundesliga, Ligue 1, Portugal, Holanda)
-        if is_euro_top:
-            rounds = (n_teams - 1) * 2 if n_teams > 1 else 38
-            ucl_spots = 2 if ("portugal" in cn or "primeira liga" in cn or "eredivisie" in cn) else 4
-            euro_end = ucl_spots + 3
-            releg = 3 if n_teams >= 18 else 2
-            return {
-                "format_id": "euro_top",
-                "total_rounds": rounds,
-                "releg_count": releg,
-                "has_relegation": True,
-                "rule_summary": f"Liga Europeia ({n_teams} clubes, {rounds} rodadas) → G-{ucl_spots} Champions League • {ucl_spots+1}º–{euro_end}º Europa/Conference • Z-{releg} Rebaixamento",
-                "subtitle": "Simulação Monte Carlo com vagas europeias (Champions, Europa/Conference) e luta contra o rebaixamento.",
-                "slot1_label": "Título da Liga",
-                "slot1_short": "Título",
-                "slot1_sub": "Campeão nacional",
-                "slot2_label": f"Champions League (G-{ucl_spots})",
-                "slot2_short": f"Champions G-{ucl_spots}",
-                "slot2_sub": "Vaga na UEFA Champions League",
-                "slot3_label": f"Europa / Conference ({ucl_spots+1}º–{euro_end}º)",
-                "slot3_short": "Europa / Conf.",
-                "slot3_sub": "Vagas continentais europeias",
-                "slot4_label": f"Rebaixamento (Z-{releg})",
-                "slot4_short": f"Z-{releg}",
-                "slot4_sub": f"Últimos {releg} rebaixados",
-                "filter_all_label": f"Todos os {n_teams} Clubes",
-                "filter_title_label": "Briga pelo Título",
-                "filter_slot2_label": "Disputa Champions",
-                "filter_slot4_label": f"Luta contra o Z-{releg}",
-                "zone_top": ucl_spots,
-                "zone_mid": euro_end,
-                "zone_releg_start": max(1, n_teams - releg + 1),
-                "hist_cuts": {"title": round(rounds * 2.2), "slot2": round(rounds * 1.82), "slot3": round(rounds * 1.55), "slot4": round(rounds * 1.02)},
-                "min_cuts": {"title": round(rounds * 1.95), "slot2": round(rounds * 1.65), "slot3": round(rounds * 1.38), "slot4": round(rounds * 0.9)},
-                "badges": {
-                    "fav_title": "Favorito ao Título",
-                    "fight_title": "Briga pelo Título",
-                    "strong_slot2": "Forte para Champions",
-                    "strong_slot3": "Zona Europeia",
-                    "crit_z": "Risco Crítico de Queda",
-                    "alert_z": "Alerta de Rebaixamento",
-                    "safe": "Meio de Tabela Seguro",
-                },
-            }
-
-        # 8. BRASILEIRÃO SÉRIE A (CBF 2026: 38 rodadas, G-5 Libertadores [4 diretas + 1 pré], 6º–12º Sul-Americana, Z-4 Rebaixamento)
-        if is_serie_a_br:
-            rounds = (n_teams - 1) * 2 if n_teams > 1 else 38
-            return {
-                "format_id": "serie_a_2026",
-                "total_rounds": rounds,
-                "releg_count": 4,
-                "has_relegation": True,
-                "rule_summary": f"Regulamento CBF 2026: {rounds} rodadas → G-5 Libertadores (4 diretas + 1 pré) • 6º–12º Sul-Americana • Z-4 cai p/ Série B",
-                "subtitle": "Simulação Monte Carlo das 38 rodadas com vagas para Libertadores (G-5), Sul-Americana e Z-4.",
-                "slot1_label": "Chance de Título",
-                "slot1_short": "Título",
-                "slot1_sub": "Campeão Brasileiro",
-                "slot2_label": "Libertadores (G-5)",
-                "slot2_short": "Liberta (G-5)",
-                "slot2_sub": "4 diretas + 1 Pré-Libertadores (CBF 2026)",
-                "slot3_label": "Sul-Americana (6º–12º)",
-                "slot3_short": "Sul-Americana",
-                "slot3_sub": "Zona continental (6º ao 12º)",
-                "slot4_label": "Risco de Z-4 (Série B)",
-                "slot4_short": "Z-4",
-                "slot4_sub": "17º ao 20º caem p/ Série B",
-                "filter_all_label": f"Todos os {n_teams} Clubes",
-                "filter_title_label": "Briga pelo Título",
-                "filter_slot2_label": "Disputa Libertadores",
-                "filter_slot4_label": "Luta contra o Z-4",
-                "zone_top": 5,
-                "zone_mid": 12,
-                "zone_releg_start": max(1, n_teams - 3),
-                "hist_cuts": {"title": 76, "slot2": 60, "slot3": 49, "slot4": 44},
-                "min_cuts": {"title": 70, "slot2": 56, "slot3": 44, "slot4": 40},
-                "badges": {
-                    "fav_title": "Favorito ao Título",
-                    "fight_title": "Briga pelo Título",
-                    "strong_slot2": "Forte para Libertadores",
-                    "strong_slot3": "Zona Sul-Americana",
-                    "crit_z": "Risco Crítico de Queda",
-                    "alert_z": "Alerta de Rebaixamento",
-                    "safe": "Meio de Tabela Seguro",
-                },
-            }
-
-        # 9. FALLBACK UNIVERSAL PARA QUALQUER OUTRA LIGA DO MUNDO (MLS, Liga Argentina, Liga MX, Arábia, Escócia, Bélgica, Turquia, etc.)
-        rounds = (n_teams - 1) * 2 if n_teams > 1 else 34
-        z_top_u = max(2, min(4, n_teams // 5))
-        z_mid_u = max(z_top_u + 2, min(8, n_teams // 2))
-        releg_u = 3 if n_teams >= 18 else (2 if n_teams >= 12 else (1 if n_teams >= 8 else 0))
-        return {
-            "format_id": "generic_league",
-            "total_rounds": rounds,
-            "releg_count": releg_u,
-            "has_relegation": releg_u > 0,
-            "rule_summary": f"{comp_name} ({n_teams} clubes, {rounds} rodadas) → G-{z_top_u} Elite / Classificação Principal • {z_top_u+1}º–{z_mid_u}º Zona Intermediária" + (f" • Z-{releg_u} Rebaixamento" if releg_u else ""),
-            "subtitle": f"Simulação Monte Carlo universal adaptada às {rounds} rodadas e zonas de classificação da competição.",
-            "slot1_label": "Chance de Título",
-            "slot1_short": "Título",
-            "slot1_sub": "Campeão da competição",
-            "slot2_label": f"Zona Principal (G-{z_top_u})",
-            "slot2_short": f"Topo (G-{z_top_u})",
-            "slot2_sub": f"Top {z_top_u} da tabela",
-            "slot3_label": f"Zona Classificatória ({z_top_u+1}º–{z_mid_u}º)",
-            "slot3_short": f"G-{z_mid_u}",
-            "slot3_sub": f"Briga até a {z_mid_u}ª posição",
-            "slot4_label": f"Rebaixamento (Z-{releg_u})" if releg_u else "Parte Inferior",
-            "slot4_short": f"Z-{releg_u}" if releg_u else "Risco",
-            "slot4_sub": f"Últimos {releg_u} colocados" if releg_u else "Fora das zonas de classificação",
-            "filter_all_label": f"Todos os {n_teams} Clubes",
-            "filter_title_label": "Briga pelo Título",
-            "filter_slot2_label": f"Zona Principal (G-{z_top_u})",
-            "filter_slot4_label": f"Luta contra o Z-{releg_u}" if releg_u else "Parte Inferior",
-            "zone_top": z_top_u,
-            "zone_mid": z_mid_u,
-            "zone_releg_start": (n_teams - releg_u + 1) if releg_u else (z_mid_u + 1),
-            "hist_cuts": {
-                "title": round(rounds * 2.10),
-                "slot2": round(rounds * 1.72),
-                "slot3": round(rounds * 1.42),
-                "slot4": round(rounds * 1.02),
-            },
-            "min_cuts": {
-                "title": max(6, round(rounds * 1.85)),
-                "slot2": max(5, round(rounds * 1.50)),
-                "slot3": max(4, round(rounds * 1.25)),
-                "slot4": max(3, round(rounds * 0.85)),
-            },
-            "badges": {
-                "fav_title": "Favorito ao Título",
-                "fight_title": "Briga pelo Título",
-                "strong_slot2": f"Forte no G-{z_top_u}",
-                "strong_slot3": f"Zona Classificatória (G-{z_mid_u})",
-                "crit_z": "Risco Crítico de Queda",
-                "alert_z": "Alerta de Rebaixamento",
-                "safe": "Meio de Tabela Seguro",
-            },
-        }
-
-    rules = _build_competition_rules(competition_name, total_teams)
-    total_rounds = rules["total_rounds"]
-    total_home_games = (total_rounds + 1) // 2
-    total_away_games = total_rounds // 2
-
-    # Buscar dados de jogos reais na tabela matches para a temporada atual (sem hardcode de liga)
-    cur.execute("""
-    SELECT home_team_id, away_team_id, home_score, away_score
-    FROM matches
-    WHERE save_id = ? AND (season_year = ? OR season_year = ?) AND competition_name LIKE ?
-    """, (save_id, str(season_year), int(season_year) if str(season_year).isdigit() else 2026, f"%{competition_name}%"))
-    m_rows = cur.fetchall()
-
-    team_home_away = {}
-    for m in m_rows:
-        hid = m["home_team_id"]
-        aid = m["away_team_id"]
-        hs = m["home_score"]
-        as_ = m["away_score"]
-        if hid not in team_home_away:
-            team_home_away[hid] = {"home_played": 0, "home_pts": 0, "away_played": 0, "away_pts": 0}
-        if aid not in team_home_away:
-            team_home_away[aid] = {"home_played": 0, "home_pts": 0, "away_played": 0, "away_pts": 0}
-
-        team_home_away[hid]["home_played"] += 1
-        if hs > as_:
-            team_home_away[hid]["home_pts"] += 3
-        elif hs == as_:
-            team_home_away[hid]["home_pts"] += 1
-
-        team_home_away[aid]["away_played"] += 1
-        if as_ > hs:
-            team_home_away[aid]["away_pts"] += 3
-        elif as_ == hs:
-            team_home_away[aid]["away_pts"] += 1
-
-    teams_data = []
-    rounds_played_list = []
-
-    for r in rows:
-        t = dict(r)
-        tid = t["team_id"]
-        
-        t["crest_url"] = fcm_resolver.get_crest_image_path_or_url(tid) if fcm_resolver else f"/assets/crest/l{tid}.png"
-
-        played = t["played"]
-        rounds_played_list.append(played)
-        pts = t["points"]
-        rem_games = max(0, total_rounds - played)
-        max_possible = pts + (rem_games * 3)
-        t["max_possible"] = max_possible
-        t["rem_games"] = rem_games
-
-        eff_total = pts / (played * 3) if played > 0 else 0.45
-
-        # O banco de dados só possui súmulas detalhadas dos jogos disputados pelo clube do usuário (Madureira).
-        # Para evitar distorções graves (ex: um rival ter apenas 1 jogo registrado e ficar com 0% ou 100% artificial),
-        # calculamos a eficiência como Mandante e Visitante de forma proporcional ao aproveitamento real do time na tabela:
-        # Fator Casa: ~120% do aproveitamento geral (teto de 92%)
-        # Fator Fora: ~80% do aproveitamento geral (piso de 6%)
-        eff_home = min(0.92, max(0.12, eff_total * 1.20)) if played > 0 else 0.52
-        eff_away = max(0.06, min(0.85, eff_total * 0.80)) if played > 0 else 0.38
-
-        # Divisão exata do calendário de 38 rodadas (19 em casa e 19 fora)
-        h_played = played // 2 + (played % 2)
-        a_played = played - h_played
-        h_rem = max(0, total_home_games - h_played)
-        a_rem = max(0, total_away_games - a_played)
-
-        # Se houver jogos extras disputados, ajusta exatamente a rem_games
-        if (h_rem + a_rem) > rem_games:
-            excess = (h_rem + a_rem) - rem_games
-            if h_rem >= a_rem:
-                h_rem = max(0, h_rem - excess)
-            else:
-                a_rem = max(0, a_rem - excess)
-        elif (h_rem + a_rem) < rem_games:
-            h_rem += (rem_games - (h_rem + a_rem))
-
-        proj_add = (eff_home * 3 * h_rem) + (eff_away * 3 * a_rem)
-        proj_pts = round(pts + proj_add)
-        t["eff_home"] = round(eff_home * 100, 1)
-        t["eff_away"] = round(eff_away * 100, 1)
-        t["eff_total"] = round(eff_total * 100, 1)
-        t["h_rem"] = h_rem
-        t["a_rem"] = a_rem
-        t["h_played"] = h_played
-        t["a_played"] = a_played
-        t["proj_pts"] = proj_pts
-
-        teams_data.append(t)
-
-    avg_round = round(sum(rounds_played_list) / len(rounds_played_list)) if rounds_played_list else 1
-    pct_progress = (avg_round / max(1, total_rounds))
-
-    # Transição Ponderada Realista por Fase da Competição (adaptada ao nº real de rodadas)
-    if avg_round == 0:
-        weight = 0.0
-        weight_mode = f"Pré-Temporada {season_year} (Aguardando 1ª Rodada)"
-    elif pct_progress <= 0.28:
-        weight = 0.25
-        weight_mode = f"Início ({avg_round}/{total_rounds} • 75% Histórico + 25% Ritmo)"
-    elif pct_progress <= 0.55:
-        weight = 0.48
-        weight_mode = f"Meio da Fase ({avg_round}/{total_rounds} • 52% Histórico + 48% Ritmo)"
-    elif pct_progress <= 0.80:
-        weight = 0.72
-        weight_mode = f"Fase Decisiva ({avg_round}/{total_rounds} • 28% Histórico + 72% Ritmo)"
-    else:
-        weight = 0.95
-        weight_mode = f"Reta Final ({avg_round}/{total_rounds} • Ritmo Real)"
-
-    hist_cuts = rules["hist_cuts"]
-    min_cuts = rules["min_cuts"]
-    hist_title = hist_cuts["title"]
-    hist_slot2 = hist_cuts["slot2"]
-    hist_slot3 = hist_cuts["slot3"]
-    hist_slot4 = hist_cuts["slot4"]
-
-    sorted_by_proj = sorted(teams_data, key=lambda x: (x["proj_pts"], x["goal_diff"], x["goals_for"]), reverse=True)
-    n_proj = len(sorted_by_proj)
-
-    def _proj_at(idx_1based, fallback):
-        idx = min(max(0, idx_1based - 1), n_proj - 1) if n_proj > 0 else -1
-        return sorted_by_proj[idx]["proj_pts"] if idx >= 0 else fallback
-
-    live_title = _proj_at(2, hist_title - 1) + 1
-    live_slot2 = _proj_at(rules["zone_top"] + 1, hist_slot2)
-    live_slot3 = _proj_at(rules["zone_mid"] + 1, hist_slot3)
-    releg_idx = rules["zone_releg_start"]
-    live_slot4 = _proj_at(releg_idx, hist_slot4 - 1) + 1
-
-    # Linhas de corte móveis proporcionais ao regulamento da competição
-    cut_title = max(min_cuts["title"], round((1 - weight) * hist_title + weight * live_title))
-    cut_liberta = max(min_cuts["slot2"], round((1 - weight) * hist_slot2 + weight * live_slot2))
-    cut_sula = max(min_cuts["slot3"], round((1 - weight) * hist_slot3 + weight * live_slot3))
-    cut_z4 = max(min_cuts["slot4"], round((1 - weight) * hist_slot4 + weight * live_slot4))
-
-    # Simulação Monte Carlo calibrada match-by-match + Fases Finais / Quadrangulares / Playoffs oficiais
-    sim_runs = 1000
-    title_counts = {t["team_id"]: 0 for t in teams_data}
-    liberta_counts = {t["team_id"]: 0 for t in teams_data}
-    sula_counts = {t["team_id"]: 0 for t in teams_data}
-    z4_counts = {t["team_id"]: 0 for t in teams_data}
-
-    weight_eff = max(0.14, min(0.95, (avg_round / max(1, total_rounds)) ** 1.3))
-
-    team_sim_profiles = {}
-    for t in teams_data:
-        tid = t["team_id"]
-        eff_h = t["eff_home"] / 100.0
-        eff_a = t["eff_away"] / 100.0
-
-        reg_h = weight_eff * eff_h + (1 - weight_eff) * 0.52
-        reg_a = weight_eff * eff_a + (1 - weight_eff) * 0.38
-
-        pw_h = max(0.12, min(0.78, reg_h * 0.82))
-        pd_h = 0.26
-        pw_a = max(0.08, min(0.68, reg_a * 0.82))
-        pd_a = 0.27
-        strength = (reg_h + reg_a) / 2.0
-
-        team_sim_profiles[tid] = {
-            "h_rem": t["h_rem"],
-            "a_rem": t["a_rem"],
-            "pw_h": pw_h,
-            "pwd_h": pw_h + pd_h,
-            "pw_a": pw_a,
-            "pwd_a": pw_a + pd_a,
-            "strength": strength,
-            "pts": t["points"],
-            "gd": t["goal_diff"],
-            "gf": t["goals_for"]
-        }
-
-    def _sim_two_leg_tie(tid_a, tid_b):
-        """Simula confronto mata-mata (ida e volta) ponderado pela força relativa dos clubes."""
-        sa = team_sim_profiles[tid_a]["strength"]
-        sb = team_sim_profiles[tid_b]["strength"]
-        # Probabilidade logística suave com leve vantagem de mando/melhor campanha para tid_a
-        diff = (sa - sb) * 2.4 + 0.08
-        p_a = max(0.20, min(0.80, 0.50 + diff * 0.5))
-        return tid_a if random.random() < p_a else tid_b
-
-    def _sim_quadrangular_group(group_tids):
-        """Simula um Quadrangular (4 clubes, turno e returno = 6 rodadas por equipe)."""
-        g_pts = {tid: 0 for tid in group_tids}
-        g_gd = {tid: 0 for tid in group_tids}
-        for i in range(len(group_tids)):
-            for j in range(len(group_tids)):
-                if i == j:
-                    continue
-                h_tid, a_tid = group_tids[i], group_tids[j]
-                sh = team_sim_profiles[h_tid]["strength"] + 0.06  # fator casa
-                sa = team_sim_profiles[a_tid]["strength"]
-                p_hw = max(0.18, min(0.72, 0.42 + (sh - sa) * 0.9))
-                p_d = 0.27
-                r = random.random()
-                if r < p_hw:
-                    g_pts[h_tid] += 3
-                    g_gd[h_tid] += 1
-                    g_gd[a_tid] -= 1
-                elif r < p_hw + p_d:
-                    g_pts[h_tid] += 1
-                    g_pts[a_tid] += 1
-                else:
-                    g_pts[a_tid] += 3
-                    g_gd[a_tid] += 1
-                    g_gd[h_tid] -= 1
-        ranked = sorted(group_tids, key=lambda tid: (g_pts[tid], g_gd[tid], team_sim_profiles[tid]["strength"], random.random()), reverse=True)
-        return ranked
-
-    fmt_id = rules["format_id"]
-    releg_cnt = rules["releg_count"]
-    z_top = rules["zone_top"]
-    z_mid = rules["zone_mid"]
-
-    for _ in range(sim_runs):
-        sim_scores = []
-        for t in teams_data:
-            tid = t["team_id"]
-            prof = team_sim_profiles[tid]
-            pts = prof["pts"]
-            momentum = random.gauss(0, 0.05)
-
-            pw_h = prof["pw_h"] + momentum
-            pwd_h = prof["pwd_h"] + momentum
-            for _ in range(prof["h_rem"]):
-                r = random.random()
-                if r < pw_h:
-                    pts += 3
-                elif r < pwd_h:
-                    pts += 1
-
-            pw_a = prof["pw_a"] + momentum
-            pwd_a = prof["pwd_a"] + momentum
-            for _ in range(prof["a_rem"]):
-                r = random.random()
-                if r < pw_a:
-                    pts += 3
-                elif r < pwd_a:
-                    pts += 1
-
-            sim_gd = prof["gd"] + random.randint(-4, 4)
-            sim_scores.append((tid, pts, sim_gd, prof["gf"]))
-
-        sim_scores.sort(key=lambda x: (x[1], x[2], x[3]), reverse=True)
-        n_sim = len(sim_scores)
-
-        if fmt_id == "serie_c_stage1":
-            # 1ª Fase (19 rodadas): Top 8 -> 2 Quadrangulares (Grupo A: 1,4,5,8 | Grupo B: 2,3,6,7); Z-2 -> Série D
-            top8 = [sim_scores[idx][0] for idx in range(min(8, n_sim))]
-            for tid_q in top8:
-                sula_counts[tid_q] += 1  # Slot 3: Classificação ao Quadrangular (G-8)
-
-            if len(top8) == 8:
-                grp_a = _sim_quadrangular_group([top8[0], top8[3], top8[4], top8[7]])
-                grp_b = _sim_quadrangular_group([top8[1], top8[2], top8[5], top8[6]])
-                # Top 2 de cada grupo sobe à Série B (4 acessos!)
-                for tid_up in (grp_a[0], grp_a[1], grp_b[0], grp_b[1]):
-                    liberta_counts[tid_up] += 1  # Slot 2: Acesso à Série B
-                # Final (1º Grupo A x 1º Grupo B)
-                champ_tid = _sim_two_leg_tie(grp_a[0], grp_b[0])
-                title_counts[champ_tid] += 1  # Slot 1: Título da Série C
-            else:
-                title_counts[sim_scores[0][0]] += 1
-                for idx in range(min(4, n_sim)):
-                    liberta_counts[sim_scores[idx][0]] += 1
-
-            for idx in range(max(0, n_sim - releg_cnt), n_sim):
-                z4_counts[sim_scores[idx][0]] += 1  # Slot 4: Rebaixamento Z-2 (Série D)
-
-        elif fmt_id == "serie_c_quadrangular":
-            # 2ª Fase (Quadrangular de 4 clubes, 6 rodadas): 1º vai à Final, Top 2 sobe à Série B, 3º–4º eliminado
-            title_counts[sim_scores[0][0]] += 1
-            for idx in range(min(2, n_sim)):
-                liberta_counts[sim_scores[idx][0]] += 1
-                sula_counts[sim_scores[idx][0]] += 1
-            for idx in range(min(2, n_sim), n_sim):
-                z4_counts[sim_scores[idx][0]] += 1
-
-        elif fmt_id == "serie_b_2026":
-            # CBF 2026: 1º Título; 1º e 2º sobem direto; 3ºx6º e 4ºx5º fazem Playoffs pelas outras 2 vagas; Z-4 cai p/ Série C
-            title_counts[sim_scores[0][0]] += 1
-            for idx in range(min(2, n_sim)):
-                liberta_counts[sim_scores[idx][0]] += 1  # Acesso Direto (G-2)
-            if n_sim >= 6:
-                for idx in range(2, 6):
-                    sula_counts[sim_scores[idx][0]] += 1  # Zona de Playoffs (3º–6º)
-                w1 = _sim_two_leg_tie(sim_scores[2][0], sim_scores[5][0])  # 3º x 6º
-                w2 = _sim_two_leg_tie(sim_scores[3][0], sim_scores[4][0])  # 4º x 5º
-                liberta_counts[w1] += 1
-                liberta_counts[w2] += 1
-            for idx in range(max(0, n_sim - releg_cnt), n_sim):
-                z4_counts[sim_scores[idx][0]] += 1
-
-        elif fmt_id == "euro_tier2":
-            # 2ª Divisão Europeia: 1º Título; 1º–2º Acesso Direto; 3º–6º Playoffs p/ 1 vaga final; Z-3 Rebaixamento
-            title_counts[sim_scores[0][0]] += 1
-            for idx in range(min(2, n_sim)):
-                liberta_counts[sim_scores[idx][0]] += 1
-            if n_sim >= 6:
-                for idx in range(2, 6):
-                    sula_counts[sim_scores[idx][0]] += 1
-                w1 = _sim_two_leg_tie(sim_scores[2][0], sim_scores[5][0])
-                w2 = _sim_two_leg_tie(sim_scores[3][0], sim_scores[4][0])
-                po_winner = _sim_two_leg_tie(w1, w2)
-                liberta_counts[po_winner] += 1
-            for idx in range(max(0, n_sim - releg_cnt), n_sim):
-                z4_counts[sim_scores[idx][0]] += 1
-
-        elif fmt_id == "serie_d_group":
-            # Série D: Top 4 vai ao Mata-Mata; simula progressão aproximada até Semifinal (Acesso) e Título
-            top4 = [sim_scores[idx][0] for idx in range(min(4, n_sim))]
-            for tid_q in top4:
-                sula_counts[tid_q] += 1  # G-4 Mata-Mata
-                # Chance condicionada de vencer 3 fases de mata-mata (acesso) e título
-                st = team_sim_profiles[tid_q]["strength"]
-                p_acc = max(0.06, min(0.32, 0.14 + (st - 0.5) * 0.35))
-                if random.random() < p_acc:
-                    liberta_counts[tid_q] += 1
-                    if random.random() < 0.28:
-                        title_counts[tid_q] += 1
-            for idx in range(min(4, n_sim), n_sim):
-                z4_counts[sim_scores[idx][0]] += 1
-
-        elif fmt_id == "state_league":
-            # Estadual: Top z_mid vai ao Mata-Mata -> simula Semifinal e Final
-            ko_n = min(z_mid, n_sim)
-            ko_teams = [sim_scores[idx][0] for idx in range(ko_n)]
-            for idx in range(min(z_top, n_sim)):
-                liberta_counts[sim_scores[idx][0]] += 1
-            for tid_q in ko_teams:
-                sula_counts[tid_q] += 1
-            if ko_n >= 4:
-                f1 = _sim_two_leg_tie(ko_teams[0], ko_teams[3])
-                f2 = _sim_two_leg_tie(ko_teams[1], ko_teams[2])
-                title_counts[_sim_two_leg_tie(f1, f2)] += 1
-            elif ko_n >= 2:
-                title_counts[_sim_two_leg_tie(ko_teams[0], ko_teams[1])] += 1
-            else:
-                title_counts[sim_scores[0][0]] += 1
-            if releg_cnt > 0:
-                for idx in range(max(0, n_sim - releg_cnt), n_sim):
-                    z4_counts[sim_scores[idx][0]] += 1
-            else:
-                for idx in range(ko_n, n_sim):
-                    z4_counts[sim_scores[idx][0]] += 1
-
-        elif fmt_id == "continental_group":
-            title_counts[sim_scores[0][0]] += 1
-            for idx in range(min(2, n_sim)):
-                liberta_counts[sim_scores[idx][0]] += 1
-            if n_sim >= 3:
-                sula_counts[sim_scores[2][0]] += 1
-            if n_sim >= 4:
-                z4_counts[sim_scores[n_sim - 1][0]] += 1
-
-        else:
-            # Pontos Corridos Padrão (Brasileirão Série A 2026 [G-5 Liberta, 6º–12º Sula, Z-4] & Ligas Europeias)
-            title_counts[sim_scores[0][0]] += 1
-            for idx in range(min(z_top, n_sim)):
-                liberta_counts[sim_scores[idx][0]] += 1
-            for idx in range(z_top, min(z_mid, n_sim)):
-                sula_counts[sim_scores[idx][0]] += 1
-            for idx in range(max(0, n_sim - releg_cnt), n_sim):
-                z4_counts[sim_scores[idx][0]] += 1
-
-    # Checagens matemáticas exatas na reta final (apenas para ligas de turno corrido direto ou rebaixamento matemático)
-    sorted_pts_desc = sorted([t["points"] for t in teams_data], reverse=True)
-    sorted_max_desc = sorted([t["max_possible"] for t in teams_data], reverse=True)
-    leader_pts = sorted_pts_desc[0] if sorted_pts_desc else 0
-    second_max_possible = sorted_max_desc[1] if len(sorted_max_desc) > 1 else 0
-    safe_cut_idx = max(0, total_teams - releg_cnt - 1) if releg_cnt > 0 else total_teams - 1
-    releg_cut_idx = max(0, total_teams - releg_cnt) if releg_cnt > 0 else total_teams - 1
-    p_safe_pts = sorted_pts_desc[safe_cut_idx] if safe_cut_idx < len(sorted_pts_desc) else 0
-    p_releg_max = sorted_max_desc[releg_cut_idx] if releg_cut_idx < len(sorted_max_desc) else 0
-    badges = rules["badges"]
-
-    is_direct_league_title = fmt_id in ("serie_a_2026", "serie_b_2026", "euro_top", "euro_tier2", "continental_group", "serie_c_quadrangular")
-
-    for t in teams_data:
-        tid = t["team_id"]
-        p_title = round((title_counts[tid] / sim_runs) * 100, 1)
-        p_slot2 = round((liberta_counts[tid] / sim_runs) * 100, 1)
-        p_slot3 = round((sula_counts[tid] / sim_runs) * 100, 1)
-        p_slot4 = round((z4_counts[tid] / sim_runs) * 100, 1)
-
-        if releg_cnt > 0 and rules["has_relegation"]:
-            if t["points"] > p_releg_max and t["rem_games"] <= max(6, total_rounds // 3):
-                p_slot4 = 0.0
-            if t["max_possible"] < p_safe_pts and t["rem_games"] <= max(6, total_rounds // 3):
-                p_slot4 = 100.0
-
-        if is_direct_league_title:
-            if t["points"] > second_max_possible:
-                p_title = 100.0
-                p_slot2 = 100.0
-                if rules["has_relegation"]:
-                    p_slot4 = 0.0
-            if t["max_possible"] < leader_pts:
-                p_title = 0.0
-
-        t["prob_title"] = min(100.0, max(0.0, p_title))
-        t["prob_libertadores"] = min(100.0, max(0.0, p_slot2))
-        t["prob_sulamericana"] = min(100.0, max(0.0, p_slot3))
-        t["prob_rebaixamento"] = min(100.0, max(0.0, p_slot4))
-        t["prob_slot2"] = t["prob_libertadores"]
-        t["prob_slot3"] = t["prob_sulamericana"]
-        t["prob_slot4"] = t["prob_rebaixamento"]
-
-        # Diagnóstico universal: combina Posição Atual + Probabilidades (Topo / Classificação / Queda) + Rodadas Restantes
-        # Funciona de forma idêntica para QUALQUER liga (Série A/B/C/D, Estaduais, Europa, Grupos Continentais ou ligas genéricas)
-        pct_rem_team = t["rem_games"] / max(1.0, float(total_rounds))
-        in_top_zone = (t["position"] <= z_top)
-        in_qual_zone = (t["position"] <= z_mid)
-        in_releg_zone = (t["position"] >= rules["zone_releg_start"])
-        slot2_short = rules["slot2_short"]
-        slot3_short = rules["slot3_short"]
-
-        # Em ligas com faixas disjuntas (ex: Série A Liberta 1-5 vs Sula 6-12; Premier League UCL 1-4 vs Europa 5-7),
-        # soma p_slot2 + p_slot3 para medir a chance total de classificação a alguma zona positiva!
-        is_cumulative_slot3 = fmt_id in ("serie_c_stage1", "serie_c_quadrangular", "serie_d_group", "state_league")
-        p_any_qual = max(p_slot2, p_slot3) if is_cumulative_slot3 else min(100.0, round(p_slot2 + p_slot3, 1))
-
-        if p_title >= 30:
-            t["status_badge"] = badges["fav_title"]
-            t["badge_class"] = "gold"
-        elif p_title >= 12:
-            t["status_badge"] = badges["fight_title"]
-            t["badge_class"] = "gold"
-        elif p_slot2 >= 45:
-            t["status_badge"] = badges["strong_slot2"]
-            t["badge_class"] = "cyan"
-        elif p_slot4 >= 55 or (in_releg_zone and pct_rem_team <= 0.25 and p_slot4 >= 35):
-            t["status_badge"] = badges["crit_z"]
-            t["badge_class"] = "red"
-        elif p_slot4 >= 22 or (in_releg_zone and p_slot4 >= 12):
-            t["status_badge"] = badges["alert_z"]
-            t["badge_class"] = "orange"
-        elif in_top_zone and p_slot2 >= 25:
-            # Clube JÁ está na zona principal (ex: G-5 Liberta, G-4 Champions, G-2 Acesso Direto) em disputa aberta
-            t["status_badge"] = f"Na Zona ({slot2_short} • Aberto)"
-            t["badge_class"] = "cyan"
-        elif p_any_qual >= 50:
-            t["status_badge"] = badges["strong_slot3"]
-            t["badge_class"] = "cyan" if in_top_zone else "yellow"
-        elif in_qual_zone and p_any_qual >= 15:
-            # Clube JÁ está dentro da zona de classificação (ex: 8º no G-8, 6º nos Playoffs, 12º na Sula) — nunca "Zona Neutra"!
-            t["status_badge"] = f"Na Zona ({slot3_short} • Aberto)"
-            t["badge_class"] = "yellow"
-        elif p_any_qual >= 28 or (pct_rem_team >= 0.45 and p_any_qual >= 22):
-            # Fora da zona por pouco, com chance real e muitos jogos pela frente
-            t["status_badge"] = f"Na Briga ({slot3_short})"
-            t["badge_class"] = "yellow"
-        elif p_slot4 >= 16:
-            t["status_badge"] = "Atenção na Parte de Baixo"
-            t["badge_class"] = "orange"
-        elif pct_rem_team >= 0.35 and p_any_qual >= 10:
-            # Início/meio da competição: muitos pontos em disputa, corrida ainda aberta
-            t["status_badge"] = "Corrida Aberta (Busca Reação)"
-            t["badge_class"] = "gray"
-        else:
-            t["status_badge"] = badges["safe"]
-            t["badge_class"] = "gray"
-
-    user_team_data = next((t for t in teams_data if t["team_id"] == user_team_id or t.get("is_user_team")), teams_data[0] if teams_data else None)
-
-    if user_team_data:
-        u_pts = user_team_data["points"]
-        user_team_data["magic_title"] = max(0, cut_title - u_pts)
-        user_team_data["magic_liberta"] = max(0, cut_liberta - u_pts)
-        user_team_data["magic_sula"] = max(0, cut_sula - u_pts)
-        user_team_data["magic_safety"] = max(0, cut_z4 - u_pts)
-
-    # Listar competições com tabela disponíveis nesta temporada para o seletor
-    cur.execute("""
-    SELECT competition_name, COUNT(*) as c,
-           MAX(CASE WHEN is_user_team = 1 OR team_id = ? THEN 1 ELSE 0 END) as has_user
-    FROM standings
-    WHERE save_id = ? AND season_year = ?
-    GROUP BY competition_name
-    HAVING c >= 4
-    ORDER BY has_user DESC, c DESC
-    """, (user_team_id, save_id, str(season_year)))
-    available_comps = [r["competition_name"] for r in cur.fetchall()]
-
-    conn.close()
-
-    return {
-        "competition_name": competition_name,
-        "season_year": season_year,
-        "total_teams": total_teams,
-        "total_rounds": total_rounds,
-        "current_round": avg_round,
-        "weight_mode": weight_mode,
-        "weight_value": weight,
-        "rules_meta": {
-            "format_id": rules["format_id"],
-            "rule_summary": rules["rule_summary"],
-            "subtitle": rules["subtitle"],
-            "slot1_label": rules["slot1_label"],
-            "slot1_short": rules["slot1_short"],
-            "slot1_sub": rules["slot1_sub"],
-            "slot2_label": rules["slot2_label"],
-            "slot2_short": rules["slot2_short"],
-            "slot2_sub": rules["slot2_sub"],
-            "slot3_label": rules["slot3_label"],
-            "slot3_short": rules["slot3_short"],
-            "slot3_sub": rules["slot3_sub"],
-            "slot4_label": rules["slot4_label"],
-            "slot4_short": rules["slot4_short"],
-            "slot4_sub": rules["slot4_sub"],
-            "filter_all_label": rules["filter_all_label"],
-            "filter_title_label": rules["filter_title_label"],
-            "filter_slot2_label": rules["filter_slot2_label"],
-            "filter_slot4_label": rules["filter_slot4_label"],
-            "zone_top": rules["zone_top"],
-            "zone_mid": rules["zone_mid"],
-            "zone_releg_start": rules["zone_releg_start"],
-            "has_relegation": rules["has_relegation"],
-            "releg_count": rules["releg_count"],
-        },
-        "available_competitions": available_comps,
-        "cut_offs": {
-            "title": cut_title,
-            "libertadores": cut_liberta,
-            "sulamericana": cut_sula,
-            "safety_z4": cut_z4
-        },
-        "user_team": user_team_data,
-        "teams": teams_data
-    }
-
-
-def get_scout_squad_position_comparison(save_id="carreira_ativa", player_id=None):
-    """
-    Compara o atleta observado com TODOS os jogadores do elenco do usuário na mesma posição (ou compatíveis).
-    Cruza dados do save atual (player_season_stats + scout_live_players + fcm_resolver).
-    Gera o parecer técnico e a matriz comparativa completa da equipe de scout.
-    """
-    if not player_id:
-        return {"error": "ID do atleta não fornecido"}
-
-    import fcm_resolver
-    player_id = int(player_id)
-    target_prof = fcm_resolver.get_full_player_profile(player_id, save_id)
-    if not target_prof or not target_prof.get("player_id"):
-        return {"error": "Atleta observado não encontrado"}
-
-    target_pos = str(target_prof.get("position") or target_prof.get("preferred_position") or "ATA").upper().strip()
-
-    POS_MAP = {
-        "GOL": ["GOL", "GK"], "GK": ["GOL", "GK"],
-        "ZAG": ["ZAG", "CB"], "CB": ["ZAG", "CB"],
-        "LE": ["LE", "LB", "LWB"], "LB": ["LE", "LB", "LWB"], "LWB": ["LE", "LB", "LWB"],
-        "LD": ["LD", "RB", "RWB"], "RB": ["LD", "RB", "RWB"], "RWB": ["LD", "RB", "RWB"],
-        "VOL": ["VOL", "CDM"], "CDM": ["VOL", "CDM"],
-        "MC": ["MC", "CM"], "CM": ["MC", "CM"],
-        "MEI": ["MEI", "CAM"], "CAM": ["MEI", "CAM"],
-        "MD": ["MD", "RM", "PD", "RW"], "RM": ["MD", "RM", "PD", "RW"],
-        "PD": ["PD", "RW", "MD", "RM"], "RW": ["PD", "RW", "MD", "RM"],
-        "ME": ["ME", "LM", "PE", "LW"], "LM": ["ME", "LM", "PE", "LW"],
-        "PE": ["PE", "LW", "ME", "LM"], "LW": ["PE", "LW", "ME", "LM"],
-        "ATA": ["ATA", "ST", "CF", "SA"], "ST": ["ATA", "ST", "CF", "SA"],
-        "CF": ["ATA", "ST", "CF", "SA"], "SA": ["ATA", "ST", "CF", "SA"]
-    }
-    compatible_positions = POS_MAP.get(target_pos, [target_pos])
-
-    POS_LABEL = {
-        "GOL": "Goleiro (GOL)", "GK": "Goleiro (GOL)",
-        "ZAG": "Zagueiro (ZAG)", "CB": "Zagueiro (ZAG)",
-        "LE": "Lateral Esquerdo (LE)", "LB": "Lateral Esquerdo (LE)", "LWB": "Ala Esquerdo (LE)",
-        "LD": "Lateral Direito (LD)", "RB": "Lateral Direito (LD)", "RWB": "Ala Direito (LD)",
-        "VOL": "Volante (VOL)", "CDM": "Volante (VOL)",
-        "MC": "Meio-Campista (MC)", "CM": "Meio-Campista (MC)",
-        "MEI": "Meia-Atacante (MEI)", "CAM": "Meia-Atacante (MEI)",
-        "PD": "Ponta / Meia Direita (PD)", "RW": "Ponta Direita (PD)", "MD": "Meia Direita (MD)", "RM": "Meia Direita (MD)",
-        "PE": "Ponta / Meia Esquerda (PE)", "LW": "Ponta Esquerda (PE)", "ME": "Meia Esquerda (ME)", "LM": "Meia Esquerda (ME)",
         "ATA": "Centroavante / Atacante (ATA)", "ST": "Centroavante (ATA)", "CF": "Segundo Atacante (ATA)", "SA": "Segundo Atacante (ATA)"
     }.get(target_pos, target_pos)
 

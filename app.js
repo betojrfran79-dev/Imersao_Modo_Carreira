@@ -2508,6 +2508,30 @@ async function loadHallOfFameData() {
       p => `${formatPosition(p.position)} • ${p.total_apps} J`
     );
 
+    // 8B. Reis do Hat-Trick (3+ Gols em uma mesma partida)
+    const topHattricks = data.top_hattricks || [];
+    const htLeadWrap = document.getElementById("hofHatTricksCardLead");
+    if (htLeadWrap) {
+      if (topHattricks.length > 0) {
+        const leader = topHattricks[0];
+        const htCnt = Number(leader.total_hattricks || 0);
+        htLeadWrap.innerHTML = generateFutCardHtml(
+          leader,
+          'silver',
+          `🎩 ${htCnt} HAT-TRICK${htCnt > 1 ? 'S' : ''}`,
+          'REI DO HAT-TRICK'
+        );
+      } else {
+        htLeadWrap.innerHTML = `<span class="empty-hint">Sem hat-tricks registrados</span>`;
+      }
+    }
+    renderRankList(
+      "hofHatTricksList",
+      topHattricks,
+      p => `<span class="text-gold font-bold">${p.total_hattricks || 0}x</span>`,
+      p => `${formatPosition(p.position)} • ${p.total_goals || 0} G`
+    );
+
     // 9. Ídolos Aposentados no Clube (Cartinhas Douradas Oficiais)
     const retiredGrid = document.getElementById("hofRetiredLegendsGrid");
     if (retiredGrid) {
@@ -2649,6 +2673,8 @@ async function openPlayerModal(playerId) {
     const totMotm = document.getElementById("pmTotMotm");
     const totCleanSheets = document.getElementById("pmTotCleanSheets");
     const cleanSheetsBox = document.getElementById("pmCleanSheetsBox");
+    const totHatTricks = document.getElementById("pmTotHatTricks");
+    const hatTricksBox = document.getElementById("pmHatTricksBox");
 
     if (totApps) totApps.textContent = tot.total_apps || 0;
     if (totGoals) totGoals.textContent = tot.total_goals || 0;
@@ -2656,11 +2682,15 @@ async function openPlayerModal(playerId) {
     const avgNum = Number(tot.career_avg || 0);
     if (totAvg) totAvg.textContent = avgNum > 0 ? avgNum.toFixed(2) : "0.0";
     if (totMotm) totMotm.textContent = tot.total_motms || 0;
+    if (totHatTricks) totHatTricks.textContent = tot.total_hattricks || 0;
     if (totCleanSheets) totCleanSheets.textContent = tot.total_cleansheets || 0;
 
     const isGK = String(data.position || "").toUpperCase() === "GOL" || String(data.position || "").toUpperCase() === "GK";
     if (cleanSheetsBox) {
       cleanSheetsBox.style.display = isGK ? "flex" : "none";
+    }
+    if (hatTricksBox) {
+      hatTricksBox.style.display = (!isGK || (tot.total_hattricks || 0) > 0) ? "flex" : "none";
     }
 
     // 5. Prêmios Individuais
@@ -10254,14 +10284,10 @@ function renderSponsorshipDashboard(data) {
                   <p style="margin: 2px 0 0 0; font-size: 0.75rem; color: #94a3b8; font-style: italic;">"${escapeHtml(deal.slogan || '')}"</p>
                 </div>
               </div>
-              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-bottom: 0.65rem; font-size: 0.8rem;">
-                <div style="background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.25); padding: 0.5rem; border-radius: 8px;">
-                  <span style="color: #94a3b8; font-size: 0.7rem; display: block;">1ª PARCELA (JANEIRO)</span>
-                  <strong style="color: #34d399; font-size: 0.92rem;">${formatCurrency(deal.upfront_amount)} ✅</strong>
-                </div>
-                <div style="background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.25); padding: 0.5rem; border-radius: 8px;">
-                  <span style="color: #94a3b8; font-size: 0.7rem; display: block;">2ª PARCELA (JULHO/METAS)</span>
-                  <strong style="color: #fbbf24; font-size: 0.92rem;">${formatCurrency(deal.midseason_bonus_amount)} ${deal.midseason_paid ? '✅' : '⏳'}</strong>
+              <div style="display: grid; grid-template-columns: 1fr; gap: 0.5rem; margin-bottom: 0.65rem; font-size: 0.8rem;">
+                <div style="background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.35); padding: 0.55rem 0.75rem; border-radius: 8px; display: flex; justify-content: space-between; align-items: center;">
+                  <span style="color: #94a3b8; font-size: 0.72rem; font-weight: 700;">PARCELA ÚNICA ANUAL (100% À VISTA):</span>
+                  <strong style="color: #34d399; font-size: 0.98rem;">${formatCurrency(deal.annual_value || deal.upfront_amount)} ✅</strong>
                 </div>
               </div>
               <div style="font-size: 0.78rem; color: #cbd5e1; background: rgba(255,255,255,0.03); padding: 0.55rem 0.7rem; border-radius: 6px;">
@@ -10271,24 +10297,14 @@ function renderSponsorshipDashboard(data) {
             <div style="display: flex; flex-direction: column; gap: 0.45rem;">
               ${sObj.can_recall_january ? `
                 <button type="button" class="btn-primary btn-sm" onclick="triggerSponsorInstallment(${deal.id}, 'RECALL_JAN')" style="background: linear-gradient(135deg, #a855f7, #7e22ce); border: none; width: 100%; font-weight: 800; cursor: pointer;">
-                  🚀 Aplicar Recall de Janeiro (+Reajuste &amp; 1ª Parcela ${ctx.active_season})
+                  🚀 Renovar Contrato em Janeiro (Parcela Única ${ctx.active_season})
                 </button>
               ` : ''}
-              ${sObj.can_claim_midseason ? `
-                <button type="button" class="btn-primary btn-sm" onclick="triggerSponsorInstallment(${deal.id}, 'MIDSEASON')" style="background: linear-gradient(135deg, #10b981, #059669); border: none; color: #0f172a; width: 100%; font-weight: 800; cursor: pointer;">
-                  💰 Liberar 2ª Parcela Semestral (+${formatCurrency(deal.midseason_bonus_amount)})
-                </button>
-              ` : (deal.midseason_paid ? `
-                <div class="badge-tag green" style="text-align: center; padding: 6px 10px; font-size: 0.76rem; border-radius: 6px;">
-                  ✅ 2ª Parcela Semestral Creditada
-                </div>
-              ` : `
-                <div class="badge-tag blue" style="text-align: center; padding: 6px 10px; font-size: 0.74rem; opacity: 0.9; border-radius: 6px;" title="A 2ª parcela semestral só pode ser deliberada e liberada a partir de Julho/${ctx.active_season}">
-                  🔒 2ª Parcela Bloqueada (Prevista para Julho/${ctx.active_season})
-                </div>
-              `)}
+              <div class="badge-tag green" style="text-align: center; padding: 6px 10px; font-size: 0.76rem; border-radius: 6px;">
+                ✅ Parcela Única 100% Quitada
+              </div>
               <button type="button" class="btn-secondary btn-sm" onclick="openSponsorshipMeetingModal(false, '${slotKey}')" style="width: 100%; cursor: pointer;">
-                📄 Ver Contrato Ativo &amp; Cronograma
+                📄 Ver Contrato Ativo
               </button>
             </div>
           </div>
@@ -10540,9 +10556,8 @@ function startPlanningMeetingDialogue(data, mode) {
       <br><br>
       📌 <b>Pauta da Reunião de Planejamento (${ctx.in_game_date}):</b>
       <ul>
-        <li><b>Patrocínios &amp; TV (Janeiro):</b> Janela aberta após a virada de orçamento do jogo para assinar contratos vagos, Cota de TV e liberar a 1ª parcela.</li>
-        <li><b>Premiações Esportivas:</b> Calculadas e creditadas diretamente pelo próprio EA FC na virada de temporada (não entram nesta soma).</li>
-        <li><b>Próxima Avaliação Semestral:</b> Em <b>Julho/Agosto</b> avaliaremos o andamento da campanha para liberar a 2ª parcela dos patrocínios.</li>
+        <li><b>Patrocínios &amp; TV (Janeiro):</b> Pagamento em <b>Parcela Única (100% à vista)</b> no início do ano (Máster, Manga, Calção e Cota de TV) em um único script F9.</li>
+        <li><b>Critério de Propostas:</b> Os valores oferecidos são definidos diretamente pelo desempenho e títulos da temporada anterior.</li>
       </ul>
       Como deseja prosseguir na reunião de planejamento?`);
 
@@ -10581,25 +10596,20 @@ function startPlanningMeetingDialogue(data, mode) {
 
 function startClosedSessionDialogue(data) {
   const ctx = data.context;
-  const midPending = data.midseason_summary?.total_pending ?? 0;
-  const prizes2031 = data.prizes_rollover_summary?.total_accumulated ?? 0;
-  const mNum = Number(ctx.month_num || 1);
-  const nextWindowText = mNum < 7
-    ? `<b>Julho/Agosto/${ctx.active_season}</b> (avaliação de desempenho e liberação da 2ª parcela de <b>${formatCurrency(midPending)}</b>)`
-    : `<b>Dezembro/${ctx.active_season}</b> (Reunião de Planejamento de Fim de Temporada)`;
+  const nextYear = parseInt(ctx.active_season) + 1;
+  const nextWindowText = `<b>Janeiro/${nextYear}</b> (Novos Patrocínios &amp; Cota de TV em Parcela Única 100%)`;
 
   addDialogueBubble("president", "Dr. Flávio Brandão (Presidente)", 
-    `Boa tarde, professor! Na data atual do calendário do save (<b>${ctx.in_game_date}</b>), estamos em período de competições e fora das janelas oficiais de deliberação comercial.`);
+    `Boa tarde, professor! Na data atual do calendário do save (<b>${ctx.in_game_date}</b>), os contratos da temporada estão quitados em parcela única.`);
 
   setTimeout(() => {
     addDialogueBubble("president", "Eduardo Silveira (Diretor Comercial)", 
-      `Nossos contratos vigentes estão em andamento normal.
+      `Nossos patrocínios vigentes já foram integralmente pagos (100% à vista).
       <br><br>
-      📌 <b>Cronograma Oficial do Conselho (Calendário do App):</b>
+      📌 <b>Regra Comercial Oficial:</b>
       <ul>
-        <li><b>Meio de Temporada (Julho e Agosto):</b> Reunião de avaliação do desempenho para liberar a <b>2ª Parcela do Patrocínio</b> (${midPending > 0 ? '+' + formatCurrency(midPending) + ' pendente' : 'já quitada nesta temporada'}).</li>
-        <li><b>Fim de Temporada (Dezembro):</b> Reunião de Planejamento anual, renovações/novos patrocínios e premiações acumuladas (<b>+${formatCurrency(prizes2031)}</b> para ${parseInt(ctx.active_season)+1}).</li>
-        <li><b>Próxima janela no calendário:</b> ${nextWindowText}.</li>
+        <li><b>Parcela Única Anual (Janeiro):</b> Máster, Manga, Calção e Cota de TV são negociados e pagos 100% à vista na abertura da temporada.</li>
+        <li><b>Próxima janela no calendário:</b> ${nextWindowText}, com propostas definidas pelo desempenho do clube em ${ctx.active_season}.</li>
       </ul>
       Como deseja proceder?`);
 
@@ -10731,31 +10741,19 @@ function buildSponsorshipTotalsCardsHtml(data) {
   const midPaidAll = midTotal > 0 && midPending <= 0;
 
   return `
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 0.75rem; margin-bottom: 0.9rem;">
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0.75rem; margin-bottom: 0.9rem;">
       <div style="background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.45); border-radius: 10px; padding: 0.85rem 1rem;">
-        <div style="font-size: 0.7rem; color: #34d399; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em;">💵 Recebimento Imediato (Script F9 Único)</div>
-        <div style="font-size: 1.45rem; font-weight: 900; color: #ecfdf5; margin: 3px 0;">+${formatCurrency(totalImmediateNow)}</div>
+        <div style="font-size: 0.7rem; color: #34d399; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em;">💵 Parcela Única 100% (Script F9 Único)</div>
+        <div style="font-size: 1.45rem; font-weight: 900; color: #ecfdf5; margin: 3px 0;">+${formatCurrency(totalAnnual)}</div>
         <div style="font-size: 0.73rem; color: #a7f3d0;">
-          Patrocínios (1ª Parc.): <b>${formatCurrency(sponsorsUpfront)}</b> &bull; TV: <b>${formatCurrency(tvImmediate)}</b>
+          Patrocínios (100%): <b>${formatCurrency(sponsorsUpfront)}</b> &bull; TV: <b>${formatCurrency(tvImmediate)}</b>
         </div>
-        ${totalImmediateNow > 0 ? `<div style="font-size: 0.69rem; color: #6ee7b7; margin-top: 3px;">⚡ Tudo somado em 1 único script F9 — assine tudo e rode F9 só 1 vez.</div>` : ''}
-      </div>
-
-      <div style="background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.4); border-radius: 10px; padding: 0.85rem 1rem;">
-        <div style="font-size: 0.7rem; color: #fbbf24; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em;">⏳ 2ª Parcela (Metade do Ano • Jul/Ago)</div>
-        <div style="font-size: 1.45rem; font-weight: 900; color: #fffbeb; margin: 3px 0;">
-          ${midPaidAll ? 'Quitada ✅' : '+' + formatCurrency(midPending)}
-        </div>
-        <div style="font-size: 0.73rem; color: #fde68a;">
-          ${midPaidAll
-            ? `Total de ${formatCurrency(midTotal)} já liberado em ${sYr}`
-            : (midPending > 0 ? `Liberação na avaliação de Julho/Agosto/${sYr}` : `Assine os espaços do uniforme abaixo`)}
-        </div>
+        ${totalAnnual > 0 ? `<div style="font-size: 0.69rem; color: #6ee7b7; margin-top: 3px;">⚡ Tudo somado em 1 único script F9 — assine Máster, Manga, Calção e TV e rode F9 só 1 vez.</div>` : ''}
       </div>
 
       <div style="background: rgba(56, 189, 248, 0.09); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 10px; padding: 0.85rem 1rem;">
-        <div style="font-size: 0.7rem; color: #38bdf8; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em;">📊 Total Anual Contratado (${escapeHtml(String(sYr))})</div>
-        <div style="font-size: 1.45rem; font-weight: 900; color: #f0f9ff; margin: 3px 0;">${formatCurrency(totalAnnual)}</div>
+        <div style="font-size: 0.7rem; color: #38bdf8; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em;">📊 Status dos Contratos (${escapeHtml(String(sYr))})</div>
+        <div style="font-size: 1.45rem; font-weight: 900; color: #f0f9ff; margin: 3px 0;">${activeCount}/3 Espaços</div>
         <div style="font-size: 0.73rem; color: #bae6fd;">
           Uniforme: <b>${activeCount}/3</b> assinados &bull; Cota de TV: <b>${tvSigned ? 'Assinada ✅' : 'Pendente'}</b>
         </div>
@@ -10900,37 +10898,21 @@ function switchSponsorshipModalSlot(slotKey) {
           </div>
         </div>
 
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0.85rem; background: rgba(255,255,255,0.03); padding: 1rem; border-radius: 10px; margin-bottom: 1rem;">
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.85rem; background: rgba(255,255,255,0.03); padding: 1rem; border-radius: 10px; margin-bottom: 1rem;">
           <div>
-            <span style="color: #94a3b8; font-size: 0.72rem; display: block; font-weight: 700; text-transform: uppercase;">1ª Parcela (Imediata):</span>
-            <strong style="color: #34d399; font-size: 1.15rem;">+${formatCurrency(upfrontVal)} ✅</strong>
+            <span style="color: #94a3b8; font-size: 0.72rem; display: block; font-weight: 700; text-transform: uppercase;">Parcela Única Anual (100%):</span>
+            <strong style="color: #34d399; font-size: 1.15rem;">+${formatCurrency(activeDeal.annual_value)} ✅</strong>
           </div>
           <div>
-            <span style="color: #94a3b8; font-size: 0.72rem; display: block; font-weight: 700; text-transform: uppercase;">2ª Parcela (Metade do Ano):</span>
-            <strong style="color: ${activeDeal.midseason_paid ? '#34d399' : '#fbbf24'}; font-size: 1.15rem;">
-              ${activeDeal.midseason_paid ? formatCurrency(midVal) + ' (Paga ✅)' : '+' + formatCurrency(midVal) + ' (Jul/Ago)'}
-            </strong>
-          </div>
-          <div>
-            <span style="color: #94a3b8; font-size: 0.72rem; display: block; font-weight: 700; text-transform: uppercase;">Valor Total Anual:</span>
-            <strong style="color: #f8fafc; font-size: 1.15rem;">${formatCurrency(activeDeal.annual_value)} / ano</strong>
+            <span style="color: #94a3b8; font-size: 0.72rem; display: block; font-weight: 700; text-transform: uppercase;">Vigência do Contrato:</span>
+            <strong style="color: #f8fafc; font-size: 1.15rem;">${escapeHtml(String(activeDeal.start_season || ''))} – ${escapeHtml(String(activeDeal.end_season || ''))}</strong>
           </div>
         </div>
 
         <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center;">
-          ${slotObj.can_claim_midseason ? `
-            <button type="button" class="btn-primary" onclick="triggerSponsorInstallment('${activeDeal.id}', 'MIDSEASON')" style="background: linear-gradient(135deg, #10b981, #059669); border: none; font-weight: 800; cursor: pointer; display: flex; align-items: center; gap: 6px; padding: 0.6rem 1.2rem;">
-              <i data-lucide="dollar-sign"></i> Liberar 2ª Parcela (+${formatCurrency(midVal)})
-            </button>
-          ` : (activeDeal.midseason_paid ? `
-            <span class="badge-tag green" style="padding: 6px 12px; font-size: 0.78rem;">
-              ✅ 2ª Parcela Semestral Creditada
-            </span>
-          ` : `
-            <span class="badge-tag blue" style="padding: 6px 12px; font-size: 0.78rem;">
-              ⏳ 2ª Parcela prevista para Julho/Agosto/${cachedSponsorshipDashboard.context.active_season}
-            </span>
-          `)}
+          <span class="badge-tag green" style="padding: 6px 12px; font-size: 0.78rem;">
+            ✅ Parcela Única 100% Quitada no Início do Ano
+          </span>
 
           ${slotObj.can_recall_january ? `
             <button type="button" class="btn-primary" onclick="triggerSponsorInstallment('${activeDeal.id}', 'RECALL_JAN')" style="background: linear-gradient(135deg, #38bdf8, #0284c7); border: none; font-weight: 800; cursor: pointer; display: flex; align-items: center; gap: 6px; padding: 0.6rem 1.2rem;">

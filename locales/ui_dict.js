@@ -285,6 +285,10 @@ window.UI_I18N_EXACT = {
   "RECORDISTA DE JOGOS": { en: "APPEARANCES LEADER", es: "RÉCORD DE PARTIDOS" },
   "PAREDÃO DO CLUBE": { en: "CLUB WALL (GK)", es: "MURALLA DEL CLUB" },
   "REI DA PARTIDA (MOTM)": { en: "KING OF THE MATCH (MOTM)", es: "REY DEL PARTIDO (MOTM)" },
+  "REI DO HAT-TRICK": { en: "HAT-TRICK KING", es: "REY DEL HAT-TRICK" },
+  "Reis do Hat-Trick": { en: "Hat-Trick Leaders", es: "Reyes del Hat-Trick" },
+  "Hat-Tricks": { en: "Hat-Tricks", es: "Hat-Tricks" },
+  "Sem hat-tricks registrados": { en: "No hat-tricks recorded", es: "Sin hat-tricks registrados" },
   "ÍDOLO ETERNO": { en: "ETERNAL LEGEND", es: "ÍDOLO ETERNO" },
   "Galeria de Prêmios Individuais de Jogadores": {
     en: "Individual Player Awards Gallery",

@@ -350,11 +350,7 @@ def get_career_media_context(save_id="carreira_ativa"):
         """, (save_id, active_season, team_id))
         all_season_performers = [dict(r) for r in cur.fetchall()]
         
-        # Filtra estritamente removendo quem já foi vendido do clube
-        active_performers = [p for p in all_season_performers if p.get("name") not in sold_player_names]
-        top_performers = active_performers[:12]
-        
-        # Elenco geral ativo no scout_live_players
+        # Elenco geral ativo no scout_live_players (fonte real do elenco atual no jogo!)
         cur.execute("""
             SELECT name, position, overall_rating, age
             FROM scout_live_players
@@ -362,30 +358,44 @@ def get_career_media_context(save_id="carreira_ativa"):
             ORDER BY overall_rating DESC
         """, (save_id, team_id, f"%{team_name}%"))
         raw_squad = [dict(r) for r in cur.fetchall()]
+        live_squad_names = {p.get("name") for p in raw_squad if p.get("name")}
         active_squad = [p for p in raw_squad if p.get("name") not in sold_player_names]
 
-        # Combina garantindo apenas jogadores atualmente vinculados e que jogaram
+        # Se scout_live_players estiver populado, filtrar rigorosamente só quem AINDA está no elenco atual!
+        if live_squad_names:
+            active_performers = [
+                p for p in all_season_performers
+                if p.get("name") in live_squad_names and p.get("name") not in sold_player_names
+            ]
+        else:
+            active_performers = [p for p in all_season_performers if p.get("name") not in sold_player_names]
+        top_performers = active_performers[:12]
+
+        # Combina garantindo apenas jogadores atualmente vinculados ao clube
         seen_p = set()
         squad = []
         for p in (top_performers + active_squad):
             pname = p.get("name")
             if pname and pname not in seen_p and pname not in sold_player_names:
+                if live_squad_names and pname not in live_squad_names:
+                    continue
                 seen_p.add(pname)
                 squad.append(p)
         
-        # 5. Partidas recentes do clube na temporada ativa + SÚMULA REAL (autores de gols, assistências, quem jogou e MOTM)
+        # 5. Partidas recentes do clube EXCLUSIVAMENTE na temporada ativa + SÚMULA REAL
         cur.execute("""
             SELECT id, home_team_name, away_team_name, home_score, away_score, match_date,
                    competition_name, home_team_id, away_team_id, motm_player_name
             FROM matches
             WHERE save_id = ? AND (home_team_id = ? OR away_team_id = ?)
+              AND season_year = ?
             ORDER BY
                 CASE
                     WHEN match_date LIKE '__/__/____' THEN substr(match_date, 7, 4) || '-' || substr(match_date, 4, 2) || '-' || substr(match_date, 1, 2)
                     ELSE match_date
                 END DESC, id DESC
             LIMIT 5
-        """, (save_id, team_id, team_id))
+        """, (save_id, team_id, team_id, active_season))
         recent_matches = [dict(r) for r in cur.fetchall()]
 
         # Garantir que tabela match_lineups exista antes de consultar
@@ -1004,18 +1014,29 @@ def generate_mock_analysis(media_type, player_name, team_name, career_type, jour
     detected_comp = detect_competition(notes, recent_m, upcoming_f, requested_comp=competition, active_season=active_season)
 
     opponent, result, rating, goals, assists = parse_context_notes(notes, team_name, player_name)
-    if opponent in ["Rival", "Adversário"] and recent_m:
-        target_m = resolve_target_match_for_prompt(notes, recent_m, team_name) or recent_m[0]
-        h_name = target_m.get("home_team_name") or ""
-        a_name = target_m.get("away_team_name") or ""
-        is_home_u = (str(h_name).lower() == str(team_name).lower()) or (team_id and target_m.get("home_team_id") == team_id)
+    target_m, target_reason, _ = resolve_target_match_for_prompt(
+        c_ctx.get("save_id", "carreira_ativa"),
+        team_id or 0,
+        team_name,
+        notes=notes,
+        active_season=active_season,
+    )
+    is_non_match_topic = target_m is None and str(target_reason).startswith("pauta_")
+    if not is_non_match_topic and opponent in ["Rival", "Adversário"] and (target_m or recent_m):
+        use_m = target_m or recent_m[0]
+        h_name = use_m.get("home_team_name") or ""
+        a_name = use_m.get("away_team_name") or ""
+        is_home_u = (str(h_name).lower() == str(team_name).lower()) or (team_id and use_m.get("home_team_id") == team_id)
         opponent = (a_name if is_home_u else h_name) or "Adversário"
-        u_sc = target_m.get("home_score") if is_home_u else target_m.get("away_score")
-        o_sc = target_m.get("away_score") if is_home_u else target_m.get("home_score")
+        u_sc = use_m.get("home_score") if is_home_u else use_m.get("away_score")
+        o_sc = use_m.get("away_score") if is_home_u else use_m.get("home_score")
         if u_sc is not None and o_sc is not None:
             result = "win" if u_sc > o_sc else ("draw" if u_sc == o_sc else "loss")
-    
-    summary = f"Análise oficial da rodada: {team_name} de {player_name} no cenário de {career_type} pela {detected_comp} contra o {opponent}."
+
+    if is_non_match_topic:
+        summary = f"Matéria especial sobre {notes[:120].strip() or detected_comp} — {team_name} ({active_season})."
+    else:
+        summary = f"Análise oficial da rodada: {team_name} de {player_name} no cenário de {career_type} pela {detected_comp} contra o {opponent}."
     
     p_keys = list(PERSONAS.keys())
     target_author = (post_author or "").strip()
@@ -1164,17 +1185,166 @@ def _format_single_match_sheet(match_row, label_prefix="PARTIDA-ALVO"):
     return "\n".join(lines)
 
 
-def resolve_target_match_for_prompt(save_id, team_id, team_name, notes="", media_hint="", active_season="2026"):
+def _norm_pt(s):
+    repl = (
+        ("á", "a"), ("à", "a"), ("â", "a"), ("ã", "a"),
+        ("é", "e"), ("ê", "e"), ("í", "i"),
+        ("ó", "o"), ("ô", "o"), ("õ", "o"), ("ú", "u"), ("ç", "c"),
+    )
+    out = str(s or "").lower()
+    for a, b in repl:
+        out = out.replace(a, b)
+    return out
+
+
+def classify_editorial_topic(notes, media_hint="", has_visual_evidence=False, known_player_names=None, all_matches=None, team_id=0, team_name=""):
+    """
+    Classifica a pauta editorial solicitada pelo usuário em 'O que aconteceu':
+    - 'match': Cobertura de partida / pós-jogo / vídeo ou súmula de jogo
+    - 'transfer': Contratação, venda, empréstimo, renovação ou mercado da bola
+    - 'player_season': Desempenho de jogador específico na temporada / números individuais
+    - 'standings_chances': Tabela, classificação, prognósticos e chances na competição
+    - 'club_backstage': Diretoria, finanças, patrocínio, bastidores ou pré-jogo
+    Retorna (topic_mode, topic_label).
+    """
+    notes_str = str(notes or "").strip()
+    notes_n = _norm_pt(notes_str)
+    media_n = _norm_pt(urllib.parse.unquote(str(media_hint or "")).replace("_", " ").replace("-", " "))
+    comb_n = f"{notes_n} {media_n}".strip()
+    t_low = _norm_pt(team_name).strip()
+
+    if not notes_n:
+        return "match", "Cobertura de Partida"
+
+    # 1. Sinais EXPLÍCITOS de cobertura de partida no texto do usuário
+    has_date_in_notes = bool(re.search(r"\b\d{2}/\d{2}(?:/\d{4})?\b", notes_str))
+    has_score_in_notes = bool(re.search(r"\b\d+\s*[x×]\s*\d+\b", notes_n))
+    explicit_match_phrases = [
+        "estreia", "1a rodada", "1ª rodada", "primeira rodada",
+        "2a rodada", "2ª rodada", "segunda rodada",
+        "3a rodada", "3ª rodada", "terceira rodada",
+        "jogo contra", "partida contra", "duelo contra", "confronto contra",
+        "diante do", "diante da", "frente ao", "frente a",
+        "ultimo jogo", "ultima partida", "cobertura do jogo", "cobertura da partida",
+        "pos-jogo", "pos jogo", "vitoria sobre", "vitoria contra",
+        "derrota para", "derrota contra", "empate com", "empate contra",
+        "venceu o", "venceu a", "perdeu para", "perdeu pro", "empatou com",
+        "goleou", "virou sobre", "jogou contra", "enfrentou",
+        "na partida de hoje", "no jogo de hoje", "nesse jogo", "nesta partida",
+    ]
+    has_match_phrase = any(p in notes_n for p in explicit_match_phrases)
+
+    # Verificar se citou um adversário de partida (ignorando menções tipo "vindo do X", "ex-X", "proximo jogo contra X")
+    notes_without_origin = re.sub(
+        r"\b(?:vindo d[oa]s?|chegou d[oa]s?|contratad[oa] d[oa]s?|ex[\-\s]+|comprad[oa] d[oa]s?|vendid[oa] para|proximo jogo contra|pre[\-\s]?jogo contra)\s+[a-z0-9\s\-]{2,25}",
+        " ",
+        notes_n,
+    )
+    _generic_club_tokens = {
+        "clube", "esporte", "esportes", "futebol", "associacao", "desportiva",
+        "sport", "uniao", "brasil", "atletico", "athletico", "ec", "fc", "sc",
+    }
+    has_match_opponent = False
+    for m in (all_matches or []):
+        h_n = _norm_pt(m.get("home_team_name") or "")
+        a_n = _norm_pt(m.get("away_team_name") or "")
+        is_home_u = (team_id and int(m.get("home_team_id") or 0) == int(team_id)) or (t_low and t_low in h_n)
+        opp_n = a_n if is_home_u else h_n
+        if not opp_n or len(opp_n) < 3:
+            continue
+        tokens = [
+            tok for tok in re.split(r"[\s\-/]+", opp_n)
+            if (len(tok) >= 4 or tok in ("asa", "crb", "csa", "abc", "itu", "ava"))
+            and tok not in _generic_club_tokens
+        ]
+        if re.search(rf"\b{re.escape(opp_n)}\b", notes_without_origin) or any(re.search(rf"\b{re.escape(tok)}\b", notes_without_origin) for tok in tokens):
+            has_match_opponent = True
+            break
+
+    has_explicit_match_in_notes = has_date_in_notes or has_score_in_notes or has_match_phrase or has_match_opponent
+    if has_explicit_match_in_notes:
+        return "match", "Cobertura de Partida"
+
+    # 2. Pautas Temáticas (NÃO são cobertura do último jogo)
+    transfer_kws = [
+        "contratacao", "contratacoes", "contratado", "contratada", "contratou", "contratamos",
+        "reforco", "reforcos", "novo jogador", "nova contratacao", "chegada de", "chegada do",
+        "chegada da", "apresentacao do", "apresentado", "janela de transferencias", "janela",
+        "mercado da bola", "negociacao", "negociacoes", "venda do", "venda de", "vendido",
+        "emprestimo", "emprestado", "proposta por", "transferencia", "renovacao", "renovou",
+        "assina com", "assinou com", "fechou com",
+    ]
+    if any(k in notes_n for k in transfer_kws):
+        return "transfer", "Contratação & Mercado da Bola"
+
+    standings_kws = [
+        "tabela", "classificacao", "chances", "prognostico", "prognosticos",
+        "probabilidade", "probabilidades", "briga pelo titulo", "luta pelo titulo",
+        "chances de titulo", "briga pelo acesso", "luta pelo acesso", "chances de acesso",
+        "risco de rebaixamento", "chances de rebaixamento", "zona de rebaixamento",
+        "z4", "g4", "g8", "quadrangular", "lideranca do campeonato", "situacao na tabela",
+        "como esta a tabela", "calculos de", "matematica do",
+    ]
+    if any(k in notes_n for k in standings_kws):
+        return "standings_chances", "Tabela, Classificação & Chances"
+
+    player_season_kws = [
+        "desempenho na temporada", "numeros na temporada", "estatisticas na temporada",
+        "na temporada", "no ano", "fase do jogador", "artilheiro do time",
+        "artilheiro da temporada", "lider de assistencias", "media de notas", "nota media",
+        "evolucao do", "trajetoria do", "raio-x do", "dossie do", "momento do jogador",
+        "jogos e gols", "gols na temporada", "assistencias na temporada",
+    ]
+    player_context_words = [
+        "temporada", "desempenho", "numeros", "estatisticas", "fase", "momento",
+        "evolucao", "artilheiro", "gols", "assistencias", "media", "nota",
+        "titular", "reserva", "carreira", "jogador", "atacante", "meia",
+        "volante", "zagueiro", "lateral", "goleiro", "craque", "destaque",
+        "materia sobre", "falar sobre", "fale sobre", "sobre o ", "sobre a ",
+    ]
+    mentions_known_player = False
+    for p_nm in (known_player_names or []):
+        p_n = _norm_pt(p_nm).strip()
+        if not p_n or len(p_n) < 3:
+            continue
+        parts = [pt for pt in p_n.split() if len(pt) >= 4]
+        if re.search(rf"\b{re.escape(p_n)}\b", notes_n) or any(re.search(rf"\b{re.escape(pt)}\b", notes_n) for pt in parts):
+            mentions_known_player = True
+            break
+
+    if any(k in notes_n for k in player_season_kws) or (mentions_known_player and any(w in notes_n for w in player_context_words)):
+        return "player_season", "Desempenho de Jogador na Temporada"
+
+    backstage_kws = [
+        "diretoria", "patrocinio", "patrocinador", "orcamento", "financas",
+        "teto salarial", "proximo jogo", "pre-jogo", "pre jogo",
+        "expectativa para", "antes do jogo", "coletiva", "bastidores",
+        "demissao", "pressao no cargo",
+    ]
+    if any(k in notes_n for k in backstage_kws):
+        return "club_backstage", "Bastidores, Diretoria ou Pré-Jogo"
+
+    if has_visual_evidence:
+        return "match", "Cobertura de Partida"
+
+    if any(k in comb_n for k in ["ultimo jogo", "ultima partida", "placar", "resumo da rodada", "rodada"]):
+        return "match", "Cobertura de Partida"
+
+    # Qualquer outro pedido em texto livre sem menção a partida, adversário, placar ou mídia de jogo:
+    # NÃO forçar o último jogo — deixar a IA interpretar livremente o que o usuário pediu!
+    return "editorial_open", "Pauta Livre Definida pelo Usuário"
+
+
+def resolve_target_match_for_prompt(save_id, team_id, team_name, notes="", media_hint="", active_season="2026", known_player_names=None, has_visual_evidence=False):
     """
     Identifica QUAL partida específica do banco o usuário está comentando no relato/vídeo,
-    equilibrando o que o usuário pediu com o banco de dados real:
-    - Se o usuário (ou o nome do vídeo) cita um adversário (ex: 'Itabaiana', 'ASA', 'Maguary'),
-      seleciona EXATAMENTE aquela partida.
-    - Se cita 'estreia', '1ª rodada', 'primeiro jogo' + competição (ex: 'estreia na Série C'),
-      seleciona o 1º jogo cronológico daquela competição (ex: Santa Cruz 2x2 Itabaiana),
-      e NÃO a última partida jogada!
+    ou se a pauta é NÃO-PÓS-JOGO (contratação, desempenho de jogador na temporada, tabela e chances, bastidores):
+    - Se a pauta for temática (contratação, jogador na temporada, tabela/chances, bastidores) sem pedido de jogo específico,
+      retorna None para NÃO forçar o último jogo na matéria!
+    - Se o usuário (ou o nome do vídeo) cita um adversário, seleciona EXATAMENTE aquela partida.
+    - Se cita 'estreia', '1ª rodada', 'primeiro jogo' + competição, seleciona o 1º jogo cronológico daquela competição.
     - Se cita data ('12/04'), seleciona a partida daquela data.
-    - Só usa a última partida disputada se o usuário NÃO especificou outra partida.
+    - Só usa a última partida disputada se a pauta for de cobertura de jogo e não houver outra partida especificada.
     Retorna (target_match_dict_or_None, resolution_reason, all_season_matches_asc).
     """
     try:
@@ -1261,11 +1431,17 @@ def resolve_target_match_for_prompt(save_id, team_id, team_name, notes="", media
             return True
         return comp_filter in _norm(m.get("competition_name", ""))
 
-    # Se for pauta claramente de bastidores/mercado/próximo jogo (sem citar partida já disputada)
-    non_match_topic = (
-        any(k in notes_n for k in ["diretoria", "reforco", "contratacao", "janela", "mercado da bola", "proximo jogo", "pre-jogo", "pre jogo", "expectativa para", "antes do jogo"])
-        and not any(k in comb_n for k in ["estreia", "vitoria", "empate", "derrota", "gol", "placar", "jogo contra", "diante do"])
+    topic_mode, _topic_lbl = classify_editorial_topic(
+        notes,
+        media_hint=media_hint,
+        has_visual_evidence=has_visual_evidence,
+        known_player_names=known_player_names,
+        all_matches=all_matches,
+        team_id=team_id,
+        team_name=team_name,
     )
+    if topic_mode != "match":
+        return None, f"pauta_{topic_mode}", all_matches
 
     # Prioridade 1: Data explícita (DD/MM ou DD/MM/YYYY)
     date_hits = re.findall(r"\b(\d{2}/\d{2}(?:/\d{4})?)\b", notes_str)
@@ -1280,14 +1456,22 @@ def resolve_target_match_for_prompt(save_id, team_id, team_name, notes="", media
             return str(m.get("away_team_name") or "")
         return str(m.get("home_team_name") or "")
 
+    _generic_opp_tokens = {
+        "clube", "esporte", "esportes", "futebol", "associacao", "desportiva",
+        "sport", "uniao", "brasil", "atletico", "athletico", "ec", "fc", "sc",
+    }
     opp_candidates = []
     for m in all_matches:
         opp = _opp_of(m)
         opp_n = _norm(opp)
         if not opp_n or len(opp_n) < 3:
             continue
-        # Usar SEMPRE fronteira de palavra (\b) para evitar falso positivo (ex: 'asa' dentro de 'casa'!)
-        tokens = [tok for tok in re.split(r"[\s\-/]+", opp_n) if len(tok) >= 4 or tok in ("asa", "crb", "csa", "abc", "itu", "ava")]
+        # Usar SEMPRE fronteira de palavra (\b) para evitar falso positivo (ex: 'asa' dentro de 'casa', 'clube' em 'Cruzeiro Esporte Clube')
+        tokens = [
+            tok for tok in re.split(r"[\s\-/]+", opp_n)
+            if (len(tok) >= 4 or tok in ("asa", "crb", "csa", "abc", "itu", "ava"))
+            and tok not in _generic_opp_tokens
+        ]
         whole_re = rf"\b{re.escape(opp_n)}\b"
         matched_in_notes = bool(re.search(whole_re, notes_n)) or any(bool(re.search(rf"\b{re.escape(tok)}\b", notes_n)) for tok in tokens)
         matched_in_media = bool(re.search(whole_re, comb_n)) or any(bool(re.search(rf"\b{re.escape(tok)}\b", comb_n)) for tok in tokens)
@@ -1315,9 +1499,6 @@ def resolve_target_match_for_prompt(save_id, team_id, team_name, notes="", media
         return all_matches[-2], "partida anterior", all_matches
     if comp_filter and comp_pool:
         return comp_pool[-1], f"último jogo na competição citada ({comp_pool[-1].get('competition_name')})", all_matches
-
-    if non_match_topic:
-        return None, "pauta_nao_pos_jogo", all_matches
 
     # Prioridade 4: Padrão -> última partida disputada
     return all_matches[-1], "última partida disputada (padrão)", all_matches
@@ -1869,75 +2050,145 @@ def build_multimodal_prompt(player_name, team_name, career_type, journalist, med
     rec_sign = ", ".join([f"{s.get('player_name')} (R$ {s.get('fee', 0)/1e6:.1f}M ex-{s.get('from_team_name')})" for s in c_ctx.get("record_signings", [])[:2]])
     rec_sale = ", ".join([f"{s.get('player_name')} (R$ {s.get('fee', 0)/1e6:.1f}M p/ {s.get('to_team_name')})" for s in c_ctx.get("record_sales", [])[:2]])
 
-    # Busca aprofundada de atletas mencionados no relato do usuário (mesmo que não estejam no top 12)
+    # Busca aprofundada de atletas mencionados no relato do usuário (incluindo recém-contratados sem jogos!)
     notes_lower = (notes or "").lower()
+    notes_norm = _norm_pt(notes)
     focus_player_info = []
+    known_player_names = set()
     try:
         import database
+        save_id_ctx = c_ctx.get("save_id", "carreira_ativa")
+        team_id_ctx = c_ctx.get("team_id", 0)
         conn = database.get_db()
         cur = conn.cursor()
         cur.execute("""
-            SELECT DISTINCT player_name, position, overall_rating, appearances, goals, assists, avg_rating, season_year, team_name
+            SELECT DISTINCT player_name, position, overall_rating, appearances, goals, assists, avg_rating, season_year, team_name, competition_name
             FROM player_season_stats
-            WHERE save_id = ?
-        """, (c_ctx.get("save_id", "carreira_ativa"),))
+            WHERE save_id = ? AND team_id = ?
+        """, (save_id_ctx, team_id_ctx))
         all_db_players = [dict(r) for r in cur.fetchall()]
-        
+
+        active_squad_names_ctx = {p.get("name") for p in squad_list if p.get("name")}
+        known_player_names.update(active_squad_names_ctx)
+
+        cur.execute("SELECT DISTINCT player_name FROM transfers WHERE save_id = ? AND (to_team_id = ? OR from_team_id = ?) AND season_year = ?", (save_id_ctx, team_id_ctx, team_id_ctx, active_season))
+        for tr in cur.fetchall():
+            if tr["player_name"]:
+                known_player_names.add(tr["player_name"])
+
+        cur.execute("SELECT DISTINCT name, position, overall_rating, age, team_name FROM scout_live_players WHERE save_id = ? AND team_id = ?", (save_id_ctx, team_id_ctx))
+        scout_players_rows = [dict(r) for r in cur.fetchall()]
+        for sp in scout_players_rows:
+            if sp.get("name"):
+                known_player_names.add(sp["name"])
+
         players_map = {}
         for row in all_db_players:
             p_n = row["player_name"]
+            if not p_n:
+                continue
+            known_player_names.add(p_n)
+            comp_n = str(row.get("competition_name") or "Geral")
             if p_n not in players_map:
                 players_map[p_n] = {
                     "name": p_n,
                     "position": row["position"],
                     "current_ovr": row["overall_rating"],
                     "seasons": [],
+                    "comp_breakdown": [],
                     "total_apps": 0,
                     "total_goals": 0,
                     "total_assists": 0,
                     "ratings": []
                 }
-            players_map[p_n]["total_apps"] += row.get("appearances", 0) or 0
-            players_map[p_n]["total_goals"] += row.get("goals", 0) or 0
-            players_map[p_n]["total_assists"] += row.get("assists", 0) or 0
-            if row.get("avg_rating"):
-                players_map[p_n]["ratings"].append(row["avg_rating"])
-            players_map[p_n]["seasons"].append(f"{row.get('season_year')}: {row.get('appearances', 0)}J, {row.get('goals', 0)}G, nota {row.get('avg_rating', 7.0)}")
+            if comp_n == "Geral":
+                players_map[p_n]["total_apps"] += row.get("appearances", 0) or 0
+                players_map[p_n]["total_goals"] += row.get("goals", 0) or 0
+                players_map[p_n]["total_assists"] += row.get("assists", 0) or 0
+                if row.get("avg_rating"):
+                    players_map[p_n]["ratings"].append(row["avg_rating"])
+                players_map[p_n]["seasons"].append(f"{row.get('season_year')}: {row.get('appearances', 0)}J, {row.get('goals', 0)}G, {row.get('assists', 0)}A, nota {row.get('avg_rating', 7.0)}")
+            else:
+                players_map[p_n]["comp_breakdown"].append(f"{row.get('season_year')} {comp_n}: {row.get('appearances', 0)}J, {row.get('goals', 0)}G, {row.get('assists', 0)}A")
 
-        for p_name, p_stats in players_map.items():
-            name_parts = [part.lower() for part in p_name.split() if len(part) >= 4]
-            if p_name.lower() in notes_lower or any(part in notes_lower for part in name_parts):
-                cur.execute("""
-                    SELECT from_team_name, to_team_name, fee, transfer_date, transfer_type, season_year
-                    FROM transfers
-                    WHERE save_id = ? AND player_name = ?
-                    ORDER BY id DESC
-                """, (c_ctx.get("save_id", "carreira_ativa"), p_name))
-                t_history = [dict(r) for r in cur.fetchall()]
-                
-                cur.execute("""
-                    SELECT award_type, award_title, season_year, stat_value
-                    FROM player_awards
-                    WHERE save_id = ? AND player_name = ?
-                """, (c_ctx.get("save_id", "carreira_ativa"), p_name))
-                awards = [dict(r) for r in cur.fetchall()]
-                
+        _common_player_tokens = {
+            "silva", "santos", "souza", "sousa", "costa", "lima", "cruz", "neto", "junior",
+            "filho", "alves", "gomes", "rocha", "dias", "reis", "melo", "moura", "nunes",
+            "lopes", "ramos", "castro", "viana", "braga", "pinto", "faria", "vitoria",
+            "santa", "campo", "jogo", "gols", "time", "clube", "casa", "fora", "serie",
+            "copa", "final", "rodada", "estreia", "gabriel", "lucas", "pedro", "matheus",
+            "rafael", "thiago", "bruno", "carlos", "paulo", "felipe", "andre", "daniel",
+            "mercado", "lider", "campeao", "goleiro", "zagueiro", "lateral", "volante",
+            "atacante", "meia", "tecnico", "treinador", "brasil", "brasileiro", "paulista",
+            "carioca", "mineiro", "gaucho", "baiano", "pereira", "ferreira", "rodrigues",
+            "almeida", "nascimento", "carvalho", "barbosa", "ribeiro", "martins", "cardoso",
+            "teixeira", "mendes", "monteiro", "oliveira",
+        }
+        _notes_for_player = notes_norm
+        _t_norm = _norm_pt(team_name).strip()
+        if _t_norm and len(_t_norm) >= 3:
+            _notes_for_player = re.sub(rf"\b{re.escape(_t_norm)}\b", " ", _notes_for_player)
+
+        matched_focus_names = set()
+        for p_name in sorted(known_player_names):
+            p_norm = _norm_pt(p_name).strip()
+            if not p_norm:
+                continue
+            if re.search(rf"\b{re.escape(p_norm)}\b", _notes_for_player):
+                matched_focus_names.add(p_name)
+                continue
+            name_parts = [part for part in p_norm.split() if len(part) >= 5 and part not in _common_player_tokens]
+            if any(re.search(rf"\b{re.escape(part)}\b", _notes_for_player) for part in name_parts):
+                matched_focus_names.add(p_name)
+
+        for p_name in sorted(matched_focus_names):
+            p_stats = players_map.get(p_name)
+            scout_row = next((sp for sp in scout_players_rows if sp.get("name") == p_name), None)
+
+            cur.execute("""
+                SELECT from_team_name, to_team_name, fee, transfer_date, transfer_type, season_year
+                FROM transfers
+                WHERE save_id = ? AND player_name = ?
+                ORDER BY id DESC
+            """, (save_id_ctx, p_name))
+            t_history = [dict(r) for r in cur.fetchall()]
+
+            cur.execute("""
+                SELECT award_type, award_title, season_year, stat_value
+                FROM player_awards
+                WHERE save_id = ? AND player_name = ?
+            """, (save_id_ctx, p_name))
+            awards = [dict(r) for r in cur.fetchall()]
+
+            t_desc = []
+            for t in t_history:
+                if t.get("transfer_type") == "BUY" or t.get("to_team_name") == team_name:
+                    t_desc.append(f"Chegou em {t.get('transfer_date') or t.get('season_year')} vindo do {t.get('from_team_name')} por R$ {t.get('fee', 0)/1e6:.1f}M")
+                elif t.get("transfer_type") == "SALE":
+                    t_desc.append(f"Vendido para o {t.get('to_team_name')} em {t.get('transfer_date') or t.get('season_year')} por R$ {t.get('fee', 0)/1e6:.1f}M")
+
+            award_desc = [f"{a.get('award_type')} ({a.get('season_year')}: {a.get('stat_value')})" for a in awards]
+            pos_lbl = (p_stats or {}).get("position") or (scout_row or {}).get("position") or "N/D"
+            ovr_lbl = (p_stats or {}).get("current_ovr") or (scout_row or {}).get("overall_rating") or "N/D"
+            age_lbl = f" | Idade: {scout_row.get('age')} anos" if (scout_row and scout_row.get("age")) else ""
+
+            if p_stats:
                 avg_r = round(sum(p_stats["ratings"]) / len(p_stats["ratings"]), 2) if p_stats["ratings"] else 7.0
-                t_desc = []
-                for t in t_history:
-                    if t.get("transfer_type") == "BUY" or t.get("to_team_name") == team_name:
-                        t_desc.append(f"Chegou em {t.get('transfer_date') or t.get('season_year')} vindo do {t.get('from_team_name')} por R$ {t.get('fee', 0)/1e6:.1f}M")
-                    elif t.get("transfer_type") == "SALE":
-                        t_desc.append(f"Vendido para o {t.get('to_team_name')} em {t.get('transfer_date') or t.get('season_year')} por R$ {t.get('fee', 0)/1e6:.1f}M")
-                
-                award_desc = [f"{a.get('award_type')} ({a.get('season_year')}: {a.get('stat_value')})" for a in awards]
-                
+                comp_txt = f"\n  * Por Competição: {'; '.join(p_stats['comp_breakdown'][:8])}" if p_stats["comp_breakdown"] else ""
                 focus_player_info.append(
                     f"DOSSIÊ COMPLETO DO ATLETA CITADO PELO USUÁRIO ('{p_name}'):\n"
-                    f"  * Posição: {p_stats['position']} | OVR: {p_stats['current_ovr']}\n"
+                    f"  * Posição: {pos_lbl} | OVR: {ovr_lbl}{age_lbl}\n"
                     f"  * Chegada / Transferência: {'; '.join(t_desc) if t_desc else 'Atleta formado ou contratado pelo clube'}\n"
                     f"  * Total Histórico no Clube: {p_stats['total_apps']} partidas, {p_stats['total_goals']} gols, {p_stats['total_assists']} assistências, Nota média acumulada: {avg_r}\n"
-                    f"  * Histórico por Temporada: {'; '.join(p_stats['seasons'])}\n"
+                    f"  * Histórico por Temporada: {'; '.join(p_stats['seasons']) if p_stats['seasons'] else 'Ainda sem jogos oficiais registrados'}{comp_txt}\n"
+                    f"  * Prêmios / Destaques: {'; '.join(award_desc) if award_desc else 'Nenhum'}"
+                )
+            else:
+                focus_player_info.append(
+                    f"DOSSIÊ COMPLETO DO ATLETA CITADO PELO USUÁRIO ('{p_name}'):\n"
+                    f"  * Posição: {pos_lbl} | OVR: {ovr_lbl}{age_lbl}\n"
+                    f"  * Chegada / Transferência: {'; '.join(t_desc) if t_desc else 'Atleta monitorado/vinculado no save'}\n"
+                    f"  * Jogos pelo Clube até o momento: 0 partidas (recém-chegado ou ainda sem estreia registrada)\n"
                     f"  * Prêmios / Destaques: {'; '.join(award_desc) if award_desc else 'Nenhum'}"
                 )
         conn.close()
@@ -1959,6 +2210,33 @@ def build_multimodal_prompt(player_name, team_name, career_type, journalist, med
     upcoming_str = ", ".join([f"{f.get('match_date')} - {f.get('competition_name')}: {f.get('home_team_name')} x {f.get('away_team_name')} ({f.get('mando')})" for f in upcoming_f_list[:3]]) if upcoming_f_list else "Próximos confrontos programados"
 
     detected_comp = detect_competition(notes, recent_m_list, upcoming_f_list, requested_comp=competition, active_season=active_season)
+
+    has_visual_ev = bool(has_match_sheet or video_mode == "full_video_gemini" or num_visual_frames > 0)
+
+    # Resolver dinamicamente QUAL partida do banco corresponde ao pedido (ou se a pauta é temática: contratação, jogador, tabela/chances, bastidores)
+    target_match, target_reason, season_matches_asc = resolve_target_match_for_prompt(
+        save_id=c_ctx.get("save_id", "carreira_ativa"),
+        team_id=c_ctx.get("team_id", 0),
+        team_name=team_name,
+        notes=notes,
+        media_hint=media_hint,
+        active_season=active_season,
+        known_player_names=known_player_names,
+        has_visual_evidence=has_visual_ev,
+    )
+
+    topic_mode, topic_label = classify_editorial_topic(
+        notes,
+        media_hint=media_hint,
+        has_visual_evidence=has_visual_ev,
+        known_player_names=known_player_names,
+        all_matches=season_matches_asc,
+        team_id=c_ctx.get("team_id", 0),
+        team_name=team_name,
+    )
+    if target_match is not None:
+        topic_mode = "match"
+        topic_label = "Cobertura de Partida"
 
     visual_blocks = []
     if has_match_sheet:
@@ -1984,20 +2262,53 @@ def build_multimodal_prompt(player_name, team_name, career_type, journalist, med
     2. Procure o banner/tarja de gol do EA FC para identificar o autor do gol e o minuto.
     3. Respeite RIGOROSAMENTE a cronologia mostrada nas imagens — nunca contradiga o placar visto nos frames.""")
     elif not has_match_sheet:
-        visual_blocks.append("""
+        if topic_mode == "match":
+            visual_blocks.append("""
     ATENÇÃO: Nenhum vídeo ou print da súmula foi anexado nesta solicitação. Baseie-se estritamente na PARTIDA-ALVO abaixo e no RELATO DO USUÁRIO.""")
+        else:
+            visual_blocks.append(f"""
+    🎯 PAUTA TEMÁTICA SEM FOCO EM PARTIDA ({topic_label.upper()}):
+    O usuário NÃO pediu cobertura de jogo nem enviou súmula/vídeo de partida. Baseie-se 100% no RELATO DO USUÁRIO e nos dados temáticos do aplicativo abaixo.""")
 
     visual_instruction = "\n".join(visual_blocks)
 
-    # Resolver dinamicamente QUAL partida do banco corresponde ao pedido e ao vídeo do usuário!
-    target_match, target_reason, season_matches_asc = resolve_target_match_for_prompt(
-        save_id=c_ctx.get("save_id", "carreira_ativa"),
-        team_id=c_ctx.get("team_id", 0),
-        team_name=team_name,
-        notes=notes,
-        media_hint=media_hint,
-        active_season=active_season,
-    )
+    # Blocos temáticos extras (Prognósticos & Chances / Mercado & Contratações)
+    projections_block = ""
+    if topic_mode in ("standings_chances", "editorial_open"):
+        try:
+            import database as _db_proj
+            proj_data = _db_proj.get_competition_projections(c_ctx.get("save_id", "carreira_ativa"))
+            if proj_data and proj_data.get("teams"):
+                p_comp = proj_data.get("competition_name") or detected_comp
+                detected_comp = p_comp
+                p_round = proj_data.get("current_round", 0)
+                p_tot = proj_data.get("total_rounds", 0)
+                u_team_p = proj_data.get("user_team") or {}
+                top_p_lines = []
+                for t_row in proj_data.get("teams", [])[:10]:
+                    top_p_lines.append(
+                        f"  * {t_row.get('pos')}º {t_row.get('team_name')}: {t_row.get('points')} pts ({t_row.get('played')}J, SG {t_row.get('gd')}) | "
+                        f"Título {t_row.get('title_pct')}% | Acesso/Classif {t_row.get('access_pct', t_row.get('g4_pct', 0))}% | "
+                        f"Rebaixamento {t_row.get('relegation_pct', 0)}% ({t_row.get('diagnosis')})"
+                    )
+                u_summary = ""
+                if u_team_p:
+                    u_summary = (
+                        f"POSIÇÃO DO {team_name.upper()}: {u_team_p.get('pos')}º lugar com {u_team_p.get('points')} pts em {u_team_p.get('played')} jogos | "
+                        f"Chances -> Título: {u_team_p.get('title_pct')}% | Acesso/Vaga: {u_team_p.get('access_pct', u_team_p.get('g4_pct', 0))}% | "
+                        f"Rebaixamento: {u_team_p.get('relegation_pct', 0)}% | Diagnóstico: {u_team_p.get('diagnosis')}\n"
+                    )
+                projections_block = (
+                    f"\n[PROGNÓSTICOS & CHANCES OFICIAIS DE {p_comp.upper()} — RODADA {p_round}/{p_tot}]:\n"
+                    f"{u_summary}" + "\n".join(top_p_lines)
+                )
+        except Exception as _pe:
+            print(f"[MediaEngine] Erro ao carregar prognósticos para pauta: {_pe}")
+
+    recent_signings_str = ", ".join([
+        f"{s.get('player_name')} (ex-{s.get('from_team_name')}, R$ {(s.get('fee') or 0)/1e6:.1f}M, {s.get('transfer_date') or s.get('season_year')})"
+        for s in (c_ctx.get("recent_signings") or [])[:8]
+    ])
 
     if target_match:
         target_comp = target_match.get("competition_name") or detected_comp
@@ -2012,8 +2323,47 @@ def build_multimodal_prompt(player_name, team_name, career_type, journalist, med
             f"{m.get('match_date')}: {m.get('home_team_name')} {m.get('home_score')} x {m.get('away_score')} {m.get('away_team_name')} ({m.get('competition_name')})"
             for m in reversed(other_matches)
         ]) if other_matches else "Sem outras partidas registradas."
+        recent_matches_line = f"- Outras Partidas da Temporada (APENAS contexto histórico secundário — JAMAIS troque a partida-alvo solicitada pelo usuário por outra partida desta lista!): {recent_str}"
+        editorial_rules_block = f"""    1. DIRETIVA SOBERANA DA PAUTA: Respeite 100% o jogo/tema que o usuário pediu acima em 'RELATO OFICIAL / INSTRUÇÃO EDITORIAL DO USUÁRIO' e o que aparece nos frames do vídeo anexado! Se o usuário pediu uma matéria sobre a estreia ou um jogo específico anterior (ex: 1ª rodada / jogo contra outro adversário), escreva ESTRITAMENTE sobre ESSE jogo (PARTIDA-ALVO acima), e JAMAIS substitua esse jogo pela partida mais recente do calendário!
+    2. REGRA INVIOLÁVEL SOBRE AUTORES DE GOLS E QUEM JOGOU: Você SÓ PODE afirmar que um jogador marcou gol ou atuou na partida-alvo se pelo menos UMA destas 3 fontes confirmar:
+       (A) O nome dele estiver LEGÍVEL nos frames do vídeo/imagem anexados; OU
+       (B) Ele constar explicitamente em 'Autores de Gols Confirmados na Súmula DESTA partida' / 'Atletas Confirmados que Jogaram DESTA partida' acima; OU
+       (C) O usuário tiver citado o nome dele no relato acima.
+       PROIBIDO MISTURAR JOGOS OU CHUTAR ARTILHEIRO: NUNCA use autores de gols de OUTRA partida nem chute um nome do 'Raio-X dos Atletas' se não houver confirmação no vídeo, na súmula da partida-alvo ou no relato!
+    3. COMPETIÇÃO E TEMPORADA DA MATÉRIA: O chapéu/categoria e a matéria DEVEM tratar da competição correta '{detected_comp}' e da temporada real '{active_season}'. NUNCA troque o ano da temporada para outro ano.
+    4. Se for Pós-Jogo: Prenda-se estritamente aos fatos da partida-alvo, ao vídeo analisado e ao direcionamento do usuário.
+    5. Se for Cobrança de Diretoria / Mercado / Bastidores: Foque na postura firme de {player_name} e nas necessidades do elenco do {team_name}.
+    6. REGRA DE NOMES: O clube é SEMPRE '{team_name}' e o técnico é SEMPRE '{player_name}'."""
+        json_opponent_hint = '"Nome do adversário citado ou identificado"'
+        json_result_hint = '"win" ou "draw" ou "loss"'
+        json_subtitle_hint = '"Linha fina (subtítulo) detalhando o resultado, a lesão ou a expectativa da rodada"'
     else:
-        target_match_block = "Pauta editorial aberta definida pelo treinador (sem trava em uma única partida)."
+        target_match_block = f"PAUTA TEMÁTICA EXCLUSIVA ({topic_label}): NÃO há partida-alvo porque o usuário NÃO pediu cobertura de jogo."
+        recent_matches_line = f"- Contratações Recentes do Clube: {recent_signings_str or 'Sem chegadas recentes registradas'}" if topic_mode in ("transfer", "editorial_open") else "- Escopo da Pauta: Matéria temática exclusiva (sem vínculo com último jogo)."
+        editorial_rules_block = f"""    1. 🎯 DIRETIVA SOBERANA DA PAUTA ({topic_label.upper()}): O núcleo ABSOLUTO da matéria e do post no X é EXCLUSIVAMENTE o que o usuário descreveu em 'RELATO OFICIAL / INSTRUÇÃO EDITORIAL DO USUÁRIO'.
+    2. 🚫 PROIBIÇÃO ABSOLUTA DE FALAR DO ÚLTIMO JOGO: O usuário NÃO pediu matéria sobre a última partida! É TERMINANTEMENTE PROIBIDO transformar a matéria ou o post em resumo/cobertura do último jogo, citar placar de último jogo ou inventar história de partida que o usuário não pediu!
+    3. CRUZAMENTO EXATO COM OS DADOS DO APP:
+       - Se o tema for CONTRATAÇÃO / MERCADO: foque no reforço, clube de origem, valor da transferência, posição, OVR, impacto no elenco e orçamento do {team_name}.
+       - Se o tema for DESEMPENHO DE JOGADOR NA TEMPORADA: foque nos números reais do atleta na temporada/clube (jogos, gols, assistências, nota média, prêmios, chegada), sem desviar para o último jogo.
+       - Se o tema for TABELA E CHANCES / PROGNÓSTICOS: foque na classificação atual, pontos, saldo, disputa por título/acesso/Z4 e nas porcentagens oficiais de prognóstico acima.
+       - Se o tema for BASTIDORES / DIRETORIA / PRÉ-JOGO: foque exatamente no assunto solicitado pelo treinador.
+    4. COMPETIÇÃO E TEMPORADA DA MATÉRIA: Use a competição '{detected_comp}' e a temporada real '{active_season}' apenas quando pertinente ao tema.
+    5. REGRA DE NOMES: O clube é SEMPRE '{team_name}' e o técnico é SEMPRE '{player_name}'."""
+        json_opponent_hint = f'"{topic_label}"'
+        json_result_hint = '"neutral"'
+        json_subtitle_hint = f'"Linha fina (subtítulo) focada 100% em {topic_label}, sem mencionar placar de último jogo"'
+
+    squad_names_only = ", ".join([str(p.get("name")) for p in squad_list[:22] if p.get("name")]) or f"Elenco do {team_name}"
+    squad_line_for_prompt = (
+        f"- Elenco da Partida: Use EXCLUSIVAMENTE os atletas confirmados na Súmula da PARTIDA-ALVO acima, identificados no vídeo/print ou citados pelo usuário. É TERMINANTEMENTE PROIBIDO citar qualquer outro jogador ou inventar história sobre contratações que não atuaram! (Lista apenas para ajudar a grafar nomes vistos/ouvidos no vídeo: {squad_names_only})"
+        if topic_mode == "match"
+        else f"- Raio-X dos Atletas do Elenco Atual (Estatísticas Acumuladas na Temporada): {squad_str}"
+    )
+    finance_line_for_prompt = (
+        f"- Orçamento do Clube: R$ {t_budget_m:.1f}M"
+        if topic_mode == "match"
+        else f"- Mercado & Finanças: Orçamento R$ {t_budget_m:.1f}M | Gastos R$ {spend_m:.1f}M | Maiores Compras: {rec_sign} | Maiores Vendas: {rec_sale}"
+    )
 
     prompt = f"""
     Você é o motor de inteligência e análise esportiva de 'Imersão Modo Carreira - EA SPORTS FC' e do portal 'ge / Siga La Pelota TV'.
@@ -2031,31 +2381,23 @@ def build_multimodal_prompt(player_name, team_name, career_type, journalist, med
     - {target_match_block}
     - Classificação Atual: {standings_str}
     {f'- {atk_def_facts_media}' if atk_def_facts_media else ''}
-    - Raio-X dos Atletas do Elenco Atual (Estatísticas Acumuladas na Temporada — NÃO significa que todos jogaram ou marcaram na partida-alvo!): {squad_str}
-    - Mercado & Finanças: Orçamento R$ {t_budget_m:.1f}M | Gastos R$ {spend_m:.1f}M | Maiores Compras: {rec_sign} | Maiores Vendas: {rec_sale}
-    - Outras Partidas da Temporada (APENAS contexto histórico secundário — JAMAIS troque a partida-alvo solicitada pelo usuário por outra partida desta lista!): {recent_str}
+    {squad_line_for_prompt}
+    {finance_line_for_prompt}
+    {recent_matches_line}
     - Próximos Confrontos no Calendário: {upcoming_str}
+    {projections_block}
     
     {focus_player_block}
     
     DIRETRIZES JORNALÍSTICAS OBRIGATÓRIAS (EQUILÍBRIO ENTRE RELATO, VÍDEO E BANCO DE DADOS):
-    1. DIRETIVA SOBERANA DA PAUTA: Respeite 100% o jogo/tema que o usuário pediu acima em 'RELATO OFICIAL / INSTRUÇÃO EDITORIAL DO USUÁRIO' e o que aparece nos frames do vídeo anexado! Se o usuário pediu uma matéria sobre a estreia ou um jogo específico anterior (ex: 1ª rodada / jogo contra outro adversário), escreva ESTRITAMENTE sobre ESSE jogo (PARTIDA-ALVO acima), e JAMAIS substitua esse jogo pela partida mais recente do calendário!
-    2. REGRA INVIOLÁVEL SOBRE AUTORES DE GOLS E QUEM JOGOU: Você SÓ PODE afirmar que um jogador marcou gol ou atuou na partida-alvo se pelo menos UMA destas 3 fontes confirmar:
-       (A) O nome dele estiver LEGÍVEL nos frames do vídeo/imagem anexados; OU
-       (B) Ele constar explicitamente em 'Autores de Gols Confirmados na Súmula DESTA partida' / 'Atletas Confirmados que Jogaram DESTA partida' acima; OU
-       (C) O usuário tiver citado o nome dele no relato acima.
-       PROIBIDO MISTURAR JOGOS OU CHUTAR ARTILHEIRO: NUNCA use autores de gols de OUTRA partida nem chute um nome do 'Raio-X dos Atletas' se não houver confirmação no vídeo, na súmula da partida-alvo ou no relato!
-    3. COMPETIÇÃO E TEMPORADA DA MATÉRIA: O chapéu/categoria e a matéria DEVEM tratar da competição correta '{detected_comp}' e da temporada real '{active_season}'. NUNCA troque o ano da temporada para outro ano.
-    4. Se for Pós-Jogo: Prenda-se estritamente aos fatos da partida-alvo, ao vídeo analisado e ao direcionamento do usuário.
-    5. Se for Cobrança de Diretoria / Mercado / Bastidores: Foque na postura firme de {player_name} e nas necessidades do elenco do {team_name}.
-    6. REGRA DE NOMES: O clube é SEMPRE '{team_name}' e o técnico é SEMPRE '{player_name}'.
+{editorial_rules_block}
     
     {author_instruction}
     
     Retorne EXCLUSIVAMENTE um objeto JSON válido (sem formatação markdown ```json, apenas JSON puro):
     {{
-      "opponent": "Nome do adversário citado ou identificado",
-      "result": "win" ou "draw" ou "loss",
+      "opponent": {json_opponent_hint},
+      "result": {json_result_hint},
       "rating": 8.0,
       "goals": 0,
       "assists": 0,
@@ -2063,7 +2405,7 @@ def build_multimodal_prompt(player_name, team_name, career_type, journalist, med
       "feed": [
         {{
           "author": {author_field_rule if matched_name else f'"{author_field_rule}"'},
-          "body": "Texto contundente no estilo característico e com os bordões da personalidade, focado diretamente no momento narrado (o jogo, a lesão, a coletiva ou a briga na tabela).",
+          "body": "Texto contundente no estilo característico e com os bordões da personalidade, focado diretamente na pauta solicitada pelo usuário.",
           "likes": 22400,
           "reposts": 3100,
           "comments": [
@@ -2077,14 +2419,14 @@ def build_multimodal_prompt(player_name, team_name, career_type, journalist, med
             }},
             {{
               "name": "Nome de uma terceira personalidade da lista ({comm_names_str})",
-              "text": "Terceiro comentário complementar sobre a repercussão no campeonato"
+              "text": "Terceiro comentário complementar sobre a repercussão no clube/campeonato"
             }}
           ]
         }}
       ],
       "newspaper": {{
         "headline": "Manchete impactante estilo Portal GE pelo jornalista selecionado ({journalist}) fiel aos dados e fatos relatados",
-        "subtitle": "Linha fina (subtítulo) detalhando o resultado, a lesão ou a expectativa da rodada",
+        "subtitle": {json_subtitle_hint},
         "competition": "{detected_comp}",
         "caption": "Legenda curta para o player de vídeo/imagem em 16:9 (ex: '{team_name} em campo | Cobertura Especial | {detected_comp}')",
         "lead": "Primeiro parágrafo jornalístico apresentando a notícia com força e elegância",

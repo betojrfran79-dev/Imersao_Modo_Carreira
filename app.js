@@ -10297,7 +10297,12 @@ function renderSponsorshipDashboard(data) {
             <div style="display: flex; flex-direction: column; gap: 0.45rem;">
               ${sObj.can_recall_january ? `
                 <button type="button" class="btn-primary btn-sm" onclick="triggerSponsorInstallment(${deal.id}, 'RECALL_JAN')" style="background: linear-gradient(135deg, #a855f7, #7e22ce); border: none; width: 100%; font-weight: 800; cursor: pointer;">
-                  🚀 Renovar Contrato em Janeiro (Parcela Única ${ctx.active_season})
+                  🚀 Receber Parcela do Ano (${ctx.active_season})
+                </button>
+              ` : ''}
+              ${sObj.can_open_year_end_rescission ? `
+                <button type="button" class="btn-primary btn-sm" onclick="openSponsorshipMeetingModal(false, '${slotKey}', true)" style="background: linear-gradient(135deg, #f59e0b, #d97706); border: none; color: #0f172a; width: 100%; font-weight: 800; cursor: pointer;">
+                  🔥 Propostas de Quebra de Contrato (Acima das Expectativas)
                 </button>
               ` : ''}
               <div class="badge-tag green" style="text-align: center; padding: 6px 10px; font-size: 0.76rem; border-radius: 6px;">
@@ -10321,8 +10326,13 @@ function renderSponsorshipDashboard(data) {
                 <i data-lucide="shirt" style="width: 32px; height: 32px; color: #fbbf24; margin-bottom: 6px;"></i>
                 <h4 style="margin: 0; font-size: 0.96rem; color: #f8fafc;">3 Marcas Oficiais Interessadas</h4>
                 <p style="margin: 4px 0 0 0; font-size: 0.78rem; color: #94a3b8;">
-                  Propostas de até <b style="color: #34d399;">${sObj.proposals && sObj.proposals[2] ? formatCurrency(sObj.proposals[2].annual_value) : '—'}/ano</b> prontas na mesa.
+                  Propostas de 1 a 3 anos até <b style="color: #34d399;">${sObj.proposals && sObj.proposals[2] ? formatCurrency(sObj.proposals[2].annual_value) : '—'}/ano</b> prontas na mesa.
                 </p>
+                ${sObj.renewal_offer ? `
+                  <div style="margin-top: 6px; padding: 4px 8px; border-radius: 6px; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.35); font-size: 0.74rem; color: #6ee7b7; font-weight: 700;">
+                    🔄 Renovação ${escapeHtml(sObj.renewal_offer.brand_name)}: +${sObj.renewal_offer.increase_pct}% (+${formatCurrency(sObj.renewal_offer.increase_amount)}/ano) vs. ${sObj.renewal_offer.previous_duration_years} ano(s)
+                  </div>
+                ` : ''}
               </div>
             </div>
             <button type="button" class="btn-primary btn-sm" onclick="openSponsorshipMeetingModal(false, '${slotKey}')" style="background: linear-gradient(135deg, #f59e0b, #d97706); border: none; color: #0f172a; font-weight: 800; width: 100%; cursor: pointer;">
@@ -10942,13 +10952,36 @@ function switchSponsorshipModalSlot(slotKey) {
     activeBannerHtml = `
       <div style="margin-bottom: 1rem; padding: 0.85rem 1.1rem; border-radius: 10px; background: rgba(245, 158, 11, 0.09); border: 1px solid rgba(245, 158, 11, 0.4); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
         <div>
-          <strong style="color: #fbbf24; font-size: 0.88rem;">📅 MESA DE RESCISÃO — FIM DE TEMPORADA (${escapeHtml(slotObj.slot_name)})</strong>
+          <strong style="color: #fbbf24; font-size: 0.88rem;">📅 MESA DE RESCISÃO — PROPOSTAS POR DESEMPENHO (${escapeHtml(slotObj.slot_name)})</strong>
           <p style="margin: 3px 0 0 0; font-size: 0.79rem; color: #cbd5e1;">
             Contrato atual: <b>${escapeHtml(activeDeal.brand_name)}</b> (${formatCurrency(activeDeal.annual_value)}/ano). Multa rescisória: <b style="color: #fbbf24;">${formatCurrency(termFee)}</b>.
           </p>
         </div>
         <button type="button" class="btn-secondary btn-xs" onclick="openSponsorshipMeetingModal(false, '${slotKey}', false)" style="border: 1px solid rgba(255,255,255,0.2); font-size: 0.75rem; cursor: pointer;">
           ← Voltar ao Contrato Vigente
+        </button>
+      </div>
+    `;
+  } else if (!activeDeal && slotObj.renewal_offer) {
+    const r = slotObj.renewal_offer;
+    activeBannerHtml = `
+      <div style="margin-bottom: 1rem; padding: 1rem 1.15rem; border-radius: 12px; background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(6, 78, 59, 0.28)); border: 1px solid rgba(16, 185, 129, 0.5); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
+        <div style="display: flex; align-items: center; gap: 0.85rem; flex: 1; min-width: 250px;">
+          <div style="width: 60px; height: 46px; background: #ffffff; border-radius: 8px; padding: 5px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+            <img src="${r.logo_url}" alt="${escapeHtml(r.brand_name)}" style="max-width: 100%; max-height: 100%; object-fit: contain;">
+          </div>
+          <div>
+            <div style="font-size: 0.74rem; color: #34d399; font-weight: 800; text-transform: uppercase;">🔄 Proposta de Renovação do Patrocinador Atual</div>
+            <div style="font-size: 0.98rem; color: #f8fafc; font-weight: 800; margin-top: 2px;">${escapeHtml(r.brand_name)} (${r.duration_years} Anos)</div>
+            <div style="font-size: 0.79rem; color: #cbd5e1; margin-top: 3px;">
+              Contrato anterior (${r.previous_duration_years} ano(s)): <span style="text-decoration: line-through; color: #94a3b8;">${formatCurrency(r.previous_annual_value)}/ano</span>
+              → Nova oferta: <b style="color: #34d399;">${formatCurrency(r.annual_value)}/ano</b>
+              (<b style="color: #fbbf24;">+${r.increase_pct}% / +${formatCurrency(r.increase_amount)}/ano</b>)
+            </div>
+          </div>
+        </div>
+        <button type="button" class="btn-primary btn-sm" onclick="signSponsorProposal('${slotKey}', '${r.brand_id}', 'NONE')" style="background: linear-gradient(135deg, #10b981, #059669); border: none; color: #0f172a; font-weight: 800; cursor: pointer; padding: 0.65rem 1.1rem;">
+          ✅ Renovar com ${escapeHtml(r.brand_name)} (+${r.increase_pct}%)
         </button>
       </div>
     `;
@@ -11028,7 +11061,7 @@ function switchSponsorshipModalSlot(slotKey) {
           <div style="display: flex; flex-direction: column; gap: 0.45rem;">
             ${activeDeal && p.termination_fee > 0 ? `
               <button type="button" class="btn-primary btn-sm" onclick="signSponsorProposal('${slotKey}', '${p.brand_id}', 'SPONSOR_PAYS')" style="background: linear-gradient(135deg, #10b981, #059669); border: none; color: #0f172a; font-weight: 800; width: 100%; cursor: pointer;">
-                🤝 ${escapeHtml(p.brand_name)} Paga 100% da Multa (+${formatCurrency(p.upfront_amount)} Limpos • 2 Anos)
+                🤝 ${escapeHtml(p.brand_name)} Paga 100% da Multa (+${formatCurrency(p.upfront_amount)} Limpos • ${Math.max(2, p.duration_years)} Anos)
               </button>
               <button type="button" class="btn-secondary btn-sm" onclick="signSponsorProposal('${slotKey}', '${p.brand_id}', 'CLUB_PAYS')" style="width: 100%; cursor: pointer; font-size: 0.76rem;">
                 💼 Clube Paga a Multa (Recebe Líquido +${formatCurrency(Math.max(0, p.upfront_amount - p.termination_fee))})

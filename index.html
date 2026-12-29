@@ -5719,6 +5719,19 @@
       </form>
     </div>
   </div>
+  <script>
+    // Pausa animações CSS e backdrop-filter enquanto o jogo está em foco no outro monitor
+    (function () {
+      function updateFocusState() {
+        var unfocused = document.hidden || !document.hasFocus();
+        document.body.classList.toggle('app-window-unfocused', unfocused);
+      }
+      window.addEventListener('blur', updateFocusState);
+      window.addEventListener('focus', updateFocusState);
+      document.addEventListener('visibilitychange', updateFocusState);
+      updateFocusState();
+    })();
+  </script>
 </body>
 
 </html>

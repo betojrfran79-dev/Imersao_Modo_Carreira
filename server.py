@@ -2225,6 +2225,44 @@ class CareerVaultHandler(http.server.SimpleHTTPRequestHandler):
         try:
             parsed = urlparse(self.path)
             path = parsed.path
+
+            # Upload binário em streaming (suporta vídeos grandes sem estourar memória com Base64)
+            if path == "/api/upload-raw":
+                content_len = int(self.headers.get("Content-Length", 0))
+                if content_len <= 0:
+                    return self.send_json({"status": "error", "success": False, "error": "Nenhum arquivo enviado."}, 400)
+                raw_name = self.headers.get("X-File-Name", "")
+                orig_name = unquote(raw_name) if raw_name else "upload.bin"
+                mime = (self.headers.get("Content-Type") or "").lower()
+                ext = os.path.splitext(orig_name)[1].lower()
+                if not ext:
+                    if "video" in mime:
+                        ext = ".mp4"
+                    elif "png" in mime:
+                        ext = ".png"
+                    else:
+                        ext = ".jpg"
+                is_vid = ext in (".mp4", ".webm", ".mkv", ".mov", ".avi") or ("video" in mime)
+                up_name = f"media_{int(time.time())}_{random.randint(100, 999)}{ext}"
+                os.makedirs(UPLOADS_DIR, exist_ok=True)
+                up_path = os.path.join(UPLOADS_DIR, up_name)
+                remaining = content_len
+                chunk_size = 1024 * 1024
+                with open(up_path, "wb") as f:
+                    while remaining > 0:
+                        chunk = self.rfile.read(min(chunk_size, remaining))
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        remaining -= len(chunk)
+                return self.send_json({
+                    "status": "success",
+                    "success": True,
+                    "url": f"/uploads/{up_name}",
+                    "type": "video" if is_vid else "image",
+                    "filename": orig_name or up_name,
+                    "size_bytes": content_len - remaining
+                })
             
             content_len = int(self.headers.get("Content-Length", 0))
             body = self.rfile.read(content_len) if content_len > 0 else b"{}"

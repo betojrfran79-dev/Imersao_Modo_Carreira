@@ -340,15 +340,20 @@ def evaluate_club_historical_context(save_id="carreira_ativa"):
             has_new_year_pending = True
 
     # Janelas Oficiais de Patrocínios (PARCELA ÚNICA ANUAL 100% À VISTA):
-    # - Janeiro (todos os anos): Início da Temporada — Novas Propostas (baseadas no desempenho do ano anterior),
-    #   Renovações, Cota de TV e Pagamento em Parcela ÚNICA (100% à vista no orçamento do clube).
-    # - Demais meses: Contratos vigentes em andamento; próximas negociações abrem em Janeiro.
+    # - Janeiro (mês 1): Abertura de Temporada — Novas Propostas (1 a 3 anos), Renovações com comparativo
+    #   e Quebra de Contrato se o clube estiver acima das expectativas.
+    # - Dezembro (mês 12): Fim de Temporada — Avaliação anual e Mesa de Rescisão para propostas melhores.
+    # - Demais meses: Contratos vigentes em andamento.
     if month_num == 1:
         window_state = "INICIO_TEMPORADA"
         if is_first_season:
             window_label = f"Planejamento & Patrocínios — Início da Carreira (Janeiro/{active_season} • Parcela Única 100%)"
         else:
-            window_label = f"Abertura de Temporada — Novos Patrocínios & Cota de TV (Janeiro/{active_season} • Parcela Única 100%)"
+            window_label = f"Abertura de Temporada — Novos Patrocínios & Cota de TV (Janeiro/{active_season} • Parcela ÚNICA 100%)"
+        window_open = True
+    elif month_num == 12:
+        window_state = "FIM_TEMPORADA"
+        window_label = f"Fechamento de Temporada — Avaliação Anual & Propostas de Quebra (Dezembro/{active_season})"
         window_open = True
     else:
         window_state = "FORA_DE_EPOCA"
@@ -588,6 +593,16 @@ def evaluate_club_historical_context(save_id="carreira_ativa"):
 
     conn.close()
 
+    is_above_expectations = bool(
+        len(prev_season_titles) > 0
+        or exposure_mult >= 1.10
+        or win_rate >= 55.0
+        or is_defending_serie_a_champ
+        or is_defending_cup_champ
+        or playing_libertadores
+        or playing_sulamericana
+    )
+
     return {
         "save_id": save_id,
         "team_id": team_id,
@@ -608,6 +623,7 @@ def evaluate_club_historical_context(save_id="carreira_ativa"):
         "exposure_reasons": exposure_reasons,
         "playing_libertadores": playing_libertadores,
         "is_defending_serie_a_champ": is_defending_serie_a_champ,
+        "is_above_expectations": is_above_expectations,
         "prev_season_league_pos": prev_season_league_pos,
         "prev_season_titles": prev_season_titles,
         "all_career_titles": all_career_titles,
@@ -623,8 +639,29 @@ def evaluate_club_historical_context(save_id="carreira_ativa"):
 # ==============================================================================
 # 5. GERADOR DE PROPOSTAS DE PATROCÍNIO POR SLOT (COM EXCLUSIVIDADE DE SEGMENTO)
 # ==============================================================================
+def expire_finished_sponsorships(save_id="carreira_ativa", active_season=None):
+    """Encerra automaticamente contratos cujo end_season já foi ultrapassado pela temporada ativa."""
+    ensure_sponsorship_tables()
+    if active_season is None:
+        ctx = evaluate_club_historical_context(save_id)
+        active_season = ctx.get("active_season")
+    if not str(active_season or "").isdigit():
+        return 0
+    act_yr = int(active_season)
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("SELECT id, end_season FROM club_sponsorships WHERE save_id = ? AND status = 'ACTIVE'", (save_id,))
+    expired_ids = [r["id"] for r in cur.fetchall() if str(r["end_season"] or "").isdigit() and int(r["end_season"]) < act_yr]
+    if expired_ids:
+        cur.executemany("UPDATE club_sponsorships SET status = 'EXPIRED' WHERE id = ?", [(eid,) for eid in expired_ids])
+        conn.commit()
+    conn.close()
+    return len(expired_ids)
+
+
 def get_active_sponsorships(save_id="carreira_ativa"):
     ensure_sponsorship_tables()
+    expire_finished_sponsorships(save_id)
     conn = get_db()
     cur = conn.cursor()
     cur.execute("""
@@ -635,6 +672,58 @@ def get_active_sponsorships(save_id="carreira_ativa"):
     rows = [dict(r) for r in cur.fetchall()]
     conn.close()
     return rows
+
+
+def generate_renewal_proposal(save_id, slot_type, expired_deal):
+    """Gera proposta de renovação com o mesmo patrocinador após o término do contrato, mostrando o aumento exato."""
+    if not expired_deal:
+        return None
+    ctx = evaluate_club_historical_context(save_id)
+    slot_cfg = SLOT_SHARES.get(slot_type, SLOT_SHARES["MASTER"])
+    share = slot_cfg["share"]
+    t_cfg = ctx["tier_config"]
+    base_upfront = ((t_cfg["upfront_min"] + t_cfg["upfront_max"]) / 2.0) * share
+    base_bonus = ((t_cfg["bonus_min"] + t_cfg["bonus_max"]) / 2.0) * share
+    mult = min(ctx["exposure_multiplier"], 1.50)
+    market_ref = round(((base_upfront + base_bonus) * mult) / 10000.0) * 10000.0
+
+    prev_annual = float(expired_deal.get("annual_value") or 0.0)
+    prev_months = int(expired_deal.get("duration_months") or 12)
+    prev_years = max(1, round(prev_months / 12))
+
+    # Renovação de 2 anos com prêmio de fidelidade (+14%) e garantia de valorização mínima (+10%)
+    new_years = 2
+    new_months = 24
+    min_loyalty = prev_annual * (1.14 if ctx.get("is_above_expectations") else 1.08)
+    new_annual = round(max(market_ref * 1.14, min_loyalty) / 10000.0) * 10000.0
+    inc_amt = new_annual - prev_annual
+    inc_pct = int(round((inc_amt / prev_annual) * 100.0)) if prev_annual > 0 else 0
+
+    return {
+        "brand_id": expired_deal.get("brand_id"),
+        "brand_name": expired_deal.get("brand_name"),
+        "brand_segment": expired_deal.get("brand_segment"),
+        "logo_url": expired_deal.get("logo_url"),
+        "slogan": expired_deal.get("slogan") or "Parceria renovada com o clube",
+        "slot_type": slot_type,
+        "slot_label": slot_cfg["name"],
+        "is_renewal": True,
+        "duration_months": new_months,
+        "duration_years": new_years,
+        "annual_value": new_annual,
+        "upfront_amount": new_annual,
+        "midseason_bonus_amount": 0.0,
+        "upfront_pct": 100,
+        "previous_duration_years": prev_years,
+        "previous_start_season": expired_deal.get("start_season"),
+        "previous_end_season": expired_deal.get("end_season"),
+        "previous_annual_value": prev_annual,
+        "increase_amount": inc_amt,
+        "increase_pct": inc_pct,
+        "goal_description": "Manter o clube competitivo no topo da divisão e cumprir metas anuais" if ctx["division"] == "A" else "Consolidar o acesso e brigar por títulos na temporada",
+        "goal_strict_buyout": "Manter aproveitamento acima de 60% e vaga nas finais",
+        "termination_fee": 0.0,
+    }
 
 def generate_slot_proposals(save_id="carreira_ativa", slot_type="MASTER"):
     """
@@ -708,39 +797,43 @@ def generate_slot_proposals(save_id="carreira_ativa", slot_type="MASTER"):
     champ_boost = 0.06 if ctx.get("is_defending_serie_a_champ") else (0.03 if ctx.get("division") == "A" else 0.0)
 
     proposals = []
+    # 3 perfis com durações de 1, 2 e 3 anos — contratos mais longos pagam mais por ano!
     profiles = [
         {
-            "profile_tag": "PARCELA ÚNICA ANUAL (100% À VISTA • +28% VALORIZAÇÃO)",
-            "buyout_pct_boost": 0.28 + champ_boost,
-            "upfront_factor": 1.05,
-            "bonus_factor": 0.80,
+            "profile_tag": "CURTO PRAZO (1 ANO • 100% À VISTA)",
+            "buyout_pct_boost": 0.22 + champ_boost,
+            "duration_factor": 1.00,
+            "upfront_factor": 1.00,
+            "bonus_factor": 0.85,
             "upfront_pct": 1.0,
-            "duration_months": 12 if slot_type != "MASTER" else 24,
-            "duration_years": 1 if slot_type != "MASTER" else 2,
+            "duration_months": 12,
+            "duration_years": 1,
             "goal_desc": "Garantir Vaga no G-6 do Brasileirão Série A e avançar às Quartas de Copa" if ctx["division"] == "A" else "Brigar no G-4 pelo Acesso de Divisão",
             "goal_strict": "Terminar no G-4 do Brasileirão Série A e chegar às Semifinais de Copa Nacional",
-            "covers_buyout_pct": 0.50
+            "covers_buyout_pct": 1.0
         },
         {
-            "profile_tag": "PARCERIA DE ELITE (100% À VISTA + MULTA PAGA • +38% VALORIZAÇÃO)",
-            "buyout_pct_boost": 0.38 + champ_boost,
-            "upfront_factor": 1.0,
+            "profile_tag": "MÉDIO PRAZO (2 ANOS • +14%/ANO POR VÍNCULO)",
+            "buyout_pct_boost": 0.34 + champ_boost,
+            "duration_factor": 1.14,
+            "upfront_factor": 1.02,
             "bonus_factor": 1.05,
             "upfront_pct": 1.0,
-            "duration_months": 12 if slot_type == "SHORTS" else 24,
-            "duration_years": 1 if slot_type == "SHORTS" else 2,
+            "duration_months": 24,
+            "duration_years": 2,
             "goal_desc": "Classificação Direta no G-4 da Libertadores e Final de Copa Nacional" if ctx["division"] == "A" else "Conquistar o Acesso Direto com Vice-Liderança",
             "goal_strict": "Disputar o Título do Brasileirão Série A (Top 2) e Semifinal da Libertadores",
             "covers_buyout_pct": 1.0
         },
         {
-            "profile_tag": "SUPER BÔNUS DE CAMPEÃO (100% À VISTA • +50% VALORIZAÇÃO)",
-            "buyout_pct_boost": 0.50 + champ_boost,
-            "upfront_factor": 0.90,
-            "bonus_factor": 1.35,
+            "profile_tag": "LONGO PRAZO (3 ANOS • +28%/ANO POR VÍNCULO)",
+            "buyout_pct_boost": 0.48 + champ_boost,
+            "duration_factor": 1.28,
+            "upfront_factor": 1.04,
+            "bonus_factor": 1.22,
             "upfront_pct": 1.0,
-            "duration_months": 24,
-            "duration_years": 2,
+            "duration_months": 36,
+            "duration_years": 3,
             "goal_desc": "Obrigação de Título Oficial na Temporada (Série A, Copa do Brasil ou Libertadores)" if ctx["division"] == "A" else "Ser Campeão com Título da Divisão",
             "goal_strict": "Obrigatoriedade de Conquistar a Taça da Série A ou Libertadores",
             "covers_buyout_pct": 1.0
@@ -749,12 +842,13 @@ def generate_slot_proposals(save_id="carreira_ativa", slot_type="MASTER"):
 
     for idx, b in enumerate(selected):
         prof = profiles[idx % len(profiles)]
+        dur_factor = float(prof.get("duration_factor") or 1.0)
         if is_buyout_scenario and cur_deal_annual > 0:
-            target_annual = max((slot_upfront_ref + slot_bonus_ref), cur_deal_annual * (1.0 + prof["buyout_pct_boost"]))
+            target_annual = max((slot_upfront_ref + slot_bonus_ref) * dur_factor, cur_deal_annual * (1.0 + prof["buyout_pct_boost"]))
             total_annual = round(target_annual / 10000.0) * 10000.0
         else:
-            raw_upfront = round((slot_upfront_ref * prof["upfront_factor"]) / 5000.0) * 5000.0
-            raw_bonus = round((slot_bonus_ref * prof["bonus_factor"]) / 5000.0) * 5000.0
+            raw_upfront = round((slot_upfront_ref * prof["upfront_factor"] * dur_factor) / 5000.0) * 5000.0
+            raw_bonus = round((slot_bonus_ref * prof["bonus_factor"] * dur_factor) / 5000.0) * 5000.0
             total_annual = raw_upfront + raw_bonus
         upfront_val = total_annual
         bonus_val = 0.0
@@ -1328,9 +1422,22 @@ def sign_sponsorship_contract(save_id, payload):
             "message": f"Negociação bloqueada! O clube está fora do período oficial de deliberações comerciais ({ctx['window_label']}). Novos patrocínios e quebras de contrato só podem ser deliberados nas Janelas Oficiais (Julho/Agosto no meio do ano ou Dezembro/Janeiro na virada de temporada)."
         }
 
-    # Localizar proposta oficial
+    # Localizar proposta oficial (incluindo proposta de renovação do patrocinador expirado)
     proposals = generate_slot_proposals(save_id, slot_type)
     prop = next((p for p in proposals if p["brand_id"] == brand_id), None)
+    if not prop:
+        conn_exp = get_db()
+        cur_exp = conn_exp.cursor()
+        cur_exp.execute(
+            "SELECT * FROM club_sponsorships WHERE save_id = ? AND slot_type = ? AND status = 'EXPIRED' ORDER BY id DESC LIMIT 1",
+            (save_id, slot_type),
+        )
+        exp_row = cur_exp.fetchone()
+        conn_exp.close()
+        if exp_row:
+            ren_prop = generate_renewal_proposal(save_id, slot_type, dict(exp_row))
+            if ren_prop and ren_prop.get("brand_id") == brand_id:
+                prop = ren_prop
     if not prop:
         brand_obj = next((b for b in SPONSORS_CATALOG if b["id"] == brand_id), SPONSORS_CATALOG[0])
         prop = proposals[0] if proposals else {
@@ -1383,7 +1490,7 @@ def sign_sponsorship_contract(save_id, payload):
             if buyout_mode == "SPONSOR_PAYS":
                 buyout_absorbed = termination_fee
                 dur_years = max(2, dur_years)
-                dur_months = 24
+                dur_months = dur_years * 12
                 goal_text = f"[CLÁUSULA DE QUITAÇÃO DE MULTA] {prop['goal_strict_buyout']}"
                 net_cash_injected = upfront_gross
                 buyout_note = f"Multa rescisória de $ {termination_fee:,.0f} com {old_d['brand_name']} 100% paga pela {prop['brand_name']} (Contrato estendido para 2 anos com meta rígida)."
@@ -1875,27 +1982,45 @@ def get_full_sponsorship_dashboard(save_id="carreira_ativa", allow_negotiation=F
     """
     ensure_sponsorship_tables()
     ctx = evaluate_club_historical_context(save_id)
+    expire_finished_sponsorships(save_id, ctx.get("active_season"))
     active_deals = get_active_sponsorships(save_id)
     tv_status = get_tv_rights_status(save_id)
     prizes = calculate_claimable_prizes(save_id)
 
+    conn_exp_q = get_db()
+    cur_exp_q = conn_exp_q.cursor()
+    cur_exp_q.execute("""
+        SELECT * FROM club_sponsorships
+        WHERE save_id = ? AND status = 'EXPIRED'
+        ORDER BY id DESC
+    """, (save_id,))
+    expired_by_slot = {}
+    for er in cur_exp_q.fetchall():
+        ed = dict(er)
+        if ed["slot_type"] not in expired_by_slot:
+            expired_by_slot[ed["slot_type"]] = ed
+    conn_exp_q.close()
+
     slots_data = {}
     for slot_key in ("MASTER", "SLEEVE", "SHORTS"):
         active_slot = next((d for d in active_deals if d["slot_type"] == slot_key), None)
+        expired_slot = None if active_slot else expired_by_slot.get(slot_key)
+        renewal_offer = generate_renewal_proposal(save_id, slot_key, expired_slot) if expired_slot else None
+
         can_recall = False
         if active_slot and str(active_slot.get("start_season")) < str(ctx["active_season"]) and str(active_slot.get("last_recall_season")) != str(ctx["active_season"]):
             if ctx.get("window_state") in ("FIM_TEMPORADA", "INICIO_TEMPORADA"):
                 can_recall = True
 
         # Regra oficial:
-        # - Espaço VAGO: gera as 3 propostas para assinatura.
-        # - Contrato ATIVO: fica 100% travado durante a temporada (nunca abre rescisão logo após assinar!).
-        # - SOMENTE no Fim de Temporada (Dezembro ou virada de ano p/ contratos de temporada anterior),
-        #   o clube pode abrir a Mesa de Rescisão se pedir explicitamente (allow_negotiation=True) para avaliar propostas melhores.
+        # - Espaço VAGO (ou contrato vencido -> EXPIRED): gera 3 propostas concorrentes (1 a 3 anos) + renewal_offer se veio de contrato vencido.
+        # - Contrato ATIVO de temporada anterior + desempenho acima das expectativas na janela de Fim/Início de Temporada:
+        #   libera automaticamente a Mesa de Rescisão com 3 propostas de quebra de outros patrocinadores!
         is_active = bool(active_slot and active_slot.get("status") == "ACTIVE")
         can_year_end_rescission = bool(
             is_active
-            and ctx.get("window_state") == "FIM_TEMPORADA"
+            and ctx.get("window_state") in ("FIM_TEMPORADA", "INICIO_TEMPORADA")
+            and ctx.get("is_above_expectations", False)
             and (ctx.get("month_num", 1) == 12 or str(active_slot.get("start_season")) < str(ctx["active_season"]))
         )
         if is_active:
@@ -1906,7 +2031,7 @@ def get_full_sponsorship_dashboard(save_id="carreira_ativa", allow_negotiation=F
                 slot_proposals = []
                 is_locked = True
         else:
-            # Espaço vago: gera as 3 propostas normais da categoria
+            # Espaço vago ou recém-expirado: gera as 3 propostas normais (1 a 3 anos)
             slot_proposals = generate_slot_proposals(save_id, slot_key)
             is_locked = False
 
@@ -1914,8 +2039,11 @@ def get_full_sponsorship_dashboard(save_id="carreira_ativa", allow_negotiation=F
             "slot_type": slot_key,
             "slot_name": SLOT_SHARES[slot_key]["name"],
             "active_contract": active_slot,
+            "expired_contract": expired_slot,
+            "renewal_offer": renewal_offer,
             "is_contract_locked": is_locked,
             "can_open_year_end_rescission": can_year_end_rescission,
+            "is_above_expectations": ctx.get("is_above_expectations", False),
             "can_recall_january": can_recall,
             "can_claim_midseason": False,
             "midseason_target_date": f"01/01/{int(ctx['active_season']) + 1 if str(ctx['active_season']).isdigit() else ctx['active_season']}",

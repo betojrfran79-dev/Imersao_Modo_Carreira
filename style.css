@@ -13196,6 +13196,16 @@ body.theme-fc27 ::-webkit-scrollbar-thumb:hover {
   filter: brightness(1.08);
 }
 
+/* Economia de GPU/DWM quando o navegador está em segundo plano (ex: 2º monitor durante o jogo) */
+body.app-window-unfocused *,
+body.app-window-unfocused *::before,
+body.app-window-unfocused *::after {
+  animation-play-state: paused !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+
 
 
 

@@ -547,16 +547,16 @@ window.handleManualMediaSelect = async function(event) {
   const file = event.target.files && event.target.files[0];
   if (!file) return;
 
-  // Limite máximo permitido: 200 MB
-  const MAX_FILE_SIZE_BYTES = 200 * 1024 * 1024;
+  // Limite máximo permitido: 2 GB (streaming direto sem Base64)
+  const MAX_FILE_SIZE_BYTES = 2048 * 1024 * 1024;
   if (file.size > MAX_FILE_SIZE_BYTES) {
     const fileInput = document.getElementById("socialManualFileInput");
     if (fileInput) fileInput.value = "";
     const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
     if (window.showToast) {
-      window.showToast(`⚠️ O arquivo selecionado tem ${sizeMb} MB e excede o limite máximo permitido de 200 MB.`, "warning");
+      window.showToast(`⚠️ O arquivo selecionado tem ${sizeMb} MB e excede o limite máximo permitido de 2 GB.`, "warning");
     } else {
-      alert(`O arquivo selecionado tem ${sizeMb} MB e excede o limite máximo permitido de 200 MB.`);
+      alert(`O arquivo selecionado tem ${sizeMb} MB e excede o limite máximo permitido de 2 GB.`);
     }
     return;
   }
@@ -624,39 +624,36 @@ window.handleManualMediaSelect = async function(event) {
   if (hintEl) hintEl.textContent = `Carregando ${file.name}...`;
   if (window.lucide) lucide.createIcons();
 
-  // 2. Upload persistente para o servidor com controle de promessa
-  window.SocialStudioState.uploadPromise = new Promise((resolve) => {
-    const reader = new FileReader();
-    reader.onload = async function(e) {
-      try {
-        const base64Data = e.target.result;
-        const res = await fetch("/api/upload-local", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            data: base64Data,
-            fileName: file.name,
-            mimeType: file.type || (isVideo ? "video/mp4" : "image/jpeg")
-          })
-        });
-        const data = await res.json();
-        if (data.status === "success" || data.success) {
-          if (window.SocialStudioState.latestMedia) {
-            window.SocialStudioState.latestMedia.url = data.url;
-            window.SocialStudioState.latestMedia.persistent_url = data.url;
-          }
-          if (hintEl) hintEl.textContent = `Arquivo ${file.name} pronto para uso!`;
-          if (window.showToast) window.showToast("Mídia pronta para a publicação!", "success");
+  // 2. Upload persistente em streaming binário para o servidor (sem converter vídeo grande em Base64)
+  window.SocialStudioState.uploadPromise = (async () => {
+    try {
+      const res = await fetch("/api/upload-raw", {
+        method: "POST",
+        headers: {
+          "Content-Type": file.type || (isVideo ? "video/mp4" : "application/octet-stream"),
+          "X-File-Name": encodeURIComponent(file.name)
+        },
+        body: file
+      });
+      const data = await res.json();
+      if (data.status === "success" || data.success) {
+        if (window.SocialStudioState.latestMedia) {
+          window.SocialStudioState.latestMedia.url = data.url;
+          window.SocialStudioState.latestMedia.persistent_url = data.url;
+          window.SocialStudioState.latestMedia.is_local_blob = false;
         }
-        resolve(data);
-      } catch (err) {
-        console.warn("Upload em background finalizado localmente:", err);
-        if (hintEl) hintEl.textContent = `Mídia pronta (${file.name})`;
-        resolve(null);
+        if (hintEl) hintEl.textContent = `Arquivo ${file.name} pronto para uso!`;
+        if (window.showToast) window.showToast("Mídia pronta para a publicação!", "success");
+      } else {
+        if (hintEl) hintEl.textContent = `Erro ao enviar ${file.name}: ${data.error || 'falha no servidor'}`;
       }
-    };
-    reader.readAsDataURL(file);
-  });
+      return data;
+    } catch (err) {
+      console.warn("Upload em background finalizado localmente:", err);
+      if (hintEl) hintEl.textContent = `Mídia pronta (${file.name})`;
+      return null;
+    }
+  })();
 };
 
 // Remove qualquer mídia selecionada (permitindo gerar publicação apenas em texto)

@@ -8725,7 +8725,7 @@ button.danger:hover {
   user-select: none;
   cursor: pointer;
   clip-path: polygon(16px 0, calc(100% - 16px) 0, 100% 16px, 100% calc(100% - 16px), calc(100% - 16px) 100%, 16px 100%, 0 calc(100% - 16px), 0 16px);
-  transition: transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.3s ease;
+  /* Cards estáticos (sem animação/transição) */
   /* Variáveis padrão: EA FC 26 (azul-marinho profundo) */
   --hof-bg-top: #0b2144;
   --hof-bg-mid: #163d78;
@@ -8747,9 +8747,7 @@ body.theme-fc27 .fut-card {
   --hof-spark-color: #d1fae5;
 }
 
-.fut-card:hover {
-  transform: translateY(-6px) scale(1.03);
-}
+/* Card estático sem movimento no hover */
 
 /* Moldura Metálica Prateada (Líderes / Destaques da Temporada) */
 .fut-card-silver {
@@ -8762,10 +8760,6 @@ body.theme-fc27 .fut-card {
   --hof-pill-bg: linear-gradient(180deg, #f8fafc 0%, #dbe4ee 55%, #b8c5d6 100%);
   --hof-pill-text: #0f172a;
   --hof-ring-grad: conic-gradient(from 0deg, #f8fafc, #64748b, #ffffff, #94a3b8, #e2e8f0, #475569, #f8fafc);
-}
-
-.fut-card-silver:hover {
-  filter: drop-shadow(0 16px 30px rgba(148, 163, 184, 0.55)) drop-shadow(0 0 14px rgba(226, 232, 240, 0.45));
 }
 
 /* Moldura Metálica Dourada (Ídolos Aposentados no Clube) */
@@ -8781,24 +8775,8 @@ body.theme-fc27 .fut-card {
   --hof-ring-grad: conic-gradient(from 0deg, #fef9c3, #a16207, #ffffff, #eab308, #fde047, #713f12, #fef9c3);
 }
 
-.fut-card-gold:hover {
-  filter: drop-shadow(0 16px 32px rgba(234, 179, 8, 0.6)) drop-shadow(0 0 16px rgba(254, 240, 138, 0.5));
-}
-
 .fut-card-outer-glow {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  opacity: 0;
-  background: linear-gradient(125deg, transparent 20%, rgba(255, 255, 255, 0.7) 50%, transparent 80%);
-  background-size: 220% 220%;
-  transition: opacity 0.25s ease;
-  z-index: 1;
-}
-
-.fut-card:hover .fut-card-outer-glow {
-  opacity: 1;
-  animation: futBorderSweep 2.1s linear infinite;
+  display: none;
 }
 
 /* Interior da Carta (fundo azul-marinho no FC 26 / esverdeado no FC 27) */
@@ -8815,7 +8793,7 @@ body.theme-fc27 .fut-card {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28), inset 0 18px 34px rgba(255, 255, 255, 0.06);
 }
 
-/* Feixes diagonais sutis no fundo */
+/* Feixes diagonais sutis no fundo (estáticos) */
 .fut-card-bg-rays {
   position: absolute;
   inset: -20%;
@@ -8824,65 +8802,14 @@ body.theme-fc27 .fut-card {
     linear-gradient(120deg, transparent 22%, var(--hof-ray) 36%, transparent 48%),
     linear-gradient(60deg, transparent 58%, var(--hof-ray) 70%, transparent 82%);
   opacity: 0.72;
-  transition: opacity 0.3s ease, transform 0.6s ease;
   z-index: 0;
 }
 
-.fut-card:hover .fut-card-bg-rays {
-  opacity: 1;
-  transform: scale(1.06) rotate(2deg);
-}
-
-/* Varredura luminosa diagonal (sheen) ativada no hover */
-.fut-card-sheen {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(112deg, transparent 28%, rgba(255, 255, 255, 0.08) 42%, rgba(255, 255, 255, 0.42) 50%, rgba(255, 255, 255, 0.08) 58%, transparent 72%);
-  transform: translateX(-130%);
-  z-index: 6;
-}
-
-.fut-card:hover .fut-card-sheen {
-  animation: futSheenSweep 1.65s ease-in-out infinite;
-}
-
-/* Faíscas / partículas metálicas nas laterais (aparecem no hover como no vídeo) */
-.fut-card-sparkles {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 7;
-  opacity: 0;
-  transition: opacity 0.25s ease;
-}
-
-.fut-card:hover .fut-card-sparkles {
-  opacity: 1;
-}
-
+.fut-card-sheen,
+.fut-card-sparkles,
 .fut-spark {
-  position: absolute;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--hof-spark-color);
-  box-shadow: 0 0 8px 2px var(--hof-spark-color), 0 0 14px 3px rgba(255, 255, 255, 0.65);
-  opacity: 0;
+  display: none;
 }
-
-.fut-card:hover .fut-spark {
-  animation: futSparkleTwinkle 1.6s ease-in-out infinite;
-}
-
-.fut-spark.s1 { top: 14%; left: 5px; animation-delay: 0.0s !important; }
-.fut-spark.s2 { top: 32%; left: 3px; width: 4px; height: 4px; animation-delay: 0.45s !important; }
-.fut-spark.s3 { top: 60%; left: 6px; animation-delay: 0.9s !important; }
-.fut-spark.s4 { top: 82%; left: 4px; width: 4px; height: 4px; animation-delay: 1.25s !important; }
-.fut-spark.s5 { top: 18%; right: 5px; animation-delay: 0.25s !important; }
-.fut-spark.s6 { top: 44%; right: 3px; width: 6px; height: 6px; animation-delay: 0.7s !important; }
-.fut-spark.s7 { top: 68%; right: 5px; width: 4px; height: 4px; animation-delay: 1.05s !important; }
-.fut-spark.s8 { top: 88%; right: 6px; animation-delay: 0.55s !important; }
 
 /* Elementos Estruturais da Carta */
 .fut-card-top-tag {
@@ -8964,12 +8891,6 @@ body.theme-fc27 .fut-card {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: box-shadow 0.3s ease;
-}
-
-.fut-card:hover .fut-card-face-ring {
-  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.55), 0 0 16px rgba(255, 255, 255, 0.48);
-  animation: futRingGlow 2.4s linear infinite;
 }
 
 .fut-card-face-wrap {
@@ -9073,27 +8994,6 @@ body.theme-fc27 .fut-card {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-@keyframes futSheenSweep {
-  0% { transform: translateX(-135%); }
-  75% { transform: translateX(135%); }
-  100% { transform: translateX(135%); }
-}
-
-@keyframes futBorderSweep {
-  0% { background-position: 0% 0%; }
-  100% { background-position: 220% 220%; }
-}
-
-@keyframes futSparkleTwinkle {
-  0%, 100% { opacity: 0; transform: scale(0.45); }
-  50% { opacity: 1; transform: scale(1.25); }
-}
-
-@keyframes futRingGlow {
-  0%, 100% { filter: brightness(1); }
-  50% { filter: brightness(1.22); }
 }
 
 /* Grid de Ídolos Aposentados */
